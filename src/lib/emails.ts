@@ -628,6 +628,52 @@ export function hostingSuspensionEmail(input: {
   );
 }
 
+/**
+ * To a client's main contact, from the daily run: an invoice is overdue, and
+ * what stops if it stays unpaid, from which day. Plain words, the amount and
+ * the invoice in the body, and a way to say "I have paid" by replying.
+ * Nothing secret: no username, no server.
+ */
+export function overdueReminderEmail(input: {
+  name: string;
+  number: string;
+  outstanding: string;
+  dueOn: string;
+  /** What stops, each as a phrase: "the website and email for example.com". */
+  stops: string[];
+  /** The first day it may be stopped, or null when that day has already come. */
+  stopFrom: string | null;
+  index: number;
+  of: number;
+  url: string;
+}): string {
+  const name = escapeHtml(input.name.split(' ')[0] ?? input.name);
+  const strong = (text: string) => `<strong style="color:#1D1B22;">${escapeHtml(text)}</strong>`;
+  const final = input.index === input.of;
+  const stops =
+    input.stops.length === 1
+      ? escapeHtml(input.stops[0]!)
+      : `${input.stops.slice(0, -1).map(escapeHtml).join(', ')} and ${escapeHtml(input.stops[input.stops.length - 1]!)}`;
+  const when = input.stopFrom ? `from ${strong(input.stopFrom)}` : 'at any time now';
+  const body = `
+    <h1 style="margin:0 0 14px;font-size:22px;font-weight:800;letter-spacing:-0.02em;color:#1D1B22;">${
+      final && input.of > 1 ? 'Final notice: an invoice is overdue' : 'An invoice is overdue'
+    }</h1>
+    <p style="margin:0 0 18px;color:#4A4753;font-size:15px;line-height:1.7;">
+      Hello ${name}. Invoice ${strong(input.number)} was due on ${strong(input.dueOn)} and ${strong(input.outstanding)} is still to pay.
+    </p>
+    <p style="margin:0 0 18px;color:#4A4753;font-size:15px;line-height:1.7;">
+      If it stays unpaid, we may stop ${stops} ${when}. Nothing would be deleted, and it comes back once the payment is recorded.${
+        input.of > 1 ? ` This is notice ${input.index} of ${input.of}.` : ''
+      }
+    </p>
+    <p style="margin:0 0 24px;color:#4A4753;font-size:15px;line-height:1.7;">
+      If you have already paid, or need more time, reply to this email and we will sort it out with you.
+    </p>
+    ${button(input.url, 'View the invoice')}`;
+  return shell(`Invoice ${input.number} is overdue.`, body);
+}
+
 export type SyncAlertSection = { title: string; lines: { text: string; url: string }[] };
 
 /**
@@ -635,7 +681,17 @@ export type SyncAlertSection = { title: string; lines: { text: string; url: stri
  * by kind, each line linking to where it is dealt with. Names and dates only;
  * never a password or a token.
  */
-export function hostingSyncAlertEmail(input: { sections: SyncAlertSection[]; url: string }): string {
+export function hostingSyncAlertEmail(input: {
+  sections: SyncAlertSection[];
+  url: string;
+  /** For the daily run's other email, about overdue invoices. The read of the server's words when left out. */
+  words?: { heading: string; lead: string; button: string };
+}): string {
+  const words = input.words ?? {
+    heading: 'Hosting: what needs looking at',
+    lead: 'From today’s read of the hosting server. Each is told once, and again in 30 days if it is still true.',
+    button: 'Open Services',
+  };
   const sections = input.sections
     .map(
       (section) => `
@@ -651,13 +707,13 @@ export function hostingSyncAlertEmail(input: { sections: SyncAlertSection[]; url
     )
     .join('');
   const body = `
-    <h1 style="margin:0 0 14px;font-size:22px;font-weight:800;letter-spacing:-0.02em;color:#1D1B22;">Hosting: what needs looking at</h1>
+    <h1 style="margin:0 0 14px;font-size:22px;font-weight:800;letter-spacing:-0.02em;color:#1D1B22;">${escapeHtml(words.heading)}</h1>
     <p style="margin:0 0 6px;color:#4A4753;font-size:15px;line-height:1.7;">
-      From today’s read of the hosting server. Each is told once, and again in 30 days if it is still true.
+      ${escapeHtml(words.lead)}
     </p>
     ${sections}
-    <div style="margin-top:22px;">${button(input.url, 'Open Services')}</div>`;
-  return shell('From today’s read of the hosting server.', body);
+    <div style="margin-top:22px;">${button(input.url, words.button)}</div>`;
+  return shell(words.lead, body);
 }
 
 /** Sent to the old address when we change the address someone signs in with. */

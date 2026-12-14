@@ -229,6 +229,8 @@ const ACTION_LABELS = {
   'assistant.plan_proposed': 'Copilot laid out a plan',
   'assistant.plan_discarded': 'Copilot plan discarded',
   'invoice.overdue_notice_recorded': 'Overdue notice recorded',
+  'invoice.reminders_held': 'Overdue reminders held',
+  'invoice.reminders_resumed': 'Overdue reminders let go again',
   'project.hosting_linked': 'Hosting linked',
   'project.hosting_unlinked': 'Hosting link removed',
   'project.hosting_paused': 'Hosting paused',
@@ -380,7 +382,7 @@ const DOCUMENT_ACTIONS = ['document.', 'document_defaults.'];
 /** Lines about clients' hosting, email and domains, for those who may not see them. */
 const SERVICE_ACTIONS = ['service.', 'hosting_account.', 'mailbox.'];
 /** Emails that carry amounts, and emails about documents, by template. */
-const MONEY_EMAILS = ['invoice_', 'receipt_', 'refund_'];
+const MONEY_EMAILS = ['invoice_', 'receipt_', 'refund_', 'overdue_reminder_'];
 const DOCUMENT_EMAILS = ['document_'];
 /** The emails to a main contact about a mailbox or their hosting: the address or domain is in the subject. */
 const SERVICE_EMAILS = ['mailbox_', 'hosting_account_'];

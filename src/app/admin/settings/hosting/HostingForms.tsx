@@ -2,7 +2,7 @@
 
 import { useActionState } from 'react';
 import { Callout } from '@/components/console/Callout';
-import { NumberField } from '@/components/console/Fields';
+import { CheckField, NumberField } from '@/components/console/Fields';
 import { saveLimits, saveNotice, testConnection, type LimitsState, type TestState } from './actions';
 import styles from '../../Admin.module.css';
 import forms from '@/styles/forms.module.css';
@@ -183,10 +183,12 @@ export function LimitsForm({ accounts, diskGb }: { accounts: string; diskGb: str
 export function NoticeForm({
   days,
   notices,
+  reminders,
   bounds,
 }: {
   days: number;
   notices: number;
+  reminders: boolean;
   bounds: { days: { min: number; max: number }; notices: { min: number; max: number } };
 }) {
   const [state, action, pending] = useActionState(saveNotice, { status: 'idle' } as LimitsState);
@@ -216,6 +218,14 @@ export function NoticeForm({
           required
           disabled={pending}
           suffix="notices"
+        />
+        <CheckField
+          name="reminders"
+          label="Email the notices automatically"
+          hint="Each morning the client’s main contact is emailed about an overdue invoice for hosting or email, spread across the notice period, and each email is recorded on the invoice. Suspending stays with an owner."
+          defaultChecked={reminders}
+          disabled={pending}
+          wide
         />
       </div>
       <div className={forms.actions}>

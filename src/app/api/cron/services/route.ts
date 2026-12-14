@@ -1,13 +1,16 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { syncHostingServices } from '@/lib/console/services/hosting-sync';
+import { runOverdueReminders } from '@/lib/console/services/overdue-reminders';
 
 /**
- * The daily read of the hosting server, called by Vercel's cron (vercel.json)
- * with `Authorization: Bearer <CRON_SECRET>`. Without CRON_SECRET set, or
- * with any other value, it answers 401 and does nothing.
+ * The daily run, called by Vercel's cron (vercel.json) with
+ * `Authorization: Bearer <CRON_SECRET>`. Without CRON_SECRET set, or with
+ * any other value, it answers 401 and does nothing.
  *
- * It reads and records; it changes nothing on the server. See
- * src/lib/console/services/hosting-sync.ts for what it does and its bounds.
+ * Two things, each on its own: the overdue reminders, when an owner has
+ * turned them on (src/lib/console/services/overdue-reminders.ts), and the
+ * read of the hosting server (hosting-sync.ts), which reads and records and
+ * changes nothing on the server. Neither stops a service: a person does.
  *
  * The proxy answers 404 for /api on the console's and the portal's hosts, so
  * this is reachable only on the public host, which is where Vercel calls it.
@@ -39,13 +42,27 @@ export async function GET(request: Request): Promise<Response> {
     return Response.json({ error: 'Not allowed.' }, { status: 401, headers: HEADERS });
   }
 
+  // The reminders first, on their own: the server being down is no reason a
+  // client is not told, and a reminder failing is no reason the read is skipped.
+  let reminders: Awaited<ReturnType<typeof runOverdueReminders>> | { on: null; said: string };
+  try {
+    reminders = await runOverdueReminders();
+  } catch (error) {
+    console.error('[cron/services] the reminders stopped:', error instanceof Error ? error.name : 'unknown error');
+    reminders = { on: null, said: 'The overdue reminders stopped before they finished. The next run tries again.' };
+  }
+  // Counts and one sentence only: never a header, a secret, a password or an address.
+  console.info(`[cron/services] ${reminders.said}`);
+
   try {
     const report = await syncHostingServices();
-    // Counts and one sentence only: never a header, a secret or a password.
     console.info(`[cron/services] ${report.said}`);
-    // A server that could not be read is a failed run in Vercel's cron log (502);
-    // no server connected is not a failure.
-    return Response.json(report, { status: report.failed ? 502 : 200, headers: HEADERS });
+    // A server that could not be read, or reminders that stopped, is a failed
+    // run in Vercel's cron log (502); no server connected is not a failure.
+    return Response.json(
+      { ...report, reminders },
+      { status: report.failed || reminders.on === null ? 502 : 200, headers: HEADERS },
+    );
   } catch (error) {
     console.error('[cron/services] the run stopped:', error instanceof Error ? error.name : 'unknown error');
     return Response.json({ error: 'The run stopped. Nothing on the server was changed.' }, { status: 500, headers: HEADERS });

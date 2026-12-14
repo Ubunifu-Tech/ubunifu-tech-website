@@ -80,7 +80,13 @@ Still open, for the owner:
    for email than for a website. **Decided, 14 December 2026: the owner sets
    it.** Settings, Hosting holds the notice period in days and how many
    notices the client must be given; seven days and one notice until changed.
-   The same setting governs pausing a site on Vercel.
+   The same setting governs pausing a site on Vercel. **Also decided that
+   day: the notices can be emailed automatically.** An owner turns it on in
+   the same place; the daily run then emails the main contact, spread across
+   the notice period, and records each email as a notice. A call or a
+   WhatsApp message stays a person's job and is recorded by hand. Suspending
+   and pausing stay with an owner: the run only tells the team when the
+   period is over.
 
 ---
 

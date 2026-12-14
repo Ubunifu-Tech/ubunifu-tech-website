@@ -98,6 +98,52 @@ export type PauseStanding =
   | { allowed: true; invoice: HostingInvoice; notice: { givenAt: Date } }
   | { allowed: false; reason: string };
 
+/**
+ * The days, counted from the first notice, on which each notice falls when
+ * the daily run sends them itself: spread evenly across the notice period,
+ * the last one the day before it ends. 14 days and 3 notices is days 0, 7
+ * and 13.
+ */
+export function reminderOffsets(notice: SuspendNotice): number[] {
+  if (notice.notices <= 1) return [0];
+  const last = Math.max(notice.notices - 1, notice.days - 1);
+  return Array.from({ length: notice.notices }, (_, index) => Math.round((index * last) / (notice.notices - 1)));
+}
+
+export type ReminderStanding =
+  | {
+      due: true;
+      /** Which notice this one is, counting from 1, and of how many. */
+      index: number;
+      of: number;
+      final: boolean;
+      /** The first day the service may be stopped if the invoice stays unpaid. */
+      stopFrom: Date;
+    }
+  | { due: false; why: 'not_overdue' | 'all_given' | 'given_today' | 'not_yet'; next: Date | null };
+
+/**
+ * Whether an automatic reminder about this invoice is due today. A notice a
+ * person recorded counts like one that was emailed, so a call on Monday means
+ * the email due that day is not sent on top of it, and the count carries on
+ * from there. Never two on one day.
+ */
+export function reminderStanding(input: { invoice: HostingInvoice; notice: SuspendNotice; now: Date }): ReminderStanding {
+  const { invoice, notice, now } = input;
+  if (!isOverdue(invoice, now)) return { due: false, why: 'not_overdue', next: null };
+  const given = standingNotices(invoice);
+  if (given.length >= notice.notices) return { due: false, why: 'all_given', next: null };
+  const today = businessDay(now);
+  if (given.some((one) => businessDay(one.givenAt) === today)) return { due: false, why: 'given_today', next: null };
+  const first = given[0]?.givenAt ?? new Date(`${today}T12:00:00.000Z`);
+  const offset = reminderOffsets(notice)[given.length] ?? 0;
+  if (given.length > 0 && daysBetween(first, now) < offset) {
+    return { due: false, why: 'not_yet', next: new Date(first.getTime() + offset * 86_400_000) };
+  }
+  const index = given.length + 1;
+  return { due: true, index, of: notice.notices, final: index === notice.notices, stopFrom: pauseAllowedFrom(first, notice.days) };
+}
+
 /** What the rule calls the thing it stops, in its refusals. */
 export type StandingWords = {
   /** When there is nothing to stop. */

@@ -738,6 +738,9 @@ model Invoice {
   payments       Payment[]
   renewals       RenewalEvent[]
   overdueNotices OverdueNotice[]
+  /// No automatic overdue reminder is emailed about this invoice while set:
+  /// for a client who has agreed a day to pay. A person can still record one.
+  remindersHeld  Boolean         @default(false)
 
   @@index([clientId, status])
   @@index([projectId])
@@ -764,6 +767,8 @@ model OverdueNotice {
   channel      OverdueNoticeChannel
   /// Who was told and what was said, in the recorder's words.
   note         String?
+  /// Emailed by the daily run, not recorded by a person.
+  automatic    Boolean              @default(false)
   recordedById String?
   recordedBy   StaffUser?           @relation("OverdueNoticeRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
   createdAt    DateTime             @default(now())
@@ -1517,8 +1522,11 @@ model OrgSettings {
   /// invoice: days after the first overdue notice, and how many notices the
   /// client must have been given, each on a different day. Set by an owner
   /// on Settings, Hosting; bounded in src/lib/console/hosting-rules.ts.
-  suspendNoticeDays    Int @default(7)
-  suspendNoticesNeeded Int @default(1)
+  suspendNoticeDays    Int     @default(7)
+  suspendNoticesNeeded Int     @default(1)
+  /// Whether the daily run emails those notices itself, spread across the
+  /// notice period, and records each. Off until an owner turns it on.
+  overdueRemindersOn   Boolean @default(false)
 
   updatedAt DateTime @updatedAt
 }

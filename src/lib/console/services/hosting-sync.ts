@@ -63,13 +63,16 @@ export type SyncReport = {
   alerts: { told: number; heldBack: number; skipped: boolean; email: 'sent' | 'failed' | 'none' };
 };
 
-type Alert = { key: string; section: keyof typeof SECTION_TITLES; text: string; url: string; entityType: string; entityId: string };
+export type Alert = { key: string; section: keyof typeof SECTION_TITLES; text: string; url: string; entityType: string; entityId: string };
 
 const SECTION_TITLES = {
   storage: 'Nearly out of storage',
   renewal: 'Renewing within 30 days',
   unlinked: 'On the server, with no service here',
   missing: 'No longer on the server',
+  // From the overdue reminders (overdue-reminders.ts), in their own email.
+  stoppable: 'Notice given, still unpaid: can be stopped now',
+  unreminded: 'Overdue, with nobody to email',
 } as const;
 
 const empty = (said: string, failed = false): SyncReport => ({
@@ -288,10 +291,18 @@ export async function syncHostingServices(
  * and tells nothing, and a later run finds the record. An email that does not
  * send takes its record back with it.
  */
-async function tellOnce(
+export async function tellOnce(
   alerts: Alert[],
   now: Date,
   tellTeam: typeof alertTeam,
+  /** The overdue reminders' email says its own subject and words, and links to its own page. */
+  about?: {
+    subject: (count: number) => string;
+    url: string;
+    template: string;
+    need: Parameters<typeof alertTeam>[0]['need'];
+    words: { heading: string; lead: string; button: string };
+  },
 ): Promise<SyncReport['alerts']> {
   if (alerts.length === 0) return { told: 0, heldBack: 0, skipped: false, email: 'none' };
   const since = new Date(now.getTime() - ALERT_AGAIN_DAYS * DAY_MS);
@@ -334,12 +345,16 @@ async function tellOnce(
     .filter((section) => section.lines.length > 0);
   const count = claimed.fresh.length;
   const sent = await tellTeam({
-    subject: `Hosting: ${count} ${count === 1 ? 'thing needs' : 'things need'} looking at`,
-    html: hostingSyncAlertEmail({ sections, url: `${consoleEnv.adminOrigin}/services?show=attention` }),
-    template: 'hosting_sync_alert',
+    subject: about ? about.subject(count) : `Hosting: ${count} ${count === 1 ? 'thing needs' : 'things need'} looking at`,
+    html: hostingSyncAlertEmail({
+      sections,
+      url: about?.url ?? `${consoleEnv.adminOrigin}/services?show=attention`,
+      ...(about ? { words: about.words } : {}),
+    }),
+    template: about?.template ?? 'hosting_sync_alert',
     entityType: 'HostingServer',
     entityId: 'primary',
-    need: 'services',
+    need: about ? about.need : 'services',
   }).catch(() => ({ ok: false as const }));
   if (!sent.ok) {
     // Nobody was told. The mail log keeps the failure; the record goes, so the next run tells them.

@@ -5,7 +5,7 @@ import { hostingProvider, problemSentence } from '@/lib/console/integrations';
 import type { Plan } from '@/lib/console/integrations/types';
 import { describePrivileges, formatMegabytes, type CapabilityReport } from '@/lib/console/service-rules';
 import { SUSPEND_BOUNDS, suspendNoticeWords } from '@/lib/console/hosting-rules';
-import { suspensionNotice } from './notice-settings';
+import { remindersOn, suspensionNotice } from './notice-settings';
 
 /**
  * The connection to the hosting server, as an owner sees it on Settings,
@@ -96,7 +96,7 @@ export async function serverPlans(): Promise<{ ok: true; plans: Plan[] } | { ok:
   return plans.ok ? { ok: true, plans: plans.value } : { ok: false, message: problemSentence(plans) };
 }
 
-export { suspensionNotice };
+export { remindersOn, suspensionNotice };
 
 /**
  * Saves how long a client has after the first overdue notice, and how many
@@ -108,6 +108,8 @@ export async function saveSuspensionNotice(input: {
   staff: StaffActor;
   days: string;
   notices: string;
+  /** Whether the daily run emails the notices itself. Left as it is when not given. */
+  reminders?: boolean;
 }): Promise<{ ok: boolean; message: string }> {
   if (input.staff.role !== 'owner') return { ok: false, message: OWNERS_ONLY };
   const whole = (text: string, bounds: { min: number; max: number }) => {
@@ -128,20 +130,24 @@ export async function saveSuspensionNotice(input: {
     return { ok: false, message: `${notices} notices on different days need a notice period of at least ${notices} days.` };
   }
 
-  const before = await suspensionNotice();
-  if (before.days === days && before.notices === notices) return { ok: true, message: 'Nothing changed.' };
+  const [before, wasOn] = await Promise.all([suspensionNotice(), remindersOn()]);
+  const on = input.reminders ?? wasOn;
+  if (before.days === days && before.notices === notices && on === wasOn) return { ok: true, message: 'Nothing changed.' };
   await db.orgSettings.upsert({
     where: { id: 'default' },
-    update: { suspendNoticeDays: days, suspendNoticesNeeded: notices },
-    create: { id: 'default', suspendNoticeDays: days, suspendNoticesNeeded: notices },
+    update: { suspendNoticeDays: days, suspendNoticesNeeded: notices, overdueRemindersOn: on },
+    create: { id: 'default', suspendNoticeDays: days, suspendNoticesNeeded: notices, overdueRemindersOn: on },
   });
+  const sending = (value: boolean) => (value ? 'emailed automatically' : 'recorded by hand');
   await recordAudit({
     actorType: 'staff',
     actorId: input.staff.id,
     action: 'settings.hosting_saved',
     entityType: 'HostingSettings',
     entityId: 'default',
-    summary: `Before suspending an account or pausing a site, ${suspendNoticeWords({ days, notices })} (was ${suspendNoticeWords(before)})`,
+    summary:
+      `Before suspending an account or pausing a site, ${suspendNoticeWords({ days, notices })} (was ${suspendNoticeWords(before)})` +
+      (on === wasOn ? '' : `; notices now ${sending(on)} (were ${sending(wasOn)})`),
   });
   return { ok: true, message: 'Saved.' };
 }

@@ -30,6 +30,8 @@ import {
   VoidInvoiceForm,
 } from '../InvoiceControls';
 import { RecordNotice } from '../RecordNotice';
+import { HoldReminders } from '../HoldReminders';
+import { reminderFacts } from '@/lib/console/services/overdue-reminders';
 import { Figures } from '@/components/console/Figures';
 import styles from '../../Admin.module.css';
 import forms from '@/styles/forms.module.css';
@@ -91,6 +93,7 @@ export default async function InvoicePage({
           givenAt: true,
           channel: true,
           note: true,
+          automatic: true,
           recordedBy: { select: { name: true } },
         },
       },
@@ -171,6 +174,21 @@ export default async function InvoicePage({
     isPastDay(invoice.dueAt, new Date());
   // Owed and past its due date today: when a notice to the client can be recorded.
   const overdueNow = isOverdue(invoice, now);
+  // The automatic reminders, as they stand for this invoice: said under the section's title.
+  const reminders = overdueNow && !removedAt ? await reminderFacts(invoice.id, now) : ({ on: false } as const);
+  const reminderLine = !reminders.on || !reminders.applies
+    ? null
+    : reminders.held
+      ? 'Automatic reminders are held for this invoice'
+      : reminders.standing.due
+        ? `Reminder ${reminders.standing.index} of ${reminders.standing.of} goes with the next daily run`
+        : reminders.standing.why === 'all_given'
+          ? reminders.of === 1
+            ? 'The notice has been given'
+            : `All ${reminders.of} notices have been given`
+          : reminders.standing.next
+            ? `Next automatic reminder on ${formatShortDate(reminders.standing.next)}`
+            : null;
   const dayAfterDue = invoice.dueAt
     ? toDateInputValue(new Date(invoice.dueAt.getTime() + 86_400_000))
     : todayInput();
@@ -621,7 +639,7 @@ export default async function InvoicePage({
               <div className={table.toolbarText}>
                 <h2 className={table.title}>Overdue notices</h2>
                 <span className={table.count}>
-                  Each time the client was told this invoice is late
+                  {reminderLine ?? 'Each time the client was told this invoice is late'}
                 </span>
               </div>
             </div>
@@ -667,7 +685,9 @@ export default async function InvoicePage({
                           {notice.note ?? <span className={table.muted}>None</span>}
                         </td>
                         <td className={`${table.td} ${table.nowrap}`}>
-                          {notice.recordedBy?.name ?? <span className={table.muted}>Unknown</span>}
+                          {notice.automatic
+                            ? 'Sent automatically'
+                            : (notice.recordedBy?.name ?? <span className={table.muted}>Unknown</span>)}
                         </td>
                       </tr>
                     ))
@@ -677,7 +697,14 @@ export default async function InvoicePage({
             </div>
             {!removedAt && overdueNow && (
               <div className={styles.frameForm}>
-                <RecordNotice invoiceId={invoice.id} today={todayInput()} firstDay={dayAfterDue} />
+                <RecordNotice
+                  invoiceId={invoice.id}
+                  today={todayInput()}
+                  firstDay={dayAfterDue}
+                  beside={
+                    reminders.on && reminders.applies ? <HoldReminders invoiceId={invoice.id} held={reminders.held} /> : null
+                  }
+                />
               </div>
             )}
           </div>

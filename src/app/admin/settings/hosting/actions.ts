@@ -59,6 +59,7 @@ export async function saveNotice(_previous: LimitsState, formData: FormData): Pr
     staff,
     days: formText(formData, 'days'),
     notices: formText(formData, 'notices'),
+    reminders: formData.get('reminders') === 'on',
   });
   if (!result.ok) return { status: 'error', message: result.message };
   revalidatePath('/admin/settings/hosting');

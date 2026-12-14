@@ -198,7 +198,7 @@ expect('format: unlimited', rules.formatMegabytes(null), 'Unlimited');
 // answers and says them as an account.
 {
   const hostingRules = await import('../src/lib/console/hosting-rules');
-  const { SUSPEND_DEFAULTS, SUSPEND_BOUNDS, NOTICE_DAYS, suspendStanding, suspendNotice, suspendNoticeWords, standingNotices, pauseAllowedFrom, isOverdue } = hostingRules;
+  const { SUSPEND_DEFAULTS, SUSPEND_BOUNDS, NOTICE_DAYS, suspendStanding, suspendNotice, suspendNoticeWords, standingNotices, pauseAllowedFrom, isOverdue, reminderOffsets, reminderStanding } = hostingRules;
   const day = (value: string) => new Date(`${value}T12:00:00Z`);
   const now = day('2026-11-23');
   const invoice = (over: Record<string, unknown> = {}) => ({
@@ -293,6 +293,32 @@ expect('format: unlimited', rules.formatMegabytes(null), 'Unlimited');
     '14 days after the first of 3 notices',
     '1 day after the client was given notice',
   ]);
+
+  // The automatic reminders: when each goes, spread across the notice period.
+  expect('reminders: spread across the period, the last a day before it ends', [[7, 1], [14, 3], [3, 3], [14, 2], [5, 5], [90, 5], [1, 1]].map(([days, notices]) => reminderOffsets({ days: days!, notices: notices! })), [
+    [0],
+    [0, 7, 13],
+    [0, 1, 2],
+    [0, 13],
+    [0, 1, 2, 3, 4],
+    [0, 22, 45, 67, 89],
+    [0],
+  ]);
+  const three = { days: 14, notices: 3 };
+  const remind = (over: Record<string, unknown>, notice = three) => reminderStanding({ invoice: invoice(over), notice, now });
+  expect('reminders: none for an invoice that is not overdue', [remind({ dueAt: day('2026-11-30') }), remind({ status: 'paid', paidMinor: 150_000 }), remind({ status: 'draft' })].map((read) => !read.due && read.why), ['not_overdue', 'not_overdue', 'not_overdue']);
+  const firstOne = remind({});
+  expect('reminders: the first goes at once, and names the day the period ends', firstOne.due && [firstOne.index, firstOne.of, firstOne.final, firstOne.stopFrom.toISOString().slice(0, 10)], [1, 3, false, '2026-12-07']);
+  const waitingOne = remind(given('2026-11-20'));
+  expect('reminders: the second waits for its day', !waitingOne.due && [waitingOne.why, waitingOne.next?.toISOString().slice(0, 10)], ['not_yet', '2026-11-27']);
+  const secondOne = remind(given('2026-11-16'));
+  expect('reminders: and goes on it, counted from the first', secondOne.due && [secondOne.index, secondOne.final, secondOne.stopFrom.toISOString().slice(0, 10)], [2, false, '2026-11-30']);
+  const lastOne = remind({ dueAt: day('2026-11-01'), notices: [{ givenAt: day('2026-10-30') }, { givenAt: day('2026-11-05') }, { givenAt: day('2026-11-17') }] });
+  expect('reminders: a notice from before the due date does not count, so the third is the last', lastOne.due && [lastOne.index, lastOne.final], [3, true]);
+  expect('reminders: never two on one day, whoever gave the first', (() => { const read = remind({ notices: [{ givenAt: day('2026-11-11') }, { givenAt: now }] }); return !read.due && read.why; })(), 'given_today');
+  expect('reminders: none once all are given', (() => { const read = remind({ notices: [{ givenAt: day('2026-11-11') }, { givenAt: day('2026-11-18') }, { givenAt: day('2026-11-22') }] }); return !read.due && read.why; })(), 'all_given');
+  const onlyOne = remind({}, { days: 7, notices: 1 });
+  expect('reminders: with one notice to give, the first is the only one', onlyOne.due && [onlyOne.index, onlyOne.of, onlyOne.final], [1, 1, true]);
 
   // The same invoices give the same answer to a project's pause and to an account's suspension.
   const sets = [[invoice()], [invoice(given('2026-11-15'))], [invoice(given('2026-11-17'))], [invoice({ status: 'paid', paidMinor: 150_000, ...given('2026-11-15') })]];
@@ -716,7 +742,9 @@ await (async () => {
   // A live read abandoned at its timeout still finishes; cleaning up waits for it.
   let abandonedReadEnds = 0;
   /** The owner's notice settings as this check found them, put back at the end. */
-  let noticeFound: { suspendNoticeDays: number; suspendNoticesNeeded: number } | null = null;
+  let noticeFound: { suspendNoticeDays: number; suspendNoticesNeeded: number; overdueRemindersOn: boolean } | null = null;
+  /** Set while a case needs the mail provider to refuse. */
+  let mailFails = false;
   try {
     const domain = `${tag}.check.example`;
     const base = { clientId: client.id, selfService: false, lineItemId: '' };
@@ -857,6 +885,7 @@ await (async () => {
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url.includes('api.resend.com')) {
+        if (mailFails) return new Response(JSON.stringify({ name: 'application_error', message: 'check' }), { status: 500, headers: { 'content-type': 'application/json' } });
         const body = JSON.parse(String(init?.body ?? '{}')) as { to: string | string[]; subject: string; html: string };
         emails.push({ to: [body.to].flat().join(','), subject: body.subject, html: body.html });
         return new Response(JSON.stringify({ id: `check-${emails.length}` }), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -1106,10 +1135,12 @@ await (async () => {
 
     // The cases below are written for seven days and one notice, whatever this database holds.
     const hostingServer = await import('../src/lib/console/services/hosting-server');
-    noticeFound = await db.orgSettings.findUnique({ where: { id: 'default' }, select: { suspendNoticeDays: true, suspendNoticesNeeded: true } });
+    noticeFound = await db.orgSettings.findUnique({ where: { id: 'default' }, select: { suspendNoticeDays: true, suspendNoticesNeeded: true, overdueRemindersOn: true } });
     const setNotice = (days: number, notices: number) =>
       db.orgSettings.upsert({ where: { id: 'default' }, update: { suspendNoticeDays: days, suspendNoticesNeeded: notices }, create: { id: 'default', suspendNoticeDays: days, suspendNoticesNeeded: notices } });
     await setNotice(7, 1);
+    // And with the automatic reminders off, until the cases that turn them on.
+    await db.orgSettings.update({ where: { id: 'default' }, data: { overdueRemindersOn: false } });
 
     expect('suspend: not by an admin', await said(suspension.suspendHostingAccount({ staff: admin, serviceId: billed })), 'Only an owner can do this.');
     expect('suspend: not by a member', (await suspension.suspendHostingAccount({ staff: member, serviceId: billed })).ok, false);
@@ -1337,6 +1368,114 @@ await (async () => {
     env({ WHM_HOST: 'fake', FAKE_WHM_STATE: stateFile });
     expect('live: a slow server is waited for no longer than the timeout', [slowRead.live.ok, slowRead.cache, liveTook < 3_000], [false, null, true]);
 
+    // ── The overdue reminders the daily run emails ───────────────────────────
+    // Narrowed to this check's client, with the day given, so the run is the
+    // real one and the rest of the database is not touched. The emails go
+    // through the captured fetch; the team is told through the stand-in.
+    const reminders = await import('../src/lib/console/services/overdue-reminders');
+    const { formatShortDate, businessDay } = await import('../src/lib/console/money');
+    await db.invoice.update({ where: { id: unpaid.id }, data: { status: 'paid', paidMinor: BigInt(12_000) } });
+    const late = await db.invoice.create({
+      data: {
+        number: `CHK-${tag}-2`, clientId: client.id, projectId: project.id, status: 'sent', totalMinor: BigInt(30_000), subtotalMinor: BigInt(30_000), paidMinor: BigInt(0),
+        issuedAt: dayAgo(20), dueAt: dayAgo(3),
+        lines: { create: { lineItemId: fee.id, label: 'Hosting and email', amountMinor: BigInt(30_000), position: 1 } },
+      },
+      select: { id: true, number: true },
+    });
+    // An overdue invoice nothing would be stopped for: no fee of a hosted service, no site.
+    await db.invoice.create({
+      data: { number: `CHK-${tag}-3`, clientId: client.id, status: 'sent', totalMinor: BigInt(5_000), subtotalMinor: BigInt(5_000), paidMinor: BigInt(0), issuedAt: dayAgo(20), dueAt: dayAgo(3), lines: { create: { label: 'Design work', amountMinor: BigInt(5_000), position: 1 } } },
+    });
+    const base0 = new Date();
+    const at = (days: number) => new Date(base0.getTime() + days * 86_400_000);
+    const toldBefore = told.length;
+    const remindRun = (now: Date) => reminders.runOverdueReminders({ now, clientIds: [client.id], tellTeam });
+    const lateNotices = () => db.overdueNotice.findMany({ where: { invoiceId: late.id }, orderBy: { givenAt: 'asc' }, select: { channel: true, automatic: true, note: true, recordedById: true } });
+    const reminderEmails = () => emails.filter((email) => email.subject.includes(late.number));
+
+    const whileOff = await remindRun(at(0));
+    expect('reminders: off until an owner turns them on, and then nothing at all happens', [whileOff.on, whileOff.said, whileOff.sent, (await lateNotices()).length, reminderEmails().length], [false, 'Overdue reminders are off, so none was sent.', 0, 0, 0]);
+    expect('reminders: an invoice’s page says they are off', await reminders.reminderFacts(late.id, at(0)), { on: false });
+    const turnOn = (staff: typeof owner) => hostingServer.saveSuspensionNotice({ staff, days: '14', notices: '3', reminders: true });
+    expect('reminders: only an owner turns them on', [(await turnOn(admin)).ok, await hostingServer.remindersOn()], [false, false]);
+    expect('reminders: an owner does, and it is recorded', [(await turnOn(owner)).message, await hostingServer.remindersOn(), (await db.auditEvent.findFirst({ where: { action: 'settings.hosting_saved', actorId: owner.id }, orderBy: { createdAt: 'desc' }, select: { summary: true } }))?.summary?.endsWith('; notices now emailed automatically (were recorded by hand)')], ['Saved.', true, true]);
+    expect('reminders: saved again unchanged, nothing changed', (await turnOn(owner)).message, 'Nothing changed.');
+
+    expect('reminders: what would be stopped, in the client’s words', [
+      await reminders.stopsFor({ clientId: client.id, lines: [{ lineItemId: fee.id }, { lineItemId: null }], project: { name: 'Shop', vercelProjectId: 'prj_check', hostingPausedAt: null } }),
+      await reminders.stopsFor({ clientId: client.id, lines: [{ lineItemId: fee.id }], project: { name: 'Shop', vercelProjectId: 'prj_check', hostingPausedAt: new Date() } }),
+      await reminders.stopsFor({ clientId: other.id, lines: [{ lineItemId: fee.id }], project: null }),
+      await reminders.stopsFor({ clientId: client.id, lines: [{ lineItemId: null }], project: { name: 'Shop', vercelProjectId: null, hostingPausedAt: null } }),
+    ], [[`the website and email for ${billedDomain}`, 'the website for Shop'], [`the website and email for ${billedDomain}`], [], []]);
+
+    const firstRun = await remindRun(at(0));
+    const firstEmail = reminderEmails()[0];
+    expect('reminders: the first run emails the main contact, once', [firstRun.on, firstRun.sent, reminderEmails().length, firstEmail?.to, firstEmail?.subject], [true, 1, 1, main.contact.email, `Invoice ${late.number} is overdue`]);
+    expect('reminders: with the amount, what stops, the day, and which notice it is', [firstEmail?.html.includes('US$300.00'), firstEmail?.html.includes(`the website and email for ${billedDomain}`), firstEmail?.html.includes(formatShortDate(at(14))), firstEmail?.html.includes('This is notice 1 of 3.'), firstEmail?.html.includes('Nothing would be deleted')], [true, true, true, true, true]);
+    expect('reminders: and no username, server or password', [firstEmail?.html.includes(billedUser), /stand-in|cpsess|:2083|:2087/.test(firstEmail?.html ?? ''), passwords.some((password) => (firstEmail?.html ?? '').includes(password))], [false, false, false]);
+    expect('reminders: recorded as a notice, as sent automatically', await lateNotices(), [{ channel: 'email', automatic: true, note: 'Reminder 1 of 3, emailed to Main Contact', recordedById: null }]);
+    expect('reminders: in Activity, by the system, and in the mail log', [
+      (await db.auditEvent.findMany({ where: { entityId: late.id, action: 'invoice.overdue_notice_recorded' }, select: { actorType: true, summary: true } })),
+      await db.emailLog.count({ where: { template: 'invoice_overdue_reminder', entityId: late.id, status: 'sent' } }),
+    ], [[{ actorType: 'system', summary: `${late.number}: emailed to Main Contact, notice 1 of 3` }], 1]);
+    expect('reminders: the invoice nothing would be stopped for is left alone', await db.overdueNotice.count({ where: { invoice: { number: `CHK-${tag}-3` } } }), 0);
+    const again = await remindRun(at(0));
+    expect('reminders: not twice in a day', [again.sent, reminderEmails().length, (await lateNotices()).length], [0, 1, 1]);
+    const early3 = await remindRun(at(3));
+    expect('reminders: nor before the next is due', [early3.sent, reminderEmails().length], [0, 1]);
+    const facts = await reminders.reminderFacts(late.id, at(3));
+    expect('reminders: the invoice’s page knows when the next one goes', facts.on && [facts.applies, facts.held, !facts.standing.due && facts.standing.why, !facts.standing.due && facts.standing.next && businessDay(facts.standing.next)], [true, false, 'not_yet', businessDay(at(7))]);
+
+    // A notice a person recorded counts: the email due that day is not sent on top of it.
+    await db.overdueNotice.create({ data: { invoiceId: late.id, givenAt: new Date(`${businessDay(at(7))}T12:00:00.000Z`), channel: 'whatsapp', note: 'Called the owner' } });
+    const day7 = await remindRun(at(7));
+    expect('reminders: a notice recorded by hand takes the place of that day’s email', [day7.sent, reminderEmails().length, (await lateNotices()).length], [0, 1, 2]);
+
+    // Held on the invoice: by someone who may work with invoices, recorded, and nothing goes.
+    const noInvoices = { ...member, permissions: [] as typeof member.permissions };
+    expect('reminders: holding needs the invoices permission', (await reminders.setRemindersHeld({ staff: noInvoices, invoiceId: late.id, held: true })).ok, false);
+    expect('reminders: held', [(await reminders.setRemindersHeld({ staff: admin, invoiceId: late.id, held: true })).ok, (await reminders.setRemindersHeld({ staff: admin, invoiceId: late.id, held: true })).message], [true, 'Reminders are already held.']);
+    const heldRun = await remindRun(at(13));
+    expect('reminders: nothing goes while held', [heldRun.sent, heldRun.held, reminderEmails().length], [0, 1, 1]);
+    expect('reminders: let go again, both recorded', [(await reminders.setRemindersHeld({ staff: admin, invoiceId: late.id, held: false })).ok, (await db.auditEvent.findMany({ where: { entityId: late.id, action: { in: ['invoice.reminders_held', 'invoice.reminders_resumed'] } }, orderBy: { createdAt: 'asc' }, select: { action: true, actorId: true } }))], [true, [{ action: 'invoice.reminders_held', actorId: admin.id }, { action: 'invoice.reminders_resumed', actorId: admin.id }]]);
+
+    // A payment recorded in the last two days waits.
+    const partPayment = await db.payment.create({ data: { invoiceId: late.id, amountMinor: BigInt(1_000), receivedAt: at(12), createdAt: at(12) }, select: { id: true } });
+    const afterPayment = await remindRun(at(13));
+    expect('reminders: none just after a payment was recorded', [afterPayment.sent, afterPayment.justPaid, reminderEmails().length], [0, 1, 1]);
+    await db.payment.delete({ where: { id: partPayment.id } });
+
+    // The email does not send: no notice stands, and the next run sends it.
+    mailFails = true;
+    const unsentRun = await remindRun(at(13));
+    mailFails = false;
+    expect('reminders: an email that does not send leaves no notice', [unsentRun.sent, unsentRun.failed, (await lateNotices()).length, /did not send and will be tried again/.test(unsentRun.said)], [0, 1, 2, true]);
+    const pairRuns = await Promise.all([remindRun(at(13)), remindRun(at(13))]);
+    const finalEmail = reminderEmails()[1];
+    expect('reminders: two runs at once send the last one once, as the final notice', [pairRuns.reduce((sum, run) => sum + run.sent, 0), reminderEmails().length, finalEmail?.subject, finalEmail?.html.includes('This is notice 3 of 3.'), finalEmail?.html.includes(formatShortDate(at(14)))], [1, 2, `Final notice: invoice ${late.number} is overdue`, true, true]);
+    expect('reminders: three notices stand, two of them automatic', (await lateNotices()).map((notice) => [notice.channel, notice.automatic]), [['email', true], ['whatsapp', false], ['email', true]]);
+
+    // The period over and still unpaid: the team is told once. Nothing is stopped.
+    const over = await remindRun(at(15));
+    const teamTold = told.slice(toldBefore);
+    expect('reminders: when the period is over the team is told the service can be stopped', [over.sent, over.stoppable, teamTold.length, teamTold[0]?.subject, teamTold[0]?.html.includes(late.number), teamTold[0]?.html.includes('can be stopped now')], [0, 1, 1, 'Overdue invoices: 1 needs someone', true, true]);
+    const overAgain = await remindRun(at(16));
+    expect('reminders: told once, not every day', [overAgain.stoppable, told.slice(toldBefore).length], [1, 1]);
+    expect('reminders: and nothing was stopped by any of it', [await onServer(), (await stored())?.status, reminderEmails().length], [false, 'active', 2]);
+    const pageNow = await reminders.reminderFacts(late.id, at(16));
+    expect('reminders: the invoice’s page knows all were given', pageNow.on && !pageNow.standing.due && pageNow.standing.why, 'all_given');
+
+    // Nobody to email: the team is told to reach the client another way.
+    await db.overdueNotice.deleteMany({ where: { invoiceId: late.id } });
+    await db.clientContact.update({ where: { id: main.contact.id }, data: { isPrimary: false } });
+    const nobody = await remindRun(at(20));
+    await db.clientContact.update({ where: { id: main.contact.id }, data: { isPrimary: true } });
+    expect('reminders: with no main contact to email, the team is told and no notice is recorded', [nobody.sent, nobody.nobody, (await lateNotices()).length, told.slice(toldBefore).length, told[told.length - 1]?.html.includes('no main contact with an email')], [0, 1, 0, 2, true]);
+    const reminderText = JSON.stringify([reminderEmails(), told.slice(toldBefore)]);
+    expect('reminders: no email holds a username, a password or a session address', reminderText.includes(billedUser) || passwords.some((password) => reminderText.includes(password)) || /cpsess/.test(reminderText), false);
+    await db.orgSettings.update({ where: { id: 'default' }, data: { overdueRemindersOn: false, suspendNoticeDays: 7, suspendNoticesNeeded: 1 } });
+
     // The route: 401 without the secret, and nothing read.
     const route = await import('../src/app/api/cron/services/route');
     const call = (authorization?: string) =>
@@ -1352,7 +1491,9 @@ await (async () => {
     process.env.CRON_SECRET = `check-${tag}-cron`;
     expect('route: a missing or wrong secret, 401', [await statusOf(), await statusOf('Bearer wrong'), await statusOf(`check-${tag}-cron`), await statusOf(`Bearer check-${tag}-cron-and-more`)], [401, 401, 401, 401]);
     const allowed = await call(`Bearer check-${tag}-cron`);
-    expect('route: the right secret runs it; with no server it does nothing and says so', [allowed.status, ((await allowed.json()) as { said: string }).said], [200, 'No hosting server is connected, so nothing was read and nothing was changed.']);
+    const allowedBody = (await allowed.json()) as { said: string; reminders: { on: boolean | null; said: string } };
+    expect('route: the right secret runs it; with no server it does nothing and says so', [allowed.status, allowedBody.said], [200, 'No hosting server is connected, so nothing was read and nothing was changed.']);
+    expect('route: and the reminders, off here, say so too', [allowedBody.reminders.on, allowedBody.reminders.said], [false, 'Overdue reminders are off, so none was sent.']);
     expect('route: the secret is never logged', logged.some((line) => line.includes(`check-${tag}-cron`)), false);
     delete process.env.CRON_SECRET;
     env({ WHM_HOST: 'fake', FAKE_WHM_STATE: stateFile });
@@ -1402,7 +1543,7 @@ function walk(folder: string): string[] {
 {
   const assistant = walk('src/lib/console/staff-agent');
   expect('assistant: its files were found', assistant.length >= 10, true);
-  const banned = /from ['"](@\/lib\/console\/|\.\.?\/(\.\.\/)*)(integrations(\/[\w-]+)?|services\/(mailboxes|managed-services|hosting-server|client-services|mailbox-notice|hosting-suspension|hosting-sync)|service-rules)['"]/;
+  const banned = /from ['"](@\/lib\/console\/|\.\.?\/(\.\.\/)*)(integrations(\/[\w-]+)?|services\/(mailboxes|managed-services|hosting-server|client-services|mailbox-notice|hosting-suspension|hosting-sync|overdue-reminders)|service-rules)['"]/;
   expect(
     'assistant: no file imports the server connection or the services that use it',
     assistant.filter((file) => banned.test(readFileSync(file, 'utf8'))).map((file) => file),
@@ -1421,7 +1562,7 @@ function walk(folder: string): string[] {
     'src/app/api/portal/assistant/route.ts',
   ];
   const forbidden = (file: string) =>
-    /^src\/lib\/console\/(integrations\/|services\/(mailboxes|managed-services|hosting-server|client-services|mailbox-notice|hosting-suspension|hosting-sync)\.ts$|service-rules\.ts$)|^src\/components\/services\/|^src\/app\/(admin|portal)\/services\/|^src\/app\/api\/cron\//.test(file);
+    /^src\/lib\/console\/(integrations\/|services\/(mailboxes|managed-services|hosting-server|client-services|mailbox-notice|hosting-suspension|hosting-sync|overdue-reminders)\.ts$|service-rules\.ts$)|^src\/components\/services\/|^src\/app\/(admin|portal)\/services\/|^src\/app\/api\/cron\//.test(file);
   const resolveImport = (from: string, spec: string): string | null => {
     const bare = spec.startsWith('@/') ? `src/${spec.slice(2)}` : spec.startsWith('.') ? join(from, '..', spec) : null;
     if (!bare) return null;

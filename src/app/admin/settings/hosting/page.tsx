@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import { requireStaffRole } from '@/lib/console/auth';
 import { Callout } from '@/components/console/Callout';
 import { hostingConnection, mailNames, protectedDomains, type HostingConnection } from '@/lib/console/integrations';
-import { hostingLimits, serverPlans, suspensionNotice } from '@/lib/console/services/hosting-server';
+import { hostingLimits, remindersOn, serverPlans, suspensionNotice } from '@/lib/console/services/hosting-server';
 import { SUSPEND_BOUNDS, suspendNoticeWords } from '@/lib/console/hosting-rules';
 import { formatMegabytes, NEEDED_PRIVILEGES } from '@/lib/console/service-rules';
 import { SettingsTabs } from '../SettingsTabs';
@@ -84,7 +84,7 @@ export default async function HostingSettingsPage() {
   const connection = hostingConnection();
   const { state, unavailable, facts } = describe(connection);
   const usable = connection.kind === 'whm' || connection.kind === 'fake';
-  const [limits, notice] = await Promise.all([hostingLimits(), suspensionNotice()]);
+  const [limits, notice, reminders] = await Promise.all([hostingLimits(), suspensionNotice(), remindersOn()]);
   const mail = mailNames();
   const guarded = protectedDomains();
 
@@ -155,7 +155,7 @@ export default async function HostingSettingsPage() {
               An owner can suspend a client&rsquo;s account, or pause their site on Vercel, {suspendNoticeWords(notice)},
               while the invoice for it is still overdue.
             </p>
-            <NoticeForm days={notice.days} notices={notice.notices} bounds={SUSPEND_BOUNDS} />
+            <NoticeForm days={notice.days} notices={notice.notices} reminders={reminders} bounds={SUSPEND_BOUNDS} />
           </div>
         </section>
 

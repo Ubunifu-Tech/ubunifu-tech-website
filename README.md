@@ -259,8 +259,9 @@ unpaid invoice and resume it.
   `VERCEL_ACCESS_TOKEN` set it is looked up on Vercel first. The project this
   console itself runs on is refused.
 - **Overdue notice**: on an overdue invoice's page, anyone who handles invoices
-  records when and how the client was told. The console sends nothing; it keeps
-  the record (`OverdueNotice`).
+  records when and how the client was told (`OverdueNotice`). A call or a
+  WhatsApp message is always recorded this way. The emails can be sent by
+  the console instead: see "Overdue reminders" under Hosting and email.
 - **Pause** is offered only when an invoice on the project is overdue today and
   the client was given notice after it fell due: as long ago, and as many
   times, as the owner set on Settings, Hosting (7 days and 1 notice until
@@ -473,6 +474,23 @@ secret.
   http://localhost:3001/api/cron/services`. Running it twice tells nothing new.
 - **A service's page** waits five seconds for the server, then shows what was
   stored and when. The lists only ever read what is stored.
+- **Overdue reminders**, off until an owner ticks "Email the notices
+  automatically" on Settings, Hosting. The same daily run then emails the
+  client's main contact about an overdue invoice that something can be
+  stopped for: one that bills the fee of an active hosting or email account,
+  or one on a project whose site on Vercel is linked and running. It sends as
+  many as the owner set, spread across the notice period (14 days and 3
+  notices: the day it is first overdue, day 7 and day 13), and records each
+  on the invoice as a notice "Sent automatically", so the rule for suspending
+  reads them like any other. A notice recorded by hand counts in its place.
+  Nothing is sent while "Hold reminders" is on for the invoice, within two
+  days of a payment being recorded on it, or twice in a day; an email that
+  does not send leaves no notice and is tried the next day. With no main
+  contact to email, the team is told instead. When the period is over and the
+  invoice is still unpaid, the team is told once that the service can be
+  stopped. Nothing is ever suspended or paused by the run: an owner presses
+  the button. The work is in `src/lib/console/services/overdue-reminders.ts`.
+  It needs `RESEND_API_KEY` and `CRON_SECRET` in production.
 
 `npm run check:services` runs the daily read on its own clients against the
 stand-in: nothing done with no server, nothing marked when the list cannot be
@@ -480,7 +498,10 @@ read, figures updated, a missing account marked and kept and the mark cleared
 when it returns, each alert told once, again a month later, once when two
 runs meet, and nothing changed on the server. It calls the route with no,
 wrong and right secrets, and checks a production build passes without
-`CRON_SECRET`.
+`CRON_SECRET`. The reminders are run the same way on its own client: nothing
+while off, one email a day at most, the schedule, a notice by hand counted, a
+hold, a recent payment, an email that fails, two runs at once, the team told
+once when the period is over, and no account touched.
 
 ### Available scripts
 

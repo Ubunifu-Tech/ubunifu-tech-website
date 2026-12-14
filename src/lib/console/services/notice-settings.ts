@@ -17,3 +17,9 @@ export async function suspensionNotice(): Promise<SuspendNotice> {
   });
   return suspendNotice({ days: settings?.suspendNoticeDays, notices: settings?.suspendNoticesNeeded });
 }
+
+/** Whether the daily run emails the overdue notices itself. Off until an owner turns it on. */
+export async function remindersOn(): Promise<boolean> {
+  const settings = await db.orgSettings.findUnique({ where: { id: 'default' }, select: { overdueRemindersOn: true } });
+  return settings?.overdueRemindersOn ?? false;
+}

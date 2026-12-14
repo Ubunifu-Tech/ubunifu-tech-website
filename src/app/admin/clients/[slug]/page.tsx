@@ -30,6 +30,11 @@ import { PaymentsTable } from '@/components/console/PaymentsTable';
 import { InvoicesTable } from '@/components/console/InvoicesTable';
 import { billableLines } from '@/lib/console/billing';
 import { STAGE_LABEL, STAGE_OF } from '@/lib/console/stages';
+import { BILLING } from '@/lib/console/fee-labels';
+import { SERVICE_KIND_LABEL } from '@/lib/console/service-rules';
+import { clientServices } from '@/lib/console/services/managed-services';
+import { ServiceStatus } from '@/components/services/ServiceStatus';
+import services from '@/styles/services.module.css';
 import styles from '../../Admin.module.css';
 import forms from '@/styles/forms.module.css';
 import table from '@/styles/table.module.css';
@@ -153,7 +158,7 @@ export default async function ClientPage({
     clientId: client.id,
     OR: [{ projectId: null }, { project: { deletedAt: null } }],
   };
-  const [activity, removal, removedProjects, removedPeople, payments, invoices] = await Promise.all([
+  const [activity, removal, removedProjects, removedPeople, payments, invoices, serviceRows] = await Promise.all([
     activityForClient(staff, client.id),
     mayManage
       ? clientRemovalCounts(client.id).then(({ owing, ...counts }) => ({
@@ -229,6 +234,8 @@ export default async function ClientPage({
           ),
         ])
       : null,
+    // Null for a role without the services permission: the section is not drawn.
+    clientServices(staff, client.id, now),
   ]);
 
   // Per currency and never added across them. A usage fee has no amount until
@@ -548,6 +555,78 @@ export default async function ClientPage({
                 </tbody>
               </table>
             </div>
+          </div>
+        )}
+
+        {serviceRows && (
+          <div id="services" className={table.frame}>
+            <div className={table.toolbar}>
+              <div className={table.toolbarText}>
+                <h2 className={table.title}>Services</h2>
+                {serviceRows.length > 0 && <span className={table.count}>{serviceRows.length}</span>}
+              </div>
+              <div className={table.toolbarActions}>
+                <Link href={`/services/new?client=${client.slug}`} className={`${forms.button} ${forms.quiet}`}>
+                  Add a service
+                </Link>
+              </div>
+            </div>
+            {serviceRows.length === 0 ? (
+              <div className={styles.frameForm}>
+                <p className={styles.note}>No hosting, email or domains for {client.name} yet.</p>
+              </div>
+            ) : (
+              <div className={table.scroll}>
+                <table className={`${table.table} ${services.fits}`}>
+                  <thead>
+                    <tr>
+                      <th className={table.th} scope="col">Service</th>
+                      <th className={`${table.th} ${table.deskOnly}`} scope="col">Kind</th>
+                      <th className={table.th} scope="col">Status</th>
+                      <th className={`${table.th} ${table.deskOnly}`} scope="col">Renews</th>
+                      {seesValue && (
+                        <th className={`${table.th} ${table.numericHead} ${table.deskOnly}`} scope="col">Fee</th>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {serviceRows.map((service) => (
+                      <tr key={service.id} className={table.tr}>
+                        <td className={`${table.td} ${table.primary}`}>
+                          <Link href={`/services/${service.id}`} className={table.link}>
+                            {service.label}
+                          </Link>
+                          {service.hostingAccount?.mailboxCount != null && (
+                            <span className={table.sub}>
+                              {service.hostingAccount.mailboxCount}{' '}
+                              {service.hostingAccount.mailboxCount === 1 ? 'mailbox' : 'mailboxes'}
+                            </span>
+                          )}
+                        </td>
+                        <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
+                          {SERVICE_KIND_LABEL[service.kind] ?? service.kind}
+                        </td>
+                        <td className={table.td}>
+                          <ServiceStatus state={service.state} />
+                        </td>
+                        <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
+                          {service.renews ? formatShortDate(service.renews) : <span className={table.muted}>Not set</span>}
+                        </td>
+                        {seesValue && (
+                          <td className={`${table.td} ${table.numeric} ${table.deskOnly}`}>
+                            {service.isBilled && service.lineItem ? (
+                              `${formatMoney(service.lineItem.amountMinor * service.lineItem.quantity, service.lineItem.currency)}${BILLING[service.lineItem.billingKind].per}`
+                            ) : (
+                              <span className={services.warnText}>Not billed</span>
+                            )}
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
 

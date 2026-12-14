@@ -298,6 +298,7 @@ function auditTone(action: string): ActivityTone {
   if (action.includes('hash_mismatch')) return 'bad';
   if (action.endsWith('hosting_paused')) return 'bad';
   if (action.endsWith('hosting_resumed')) return 'good';
+  if (action === 'hosting_account.removed' || action === 'mailbox.removed') return 'bad';
   if (action.endsWith('.signed') || action.endsWith('.published') || action.endsWith('.uploaded')) {
     return 'good';
   }
@@ -322,11 +323,15 @@ export async function activityForClient(
   clientId: string,
   limit = 40,
 ): Promise<ActivityItem[]> {
-  const [contacts, projects, invoices] = await Promise.all([
+  const [contacts, projects, invoices, services] = await Promise.all([
     db.clientContact.findMany({ where: { clientId }, select: { id: true } }),
     db.project.findMany({ where: { clientId }, select: { id: true } }),
     can(staff, 'invoices')
       ? db.invoice.findMany({ where: { clientId }, select: { id: true } })
+      : [],
+    // Opening a client's cPanel is recorded on the service, and shows here.
+    can(staff, 'services')
+      ? db.managedService.findMany({ where: { clientId }, select: { id: true } })
       : [],
   ]);
 
@@ -335,6 +340,7 @@ export async function activityForClient(
     ...contacts.map((c) => c.id),
     ...projects.map((p) => p.id),
     ...invoices.map((i) => i.id),
+    ...services.map((s) => s.id),
   ];
 
   return activityFor(staff, ids, limit);
@@ -365,6 +371,8 @@ export const actionStartsWith = (prefixes: string[]): Prisma.AuditEventWhereInpu
 
 /** Lines about documents, for those who do not handle them. */
 const DOCUMENT_ACTIONS = ['document.', 'document_defaults.'];
+/** Lines about clients' hosting, email and domains, for those who may not see them. */
+const SERVICE_ACTIONS = ['service.', 'hosting_account.', 'mailbox.'];
 /** Emails that carry amounts, and emails about documents, by template. */
 const MONEY_EMAILS = ['invoice_', 'receipt_', 'refund_'];
 const DOCUMENT_EMAILS = ['document_'];
@@ -377,7 +385,11 @@ const DOCUMENT_EMAILS = ['document_'];
 export function hiddenFrom(staff: StaffActor): { actions: string[]; emails: string[] } {
   const mayDocs = can(staff, 'documents');
   return {
-    actions: [...moneyActionsHiddenFrom(staff), ...(mayDocs ? [] : DOCUMENT_ACTIONS)],
+    actions: [
+      ...moneyActionsHiddenFrom(staff),
+      ...(mayDocs ? [] : DOCUMENT_ACTIONS),
+      ...(can(staff, 'services') ? [] : SERVICE_ACTIONS),
+    ],
     emails: [...(can(staff, 'invoices') ? [] : MONEY_EMAILS), ...(mayDocs ? [] : DOCUMENT_EMAILS)],
   };
 }

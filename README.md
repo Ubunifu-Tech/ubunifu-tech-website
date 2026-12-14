@@ -419,6 +419,39 @@ proved with an id that is real but someone else's; the password step, the
 limits and both answers to `CLIENTS_MAY_REMOVE_MAILBOXES`; and every email
 sent is captured and searched for passwords and session addresses.
 
+**Money** (phase 4):
+
+- **Suspend** a client's hosting account from its service's menu, owners
+  only, on the same rule as pausing a site on Vercel: an invoice that bills
+  the service's own fee overdue, and notice given after it fell due and at
+  least `SUSPEND_NOTICE_DAYS` ago (`hosting-rules.ts`, now 7, the same as
+  `NOTICE_DAYS`). The website and every mailbox on the account stop together;
+  nothing is deleted. **Resume** brings it back, from the service or from the
+  receipt once a payment is recorded. Both claim the row first so two presses
+  act once, put it back if the server says no, are in Activity, and email the
+  main contact in plain words with the invoice to pay. Never on a protected
+  domain, and never on an account no service here points at. The rules and
+  calls are in `src/lib/console/services/hosting-suspension.ts`.
+- **Renewals** is one table with views (Past their date, Due soon, Further
+  out, Invoiced), opening on the first with rows, and names the service each
+  fee renews.
+- **Home** has four figures above its list (open projects, owed to us,
+  renewals in 45 days, services needing attention), and the list has a row
+  for each service that could not be set up, is suspended, is past its
+  renewal or is full.
+- **A client's page** has tabs: Overview, Projects, Money, Services, People,
+  Activity. **A project's header** has one main button, the rest in its menu,
+  and what that step warns of under the title. Its **Hosting** box is one line
+  and Link until a Vercel project is linked, and names the client's hosting or
+  email account.
+
+`npm run check:services` repeats every pause case for a cPanel account, then
+suspends and resumes one on the stand-in and the database: who may, the
+notice and the wait, a fee that is not billed, a protected domain, each
+refusal from the server putting the row back, two presses at once acting
+once, what the client's portal shows, and the emails, searched for anything
+secret.
+
 ### Available scripts
 
 | Command | Purpose |

@@ -955,6 +955,48 @@ Done when: `check:hosting` still passes unchanged; the pause cases in it are
 repeated for a cPanel account; a suspended account shows the client its
 invoice.
 
+Built. Where it differs from the text above:
+
+- Suspending reads the pause rule itself: `pauseStanding` takes its words and
+  its wait as arguments, and `suspendStanding` passes `SUSPEND_WORDS` and
+  `SUSPEND_NOTICE_DAYS`, which is `NOTICE_DAYS` until open decision 4 says
+  otherwise. `check:hosting` is unchanged; `check:services` repeats every
+  pause case for `suspendStanding`.
+- Only an invoice that bills the service's own fee counts, the narrower
+  reading: a service no fee bills cannot be suspended, and says so. Any
+  overdue invoice of the client's would let one unpaid project stop mail
+  that is paid for.
+- No migration: `HostingAccount.status`, `suspendedAt` and `suspendedReason`
+  ("Unpaid invoice N", also the reason the server is given) carry it.
+- Suspend is in the service's menu, for owners on an active account that is
+  not on a protected domain. Its warning says the website and every mailbox
+  on the account stop together, how many mailboxes that is, that nothing is
+  deleted, that the main contact is emailed with the invoice, and that it is
+  in Activity. Suspend and Resume are inactive, with the reason, while the
+  server is not answering (design rule 5).
+- When the server cannot be reached after Suspend or Resume, the account is
+  read back once, as pausing on Vercel does, before the row is put back.
+- The invoice says the account it bills is suspended; the receipt offers
+  Resume to owners once a payment has been recorded since the suspension.
+  A payment resumes nothing by itself.
+- The main contact's email names the invoice and what is left to pay, with a
+  link to it in the portal, and never a username or a server.
+- Home's service rows are the four the plan names, read from what is stored.
+  With nothing to do, Home offers what the person can start. Its list, the
+  Renewals table and a client's Projects and People fit a phone without
+  scrolling sideways: what a narrow screen cannot hold goes under the item.
+- A client's Overview tab holds the figures, a line when a service needs
+  attention, their open projects, Lately and Notes. A tab a role cannot open
+  falls back to Overview, as on a project.
+- A project's main button is the move that takes it on, else the next thing
+  done elsewhere (send the proposal), else Mark complete, else Raise an
+  invoice. When a move and Send the proposal are both on offer, the move
+  stays the main button, as it was the filled one before. "Add a note" reads
+  "Add a note to the move", now that it sits under the title.
+- The Hosting box names the client's hosting or email account on our server
+  and says pausing there stops only the Vercel project; the service's page
+  says the reverse.
+
 ### Phase 5: keeping it true
 
 - `GET /api/cron/services` behind `CRON_SECRET`, in `vercel.json` once a day:

@@ -161,8 +161,14 @@ export function createWhm(config: WhmConfig, fetchImpl: FetchLike = fetch): Host
   const base = `https://${config.host}:${config.port}/json-api/`;
   const secrets = [config.token, `${config.username}:${config.token}`];
 
-  function fail(fn: string, problem: ProviderProblem, detail?: string): { ok: false; problem: ProviderProblem; detail?: string } {
-    const said = detail ? redact(detail, secrets).replace(/\s+/g, ' ').trim().slice(0, 300) : undefined;
+  function fail(
+    fn: string,
+    problem: ProviderProblem,
+    detail?: string,
+    /** Values sent with this call that must not come back out, such as a mailbox password. */
+    sent: readonly string[] = [],
+  ): { ok: false; problem: ProviderProblem; detail?: string } {
+    const said = detail ? redact(detail, [...secrets, ...sent]).replace(/\s+/g, ' ').trim().slice(0, 300) : undefined;
     // What is logged is the function, the problem and the server's sentence,
     // redacted. Never the parameters, which can hold a password, and never
     // the body, which can hold a session address.
@@ -177,6 +183,9 @@ export function createWhm(config: WhmConfig, fetchImpl: FetchLike = fetch): Host
   ): Promise<ProviderResult<Answer>> {
     const body = new URLSearchParams({ 'api.version': '1' });
     for (const [name, value] of Object.entries(params)) body.set(name, String(value));
+    // A server that repeats a password in its refusal must not have it logged
+    // or shown: whatever was sent as one is taken out of the sentence.
+    const sent = typeof params.password === 'string' ? [params.password] : [];
 
     let response: Response;
     try {
@@ -219,12 +228,12 @@ export function createWhm(config: WhmConfig, fetchImpl: FetchLike = fetch): Host
     if (!metadata) {
       // A bad, expired or blocked token is widely reported as 403 with a body
       // that is not the usual shape. Not documented: see the plan, section 8.
-      if (response.status === 401 || response.status === 403) return fail(fn, 'refused');
-      return fail(fn, 'unreachable', response.ok ? UNRECOGNISED : `The server answered with HTTP ${response.status}.`);
+      if (response.status === 401 || response.status === 403) return fail(fn, 'refused', undefined, sent);
+      return fail(fn, 'unreachable', response.ok ? UNRECOGNISED : `The server answered with HTTP ${response.status}.`, sent);
     }
     const reason = text(metadata.reason) ?? '';
     if (!serverFlag(metadata.result)) {
-      return fail(fn, reason ? classifyReason(reason) : response.status === 403 ? 'refused' : 'invalid', reason || undefined);
+      return fail(fn, reason ? classifyReason(reason) : response.status === 403 ? 'refused' : 'invalid', reason || undefined, sent);
     }
     return { ok: true, value: { data: parsed?.data, reason } };
   }
@@ -254,7 +263,8 @@ export function createWhm(config: WhmConfig, fetchImpl: FetchLike = fetch): Host
     if (!result) return fail(name, 'unreachable', UNRECOGNISED);
     if (!serverFlag(result.status)) {
       const errors = Array.isArray(result.errors) ? result.errors.filter((line) => typeof line === 'string').join(' ') : '';
-      return fail(name, errors ? classifyReason(errors) : 'invalid', errors || undefined);
+      const sent = typeof params.password === 'string' ? [params.password] : [];
+      return fail(name, errors ? classifyReason(errors) : 'invalid', errors || undefined, sent);
     }
     return { ok: true, value: result.data };
   }

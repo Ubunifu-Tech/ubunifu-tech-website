@@ -3,11 +3,13 @@ import { notFound } from 'next/navigation';
 import { can, requireStaff } from '@/lib/console/auth';
 import { activityFor } from '@/lib/console/activity';
 import { BILLING } from '@/lib/console/fee-labels';
-import { controlPanelSignIn, mailNames, PROVIDER_PROBLEM } from '@/lib/console/integrations';
+import { controlPanelSignIn, mailNames, protectedDomains, PROVIDER_PROBLEM } from '@/lib/console/integrations';
 import type { ProviderProblem } from '@/lib/console/integrations/types';
 import { formatMoney, formatShortDate, formatTime } from '@/lib/console/money';
-import { formatMegabytes, PROTECTED_DOMAIN, SERVICE_KIND_LABEL, storageWords } from '@/lib/console/service-rules';
+import { formatMegabytes, isProtectedDomain, PROTECTED_DOMAIN, SERVICE_KIND_LABEL, storageWords } from '@/lib/console/service-rules';
 import { CPANEL_INACTIVE, removalFacts, serviceDetail } from '@/lib/console/services/managed-services';
+import { suspensionFacts } from '@/lib/console/services/hosting-suspension';
+import { ResumeAccountButton } from '@/components/services/ResumeAccountButton';
 import { ActivityFeed } from '@/components/console/ActivityFeed';
 import { Callout } from '@/components/console/Callout';
 import { ForgetParams } from '@/components/console/ForgetParams';
@@ -22,7 +24,7 @@ import {
   resetPasswordAction,
   signInAction,
 } from '../actions';
-import { RetryButton, ServiceMenu, WhileSettingUp } from './ServiceMenu';
+import { RetryButton, ServiceMenu, WhileSettingUp, type SuspendOffer } from './ServiceMenu';
 import styles from '../../Admin.module.css';
 import forms from '@/styles/forms.module.css';
 import table from '@/styles/table.module.css';
@@ -66,9 +68,11 @@ export default async function ServicePage({
   if (!detail) notFound();
   const { row, live, state } = detail;
   const account = row.hostingAccount;
-  const [activity, removal] = await Promise.all([
+  const owner = staff.role === 'owner';
+  const [activity, removal, suspension] = await Promise.all([
     activityFor(staff, [row.id], 60),
-    staff.role === 'owner' && row.isActive ? removalFacts(staff, row.id) : null,
+    owner && row.isActive ? removalFacts(staff, row.id) : null,
+    account && row.isActive && (account.status === 'active' || account.status === 'suspended') ? suspensionFacts(row.id, now) : null,
   ]);
   const seesFees = can(staff, 'fees') || can(staff, 'invoices');
   const fee = row.lineItem;
@@ -140,6 +144,27 @@ export default async function ServicePage({
   }
 
   const mailboxCount = answered ? live.mailboxes.length : (account?.mailboxCount ?? null);
+
+  // Suspend, for an owner while the account is active: the rule's answer,
+  // and, when it allows it, what suspending does in plain words.
+  const standing = suspension?.standing;
+  const suspend: SuspendOffer | null =
+    owner && account?.status === 'active' && standing && !isProtectedDomain(account.domain, protectedDomains())
+      ? standing.allowed
+        ? {
+            allowed: true,
+            why: `${standing.invoice.number} has been overdue since ${formatShortDate(standing.invoice.dueAt)}, and the client was given notice on ${formatShortDate(standing.notice.givenAt)}.`,
+            consequences: [
+              `The website and ${
+                mailboxCount === null ? 'every mailbox' : mailboxCount === 1 ? 'the 1 mailbox' : `all ${mailboxCount} mailboxes`
+              } on ${account.domain} stop together. Nobody can read or send mail on it until it is resumed.`,
+              'Nothing is deleted. Resume brings the site and every mailbox back as they were.',
+              `The client’s main contact is emailed that it is suspended, with ${standing.invoice.number} to pay.`,
+              'It is recorded in Activity under your name.',
+            ],
+          }
+        : { allowed: false, why: standing.reason }
+      : null;
   const limit = answered ? live.account.mailboxLimit : (account?.mailboxLimit ?? null);
   const counted =
     mailboxCount === null
@@ -207,6 +232,7 @@ export default async function ServicePage({
                 canChangePlan={usable ? null : (waiting ?? 'The server did not answer.')}
                 selfService={row.selfService}
                 canSelfService={Boolean(account)}
+                suspend={suspend}
                 removal={
                   removal
                     ? {
@@ -261,8 +287,18 @@ export default async function ServicePage({
       )}
 
       {account?.status === 'suspended' && (
-        <Callout kind="bad" title="Suspended.">
+        <Callout
+          kind="bad"
+          title={account.suspendedAt ? `Suspended since ${formatShortDate(account.suspendedAt)}.` : 'Suspended.'}
+          action={owner && row.isActive ? <ResumeAccountButton serviceId={row.id} /> : undefined}
+        >
           The website and its mail are stopped. Nothing on the account is deleted.
+          {suspension?.paidSince
+            ? ` A payment on ${suspension.paidSince.invoiceNumber} was recorded on ${formatShortDate(suspension.paidSince.receivedAt)}, after the suspension.`
+            : suspension?.account?.suspendedAt
+              ? ' No payment has been recorded since.'
+              : ''}
+          {!owner && ' Only an owner can resume it.'}
         </Callout>
       )}
 
@@ -287,6 +323,15 @@ export default async function ServicePage({
               </div>
             ))}
           </dl>
+          {account && (
+            <div className={styles.frameForm}>
+              <p className={styles.note}>
+                This is a cPanel account on our hosting server: its mailboxes, and any PHP or WordPress site on it.
+                Suspending it stops all of them. A site we host on Vercel is not part of it, and is paused from the
+                Hosting section on its project’s page.
+              </p>
+            </div>
+          )}
         </div>
 
         {account && account.status !== 'removed' && (

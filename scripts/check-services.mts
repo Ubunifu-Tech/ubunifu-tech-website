@@ -1031,6 +1031,116 @@ await (async () => {
     expect('email: each was logged against the service', emailLogs.filter((log) => log.template.startsWith('mailbox_')).every((log) => log.entityType === 'ManagedService' && serviceIds.includes(log.entityId ?? '')), true);
     expect('email: the logged emails hold no password either', passwords.filter((password) => JSON.stringify(emailLogs).includes(password)), []);
 
+    // ── Suspending for non-payment, and resuming ─────────────────────────────
+    // An account billed by a fee, with an invoice for that fee overdue. The
+    // rule is the pause rule; here it is the service that is proved: owners
+    // only, claimed first, put back when the server says no, recorded, the
+    // main contact told, and the portal showing the invoice to pay.
+    const suspension = await import('../src/lib/console/services/hosting-suspension');
+    const billedUser = `b${tag}`.slice(0, 8);
+    const billedDomain = `b.${domain}`;
+    const billed = await account(client.id, billedUser, billedDomain, true);
+    const project = await db.project.create({
+      data: { clientId: client.id, name: `Check ${tag}`, slug: `check-services-${tag}`, reference: `CHK-${tag}`, serviceLine: 'web' },
+      select: { id: true },
+    });
+    const fee = await db.lineItem.create({
+      data: { projectId: project.id, label: 'Hosting and email', billingKind: 'recurring_annual', status: 'active', amountMinor: BigInt(12_000), position: 1, intervalMonths: 12, nextDueAt: new Date(Date.now() + 200 * 86_400_000) },
+      select: { id: true },
+    });
+    await db.managedService.update({ where: { id: billed }, data: { lineItemId: fee.id, projectId: project.id } });
+    const dayAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
+    const unpaid = await db.invoice.create({
+      data: {
+        number: `CHK-${tag}-1`, clientId: client.id, projectId: project.id, status: 'overdue', totalMinor: BigInt(12_000), subtotalMinor: BigInt(12_000), paidMinor: BigInt(2_000),
+        issuedAt: dayAgo(40), dueAt: dayAgo(25),
+        lines: { create: { lineItemId: fee.id, label: 'Hosting and email', amountMinor: BigInt(12_000), position: 1 } },
+      },
+      select: { id: true, number: true },
+    });
+    const onServer = async () => ((await server.getAccount(billedUser)) as { value?: { suspended: boolean } }).value?.suspended;
+    const stored = async () => db.hostingAccount.findUnique({ where: { managedServiceId: billed }, select: { status: true, suspendedAt: true, suspendedReason: true } });
+    const suspendedLines = () => db.auditEvent.count({ where: { entityId: billed, action: 'hosting_account.suspended' } });
+    const said = async (result: Promise<{ ok: boolean; message: string }>) => {
+      const read = await result;
+      return read.ok ? 'done' : read.message;
+    };
+
+    expect('suspend: not by an admin', await said(suspension.suspendHostingAccount({ staff: admin, serviceId: billed })), 'Only an owner can do this.');
+    expect('suspend: not by a member', (await suspension.suspendHostingAccount({ staff: member, serviceId: billed })).ok, false);
+    expect('suspend: not without a notice on record', (await said(suspension.suspendHostingAccount({ staff: owner, serviceId: billed }))).includes(`${unpaid.number} is overdue, but no overdue notice is recorded`), true);
+    const notice = await db.overdueNotice.create({ data: { invoiceId: unpaid.id, givenAt: dayAgo(3), channel: 'email' }, select: { id: true } });
+    expect('suspend: not before the wait is over', (await said(suspension.suspendHostingAccount({ staff: owner, serviceId: billed }))).includes('The account can be suspended from'), true);
+    expect('suspend: nothing was changed while refused', [await onServer(), (await stored())?.status], [false, 'active']);
+    await db.overdueNotice.update({ where: { id: notice.id }, data: { givenAt: dayAgo(10) } });
+    expect('suspend: not a service no fee bills', await said(suspension.suspendHostingAccount({ staff: owner, serviceId: ours })), 'No fee bills this service, so there is no invoice to suspend it for.');
+    expect('suspend: never on our own domain', await said(suspension.suspendHostingAccount({ staff: owner, serviceId: guardedClient.id })), rules.PROTECTED_DOMAIN);
+    expect('suspend: never a service with no account', (await suspension.suspendHostingAccount({ staff: owner, serviceId: bare.ok ? bare.serviceId : '' })).ok, false);
+    expect('suspend: never another id', (await suspension.suspendHostingAccount({ staff: owner, serviceId: 'no-such-service' })).ok, false);
+    expect('suspend: our domain and the other accounts are untouched on the server', [
+      ((await server.getAccount('ourmail1')) as { value?: { suspended: boolean } }).value?.suspended,
+      ((await server.getAccount(oursUser)) as { value?: { suspended: boolean } }).value?.suspended,
+    ], [false, false]);
+
+    // The server says no: the row is put back, and the attempt is recorded.
+    for (const fault of ['refused', 'unreachable'] as const) {
+      env({ WHM_HOST: 'fake', FAKE_WHM_STATE: join(dbScratch, 'state.json'), FAKE_WHM_FAULT: fault });
+      const refused = await suspension.suspendHostingAccount({ staff: owner, serviceId: billed });
+      expect(`suspend: the server ${fault}, refused in our words`, [refused.ok, !refused.ok && refused.message === problemSentence({ problem: fault })], [false, true]);
+      expect(`suspend: the server ${fault}, the row is put back`, await stored(), { status: 'active', suspendedAt: null, suspendedReason: null });
+    }
+    env({ WHM_HOST: 'fake', FAKE_WHM_STATE: join(dbScratch, 'state.json') });
+    expect('suspend: each failure is recorded', await db.auditEvent.count({ where: { entityId: billed, action: 'hosting_account.suspend_failed' } }), 2);
+    expect('suspend: and the account still runs', await onServer(), false);
+    expect('suspend: nobody was told of a suspension that did not happen', emails.some((email) => email.subject.includes('is suspended')), false);
+
+    // Two presses at once: one suspends, once.
+    const both = await Promise.all([
+      suspension.suspendHostingAccount({ staff: owner, serviceId: billed }),
+      suspension.suspendHostingAccount({ staff: owner, serviceId: billed }),
+    ]);
+    expect('suspend: two presses act once', both.filter((result) => result.ok).length, 1);
+    expect('suspend: recorded once', await suspendedLines(), 1);
+    expect('suspend: on the server', await onServer(), true);
+    const afterSuspend = await stored();
+    expect('suspend: stored with the day and the invoice', [afterSuspend?.status, Boolean(afterSuspend?.suspendedAt), afterSuspend?.suspendedReason], ['suspended', true, `Unpaid invoice ${unpaid.number}`]);
+    expect('suspend: not twice', (await said(suspension.suspendHostingAccount({ staff: owner, serviceId: billed }))).startsWith('The account has been suspended since'), true);
+    const toldSuspended = emails.filter((email) => email.subject === `The hosting for ${billedDomain} is suspended`);
+    expect('suspend: the main contact is told, once, with the invoice to pay', [toldSuspended.length, toldSuspended[0]?.to, toldSuspended[0]?.html.includes(unpaid.number), toldSuspended[0]?.html.includes('US$100.00')], [1, main.contact.email, true, true]);
+    expect('suspend: the email says nothing is deleted, and nothing secret', [/Nothing is deleted/.test(toldSuspended[0]?.html ?? ''), (toldSuspended[0]?.html ?? '').includes(billedUser)], [true, false]);
+    expect('suspend: nobody else is told', emails.filter((email) => email.subject.includes(billedDomain) && email.to !== main.contact.email).length, 0);
+    const clientView = await clientSide.clientServiceDetail(main, billed);
+    expect('suspend: the client sees it suspended, with the invoice to pay', [clientView?.state.key, clientView?.invoice?.number], ['suspended', unpaid.number]);
+    expect('suspend: and can change nothing on it', await refusalOf(clientSide.clientAddMailbox({ actor: main, serviceId: billed, name: 'x', domain: billedDomain, sizeMb: 1024, forWhom: '' })), 'inactive');
+    const onInvoice = await suspension.suspendedServiceFor(unpaid.number);
+    expect('suspend: the invoice knows the account it stopped, with no payment since', [onInvoice?.service.id, onInvoice?.paidSince], [billed, null]);
+    expect('suspend: an invoice that bills nothing suspended knows of none', await suspension.suspendedServiceFor('no-such-invoice'), null);
+
+    // A payment is recorded. It resumes nothing by itself; the receipt offers Resume.
+    await db.payment.create({ data: { invoiceId: unpaid.id, amountMinor: BigInt(10_000), receivedAt: new Date() } });
+    expect('pay: a payment resumes nothing by itself', [(await stored())?.status, await onServer()], ['suspended', true]);
+    expect('pay: the receipt can say it was paid since', (await suspension.suspendedServiceFor(unpaid.number))?.paidSince?.invoiceNumber, unpaid.number);
+
+    expect('resume: not by an admin', await said(suspension.resumeHostingAccount({ staff: admin, serviceId: billed })), 'Only an owner can do this.');
+    env({ WHM_HOST: 'fake', FAKE_WHM_STATE: join(dbScratch, 'state.json'), FAKE_WHM_FAULT: 'refused' });
+    expect('resume: the server refuses, refused', (await suspension.resumeHostingAccount({ staff: owner, serviceId: billed })).ok, false);
+    expect('resume: and the suspension is put back as it was', await stored(), afterSuspend);
+    env({ WHM_HOST: 'fake', FAKE_WHM_STATE: join(dbScratch, 'state.json') });
+    const resumedBoth = await Promise.all([
+      suspension.resumeHostingAccount({ staff: owner, serviceId: billed }),
+      suspension.resumeHostingAccount({ staff: owner, serviceId: billed }),
+    ]);
+    expect('resume: two presses act once', resumedBoth.filter((result) => result.ok).length, 1);
+    expect('resume: running again, here and on the server', [await stored(), await onServer()], [{ status: 'active', suspendedAt: null, suspendedReason: null }, false]);
+    const resumedLine = await db.auditEvent.findMany({ where: { entityId: billed, action: 'hosting_account.resumed' }, select: { summary: true } });
+    expect('resume: recorded once, saying it followed a payment', [resumedLine.length, resumedLine[0]?.summary?.includes(`after a payment on ${unpaid.number}`)], [1, true]);
+    const toldResumed = emails.filter((email) => email.subject === `The hosting for ${billedDomain} is working again`);
+    expect('resume: the main contact is told, once', [toldResumed.length, toldResumed[0]?.to], [1, main.contact.email]);
+    expect('resume: not when it is not suspended', await said(suspension.resumeHostingAccount({ staff: owner, serviceId: billed })), 'The account is not suspended.');
+    expect('resume: the client sees it active', (await clientSide.clientServiceDetail(main, billed))?.state.key, 'active');
+    const suspendAudit = JSON.stringify(await db.auditEvent.findMany({ where: { entityId: billed } }));
+    expect('suspend: Activity holds no password or session address', passwords.some((password) => suspendAudit.includes(password)) || /cpsess/.test(suspendAudit), false);
+
     // The pages' answers carry no password and no session address.
     const pages = JSON.stringify([
       await clientSide.clientServiceDetail(main, ours),
@@ -1061,6 +1171,10 @@ await (async () => {
     await db.emailLog.deleteMany({ where: { OR: [{ toAddress: { endsWith: `${tag}@check.example` } }, { entityId: { in: serviceIds } }] } });
     await db.hostingAccount.deleteMany({ where: { clientId: { in: clientIds } } });
     await db.managedService.deleteMany({ where: { clientId: { in: clientIds } } });
+    const invoiceIds = (await db.invoice.findMany({ where: { clientId: { in: clientIds } }, select: { id: true } })).map((row) => row.id);
+    await db.auditEvent.deleteMany({ where: { entityId: { in: invoiceIds } } });
+    await db.payment.deleteMany({ where: { invoiceId: { in: invoiceIds } } });
+    await db.invoice.deleteMany({ where: { id: { in: invoiceIds } } });
     await db.client.deleteMany({ where: { id: { in: clientIds } } });
     await db.$disconnect();
     process.env = savedForDb;
@@ -1078,7 +1192,7 @@ function walk(folder: string): string[] {
 {
   const assistant = walk('src/lib/console/staff-agent');
   expect('assistant: its files were found', assistant.length >= 10, true);
-  const banned = /from ['"](@\/lib\/console\/|\.\.?\/(\.\.\/)*)(integrations(\/[\w-]+)?|services\/(mailboxes|managed-services|hosting-server|client-services|mailbox-notice)|service-rules)['"]/;
+  const banned = /from ['"](@\/lib\/console\/|\.\.?\/(\.\.\/)*)(integrations(\/[\w-]+)?|services\/(mailboxes|managed-services|hosting-server|client-services|mailbox-notice|hosting-suspension)|service-rules)['"]/;
   expect(
     'assistant: no file imports the server connection or the services that use it',
     assistant.filter((file) => banned.test(readFileSync(file, 'utf8'))).map((file) => file),
@@ -1097,7 +1211,7 @@ function walk(folder: string): string[] {
     'src/app/api/portal/assistant/route.ts',
   ];
   const forbidden = (file: string) =>
-    /^src\/lib\/console\/(integrations\/|services\/(mailboxes|managed-services|hosting-server|client-services|mailbox-notice)\.ts$|service-rules\.ts$)|^src\/components\/services\/|^src\/app\/(admin|portal)\/services\//.test(file);
+    /^src\/lib\/console\/(integrations\/|services\/(mailboxes|managed-services|hosting-server|client-services|mailbox-notice|hosting-suspension)\.ts$|service-rules\.ts$)|^src\/components\/services\/|^src\/app\/(admin|portal)\/services\//.test(file);
   const resolveImport = (from: string, spec: string): string | null => {
     const bare = spec.startsWith('@/') ? `src/${spec.slice(2)}` : spec.startsWith('.') ? join(from, '..', spec) : null;
     if (!bare) return null;
@@ -1128,7 +1242,7 @@ function walk(folder: string): string[] {
   expect('assistant: the portal brief knows the services, from its own reading', /SERVICES WE HOST OR MANAGE/.test(brief) && /db\.managedService\.findMany/.test(brief), true);
   expect('assistant: and is never given a mailbox list, a username or a password', /listMailboxes|username: true|passwordHash|mailboxes: \{/.test(brief), false);
   const names = assistant.flatMap((file) => [...readFileSync(file, 'utf8').matchAll(/^\s{2}name: '([a-z_]+)',$/gm)].map((match) => match[1]!));
-  expect('assistant: nothing it can call names a mailbox, cPanel or an account', names.filter((name) => /mailbox|cpanel|whm|hosting_account|service/.test(name)), []);
+  expect('assistant: nothing it can call names a mailbox, cPanel or an account', names.filter((name) => /mailbox|cpanel|whm|hosting_account|service|suspend/.test(name)), []);
 
   const readers = walk('src').filter((file) => /WHM_API_TOKEN/.test(readFileSync(file, 'utf8')) && /process\.env/.test(readFileSync(file, 'utf8')) && /process\.env(\.WHM_API_TOKEN|\[['"]WHM_API_TOKEN)/.test(readFileSync(file, 'utf8')));
   expect('token: read only in integrations/whm.ts', readers, ['src/lib/console/integrations/whm.ts']);

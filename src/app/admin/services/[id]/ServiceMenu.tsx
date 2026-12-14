@@ -11,6 +11,7 @@ import {
   loadPlans,
   removeWholeService,
   retryAccount,
+  suspendAccount,
   setClientMayManage,
   type FormState,
 } from '../actions';
@@ -18,10 +19,16 @@ import forms from '@/styles/forms.module.css';
 
 const IDLE: FormState = { status: 'idle' };
 
+/** For an owner, on an active account: whether it can be suspended now, and what that does. */
+export type SuspendOffer =
+  | { allowed: true; why: string; consequences: string[] }
+  | { allowed: false; why: string };
+
 /**
  * The service's own actions, from the "…" at the top of its page: Change
- * plan, whether the client's people may manage it, and for an owner Remove,
- * which asks for the domain to be typed. Each is checked again on the server.
+ * plan, whether the client's people may manage it, and for an owner Suspend
+ * and Remove. Suspend says first what it stops and why it is allowed, and
+ * Remove asks for the domain to be typed. Each is checked again on the server.
  */
 export function ServiceMenu({
   serviceId,
@@ -31,6 +38,7 @@ export function ServiceMenu({
   selfService,
   canSelfService,
   removal,
+  suspend = null,
 }: {
   serviceId: string;
   /** The domain, typed to confirm a removal. */
@@ -42,17 +50,27 @@ export function ServiceMenu({
   canSelfService: boolean;
   /** For an owner: what removing takes with it, and why it cannot be done yet. Null for anyone else. */
   removal: { consequences: string[]; blocked: string | null } | null;
+  /** For an owner, while the account is active. Null for anyone else. */
+  suspend?: SuspendOffer | null;
 }) {
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<'menu' | 'plan' | 'remove'>('menu');
+  const [mode, setMode] = useState<'menu' | 'plan' | 'suspend' | 'remove'>('menu');
   const [planState, planAction, changing] = useActionState(changePlan, IDLE);
   const [selfState, selfAction, switching] = useActionState(setClientMayManage, IDLE);
   const [removeState, removeAction, removing] = useActionState(removeWholeService, IDLE);
+  const [suspendState, suspendAction, suspending] = useActionState(
+    async (previous: FormState, formData: FormData) => {
+      const result = await suspendAccount(previous, formData);
+      if (result.status === 'done') setMode('menu');
+      return result;
+    },
+    IDLE,
+  );
   const [plans, setPlans] = useState<{ name: string; detail: string }[] | null>(null);
   const [plansProblem, setPlansProblem] = useState<string | null>(null);
   const [chosen, setChosen] = useState('');
   const [typed, setTyped] = useState('');
-  const last = [planState, selfState].find((state) => state.status !== 'idle' && state.message);
+  const last = [planState, selfState, suspendState].find((state) => state.status !== 'idle' && state.message);
 
   useEffect(() => {
     if (mode !== 'plan' || plans) return;
@@ -94,13 +112,16 @@ export function ServiceMenu({
                 </MenuItem>
               </form>
             )}
+            {(suspend || removal) && <MenuDivider />}
+            {suspend && (
+              <MenuItem danger onClick={() => setMode('suspend')}>
+                Suspend
+              </MenuItem>
+            )}
             {removal && (
-              <>
-                <MenuDivider />
-                <MenuItem danger onClick={() => setMode('remove')}>
-                  Remove
-                </MenuItem>
-              </>
+              <MenuItem danger onClick={() => setMode('remove')}>
+                Remove
+              </MenuItem>
             )}
           </MenuList>
           {canChangePlan && plan !== null && <MenuNote>{canChangePlan}</MenuNote>}
@@ -146,6 +167,41 @@ export function ServiceMenu({
             <p className={planState.status === 'error' ? forms.error : forms.hint} role="status">
               {planState.message}
             </p>
+          )}
+        </form>
+      )}
+
+      {mode === 'suspend' && suspend && (
+        <form action={suspendAction} className={forms.form}>
+          <MenuTitle>Suspend {name}?</MenuTitle>
+          <input type="hidden" name="serviceId" value={serviceId} />
+          {!suspend.allowed ? (
+            <>
+              <Callout kind="info">{suspend.why}</Callout>
+              <div className={forms.actions}>
+                <button type="button" className={`${forms.button} ${forms.quiet}`} onClick={() => setMode('menu')}>
+                  Back
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className={forms.hint}>{suspend.why}</p>
+              <Callout kind="warn" items={suspend.consequences} />
+              <div className={forms.actions}>
+                <button type="submit" className={`${forms.button} ${forms.danger}`} disabled={suspending}>
+                  {suspending ? 'Suspending…' : 'Suspend now'}
+                </button>
+                <button type="button" className={`${forms.button} ${forms.quiet}`} onClick={() => setMode('menu')} disabled={suspending}>
+                  Keep it running
+                </button>
+              </div>
+              {suspendState.status === 'error' && suspendState.message && (
+                <p className={forms.error} role="alert">
+                  {suspendState.message}
+                </p>
+              )}
+            </>
           )}
         </form>
       )}

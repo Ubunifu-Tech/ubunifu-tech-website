@@ -1,8 +1,9 @@
 import { HostingPaused } from '@/components/console/HostingPaused';
+import { AccountSuspended } from '@/components/services/AccountSuspended';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
-import { requirePermission } from '@/lib/console/auth';
+import { can, requirePermission } from '@/lib/console/auth';
 import { getOrg } from '@/lib/console/org';
 import { ReceiptSheet } from '@/components/documents/ReceiptSheet';
 import { EmailReceiptButton } from '../../invoices/InvoiceControls';
@@ -120,6 +121,11 @@ export default async function ReceiptPage({ params }: { params: Promise<{ number
       {invoice.project && !invoice.project.deletedAt && !invoice.client.deletedAt && (
         <div className={sheet.noPrint}>
           <HostingPaused projectId={invoice.project.id} owner={staff.role === 'owner'} onlyAfterPayment />
+        </div>
+      )}
+      {!invoice.client.deletedAt && can(staff, 'services') && (
+        <div className={sheet.noPrint}>
+          <AccountSuspended invoiceNumber={invoice.number} owner={staff.role === 'owner'} onlyAfterPayment />
         </div>
       )}
 

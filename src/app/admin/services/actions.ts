@@ -18,6 +18,7 @@ import {
   unlinkedAccounts,
   type ServiceResult,
 } from '@/lib/console/services/managed-services';
+import { resumeHostingAccount, suspendHostingAccount } from '@/lib/console/services/hosting-suspension';
 import {
   addMailbox,
   changeMailboxSize,
@@ -136,6 +137,35 @@ export async function removeWholeService(_previous: FormState, formData: FormDat
   if (!result.ok) return said(result);
   // The page stays, and says the service was removed.
   refresh(serviceId);
+  return said(result);
+}
+
+/**
+ * Suspend and Resume, for owners. The rule is checked again in the service;
+ * the invoices and receipts that offer Resume read the same state.
+ */
+function refreshMoney(serviceId: string) {
+  refresh(serviceId);
+  revalidatePath('/admin/invoices/[number]', 'page');
+  revalidatePath('/admin/receipts/[number]', 'page');
+  revalidatePath('/admin');
+}
+
+export async function suspendAccount(_previous: FormState, formData: FormData): Promise<FormState> {
+  const staff = await staffForAction();
+  if (!staff) return signedOut;
+  const serviceId = formText(formData, 'serviceId');
+  const result = await suspendHostingAccount({ staff, serviceId });
+  if (result.ok) refreshMoney(serviceId);
+  return said(result);
+}
+
+export async function resumeAccount(_previous: FormState, formData: FormData): Promise<FormState> {
+  const staff = await staffForAction();
+  if (!staff) return signedOut;
+  const serviceId = formText(formData, 'serviceId');
+  const result = await resumeHostingAccount({ staff, serviceId });
+  if (result.ok) refreshMoney(serviceId);
   return said(result);
 }
 

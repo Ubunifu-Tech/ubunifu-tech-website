@@ -244,7 +244,9 @@ const ACTION_LABELS = {
   'hosting_account.linked': 'Hosting account linked',
   'hosting_account.failed': 'Hosting account could not be set up',
   'hosting_account.suspended': 'Hosting account suspended',
+  'hosting_account.suspend_failed': 'Hosting account suspension failed',
   'hosting_account.resumed': 'Hosting account resumed',
+  'hosting_account.resume_failed': 'Hosting account resume failed',
   'hosting_account.plan_changed': 'Hosting plan changed',
   'hosting_account.removed': 'Hosting account removed',
   'hosting_account.session_opened': 'cPanel opened',
@@ -299,6 +301,8 @@ function auditTone(action: string): ActivityTone {
   if (action.includes('hash_mismatch')) return 'bad';
   if (action.endsWith('hosting_paused')) return 'bad';
   if (action.endsWith('hosting_resumed')) return 'good';
+  if (action === 'hosting_account.suspended') return 'bad';
+  if (action === 'hosting_account.resumed') return 'good';
   if (action === 'hosting_account.removed' || action === 'mailbox.removed') return 'bad';
   if (action.endsWith('.signed') || action.endsWith('.published') || action.endsWith('.uploaded')) {
     return 'good';
@@ -377,8 +381,8 @@ const SERVICE_ACTIONS = ['service.', 'hosting_account.', 'mailbox.'];
 /** Emails that carry amounts, and emails about documents, by template. */
 const MONEY_EMAILS = ['invoice_', 'receipt_', 'refund_'];
 const DOCUMENT_EMAILS = ['document_'];
-/** The emails to a main contact about a mailbox: their address is in the subject. */
-const SERVICE_EMAILS = ['mailbox_'];
+/** The emails to a main contact about a mailbox or their hosting: the address or domain is in the subject. */
+const SERVICE_EMAILS = ['mailbox_', 'hosting_account_'];
 
 /**
  * What this person may not see of the record: lines by action prefix, and

@@ -1041,7 +1041,8 @@ Built. Where it differs from the text above:
   true; a renewal's key includes its date, so a new date is told at once. The
   record is written inside a transaction holding an advisory lock, so two
   runs at the same moment send one email. An email that fails is logged as
-  failed and is not retried for 30 days.
+  failed and its "Team told" lines are taken back, so the next run tells the
+  team.
 - Accounts on the server with no row here are counted across the whole
   server, never on a protected domain. Renewals are read from what is stored,
   the same `renewsOn` as the Services list.

@@ -412,21 +412,23 @@ export async function clientServiceDetail(actor: PortalActor, serviceId: string,
 }
 
 /**
- * The unpaid invoice a suspended service is waiting on: one that bills its
- * fee, or failing that the client's oldest overdue invoice. Null when nothing
- * is owed, and the page then says to ask us.
+ * The unpaid invoice a suspended service is waiting on: the oldest that bills
+ * its own fee, as the rule for suspending reads it. Never another invoice of
+ * the client's: paying that one would not be what brings this back. Null when
+ * none is unpaid, and the page then says to ask us.
  */
 async function invoiceToPay(clientId: string, lineItemId: string | null) {
-  const unpaid = { clientId, ...liveInvoice, status: { in: ['sent', 'overdue', 'part_paid'] as ('sent' | 'overdue' | 'part_paid')[] } };
-  if (lineItemId) {
-    const billed = await db.invoice.findFirst({
-      where: { ...unpaid, lines: { some: { lineItemId } } },
-      orderBy: { dueAt: 'asc' },
-      select: { number: true },
-    });
-    if (billed) return billed;
-  }
-  return db.invoice.findFirst({ where: { ...unpaid, status: 'overdue' }, orderBy: { dueAt: 'asc' }, select: { number: true } });
+  if (!lineItemId) return null;
+  return db.invoice.findFirst({
+    where: {
+      clientId,
+      ...liveInvoice,
+      status: { in: ['sent', 'overdue', 'part_paid'] },
+      lines: { some: { lineItemId } },
+    },
+    orderBy: { dueAt: 'asc' },
+    select: { number: true },
+  });
 }
 
 /**

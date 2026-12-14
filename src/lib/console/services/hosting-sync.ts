@@ -26,7 +26,9 @@ import { renewsOn } from './managed-services';
  * true 30 days later: what was told is recorded in Activity
  * (`service.team_alerted`, with the thing's key), and the next run reads it
  * back. The record is written before the email goes, under a lock, so two
- * runs at once tell the team once.
+ * runs at once tell the team once. If the email then fails, the record is
+ * taken back, so Activity never says the team was told when it was not and
+ * the next run tells them.
  *
  * Bounded: at most MAX_ACCOUNTS mailbox reads, FOUR at a time, and none
  * started once BUDGET_MS has gone; the accounts read longest ago go first,
@@ -157,7 +159,7 @@ export async function syncHostingServices(
       alerts.push({
         key: `missing:${account.id}`,
         section: 'missing',
-        text: `${account.domain} (${account.client.name}): the server has no account ${account.username}.`,
+        text: `${account.domain} (${account.client.name}) is linked to account ${account.username}, which the server no longer has.`,
         url: serviceUrl(account.managedServiceId),
         entityType: 'ManagedService',
         entityId: account.managedServiceId ?? account.id,
@@ -182,7 +184,7 @@ export async function syncHostingServices(
       alerts.push({
         key: `storage:${account.id}`,
         section: 'storage',
-        text: `${account.domain} (${account.client.name}): ${Math.round(share * 100)}% of ${formatMegabytes(figures.diskLimitMb!)} used.`,
+        text: `${account.domain} (${account.client.name}) has used ${Math.round(share * 100)}% of ${formatMegabytes(figures.diskLimitMb!)}.`,
         url: serviceUrl(account.managedServiceId),
         entityType: 'ManagedService',
         entityId: account.managedServiceId ?? account.id,
@@ -248,8 +250,8 @@ export async function syncHostingServices(
       key: `renewal:${service.id}:${businessDay(renews)}`,
       section: 'renewal',
       text: isPastDay(renews, now)
-        ? `${name} (${service.client.name}): was due to renew on ${formatShortDate(renews)}.`
-        : `${name} (${service.client.name}): renews on ${formatShortDate(renews)}.`,
+        ? `${name} (${service.client.name}) was due to renew on ${formatShortDate(renews)}.`
+        : `${name} (${service.client.name}) renews on ${formatShortDate(renews)}.`,
       url: serviceUrl(service.id),
       entityType: 'ManagedService',
       entityId: service.id,
@@ -265,7 +267,9 @@ export async function syncHostingServices(
     `${unlinked.length} on the server with no service here`,
     told.skipped
       ? 'another run was telling the team, so this one did not'
-      : `${told.told} ${told.told === 1 ? 'thing' : 'things'} told to the team${told.heldBack ? `, ${told.heldBack} already told` : ''}`,
+      : told.email === 'failed'
+        ? 'the email to the team did not send, so the next run tells them'
+        : `${told.told} ${told.told === 1 ? 'thing' : 'things'} told to the team${told.heldBack ? `, ${told.heldBack} already told` : ''}`,
   ].filter(Boolean);
   return {
     ran: true,
@@ -281,7 +285,8 @@ export async function syncHostingServices(
  * Tells the team what has not been told in the last ALERT_AGAIN_DAYS, in one
  * email. The record of what is told is written first, inside a transaction
  * that holds a lock, so a second run at the same moment finds the lock taken
- * and tells nothing, and a later run finds the record.
+ * and tells nothing, and a later run finds the record. An email that does not
+ * send takes its record back with it.
  */
 async function tellOnce(
   alerts: Alert[],
@@ -300,20 +305,22 @@ async function tellOnce(
     });
     const already = new Set(recent.map((row) => (row.metadata as { key?: string } | null)?.key).filter(Boolean));
     const fresh = alerts.filter((alert) => !already.has(alert.key));
-    if (fresh.length > 0) {
-      await tx.auditEvent.createMany({
-        data: fresh.map((alert) => ({
-          actorType: 'system' as const,
-          action: ALERTED,
-          entityType: alert.entityType,
-          entityId: alert.entityId,
-          summary: alert.text,
-          metadata: { key: alert.key },
-          createdAt: now,
-        })),
-      });
-    }
-    return { fresh, heldBack: alerts.length - fresh.length };
+    const written =
+      fresh.length === 0
+        ? []
+        : await tx.auditEvent.createManyAndReturn({
+            select: { id: true },
+            data: fresh.map((alert) => ({
+              actorType: 'system' as const,
+              action: ALERTED,
+              entityType: alert.entityType,
+              entityId: alert.entityId,
+              summary: alert.text,
+              metadata: { key: alert.key },
+              createdAt: now,
+            })),
+          });
+    return { fresh, heldBack: alerts.length - fresh.length, recordIds: written.map((row) => row.id) };
   });
 
   if (!claimed) return { told: 0, heldBack: 0, skipped: true, email: 'none' };
@@ -333,6 +340,11 @@ async function tellOnce(
     entityType: 'HostingServer',
     entityId: 'primary',
     need: 'services',
-  });
-  return { told: count, heldBack: claimed.heldBack, skipped: false, email: sent.ok ? 'sent' : 'failed' };
+  }).catch(() => ({ ok: false as const }));
+  if (!sent.ok) {
+    // Nobody was told. The mail log keeps the failure; the record goes, so the next run tells them.
+    await db.auditEvent.deleteMany({ where: { id: { in: claimed.recordIds }, action: ALERTED } });
+    return { told: 0, heldBack: claimed.heldBack, skipped: false, email: 'failed' };
+  }
+  return { told: count, heldBack: claimed.heldBack, skipped: false, email: 'sent' };
 }

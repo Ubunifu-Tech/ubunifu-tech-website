@@ -334,7 +334,7 @@ export async function readAccountLive(
         resolve({
           live: {
             ok: false,
-            message: `The hosting server did not answer within ${Math.round(timeoutMs / 1000)} seconds.`,
+            message: `The hosting server did not answer within ${Math.round(timeoutMs / 1000)} ${Math.round(timeoutMs / 1000) === 1 ? 'second' : 'seconds'}.`,
             problem: 'unreachable',
           },
           cache: null,

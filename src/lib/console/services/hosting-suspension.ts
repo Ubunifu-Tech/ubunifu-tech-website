@@ -187,7 +187,7 @@ export async function suspendHostingAccount(input: { staff: StaffActor; serviceI
       action: 'hosting_account.suspend_failed',
       entityType: 'ManagedService',
       entityId: service.id,
-      summary: `${account.domain}, account ${account.username}, was not suspended. ${sentence}`.slice(0, 600),
+      summary: `${account.domain}, account ${account.username}. ${sentence}`.slice(0, 600),
     });
     return { ok: false, message: sentence };
   }
@@ -198,7 +198,7 @@ export async function suspendHostingAccount(input: { staff: StaffActor; serviceI
     action: 'hosting_account.suspended',
     entityType: 'ManagedService',
     entityId: service.id,
-    summary: `${account.domain}, account ${account.username}, suspended for ${standing.invoice.number}, overdue since ${formatShortDate(standing.invoice.dueAt)}, notice given ${formatShortDate(standing.notice.givenAt)}`,
+    summary: `${account.domain}, account ${account.username}, for ${standing.invoice.number}, overdue since ${formatShortDate(standing.invoice.dueAt)}, notice given ${formatShortDate(standing.notice.givenAt)}`,
     metadata: { invoice: standing.invoice.number },
   });
   const named = facts.invoices.find((invoice) => invoice.number === standing.invoice.number);
@@ -250,7 +250,7 @@ export async function resumeHostingAccount(input: { staff: StaffActor; serviceId
       action: 'hosting_account.resume_failed',
       entityType: 'ManagedService',
       entityId: service.id,
-      summary: `${account.domain}, account ${account.username}, was not resumed. ${sentence}`.slice(0, 600),
+      summary: `${account.domain}, account ${account.username}. ${sentence}`.slice(0, 600),
     });
     return { ok: false, message: sentence };
   }
@@ -261,7 +261,7 @@ export async function resumeHostingAccount(input: { staff: StaffActor; serviceId
     action: 'hosting_account.resumed',
     entityType: 'ManagedService',
     entityId: service.id,
-    summary: `${account.domain}, account ${account.username}, resumed${
+    summary: `${account.domain}, account ${account.username}${
       paidSince ? `, after a payment on ${paidSince.invoiceNumber}` : ', with no payment recorded since the suspension'
     }`,
   });

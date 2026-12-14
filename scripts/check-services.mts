@@ -1234,6 +1234,18 @@ await (async () => {
     await scoped();
     expect('sync: an account found again loses the mark', (await db.hostingAccount.findUnique({ where: { managedServiceId: gone.id }, select: { lastError: true } }))?.lastError, null);
 
+    // An email that does not send: Activity does not say the team was told, and the next run tells them.
+    const later93 = new Date(Date.now() + 93 * 86_400_000);
+    const recordedBefore = (await keysTold()).length;
+    const unsent = await sync.syncHostingServices({
+      now: later93,
+      clientIds: [client.id, other.id],
+      tellTeam: (async () => ({ ok: false, error: 'check' })) as unknown as typeof tellTeam,
+    });
+    expect('sync: an email that does not send leaves no record that the team was told', [unsent.alerts.email, unsent.alerts.told, (await keysTold()).length, /the next run tells them/.test(unsent.said)], ['failed', 0, recordedBefore, true]);
+    const resent = await scoped(later93);
+    expect('sync: and the next run tells them', [resent.alerts.told > 0, resent.alerts.email], [true, 'sent']);
+
     // Bounded: with no time left no mailbox is read, and it says so.
     const rushed = await scoped(new Date(), { budgetMs: 0 });
     expect('sync: out of time, the mailbox reads are left for the next run', [rushed.accounts.mailboxesRead, rushed.accounts.notReached > 0, /left for the next run/.test(rushed.said)], [0, true, true]);

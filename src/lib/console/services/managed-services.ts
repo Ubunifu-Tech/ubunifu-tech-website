@@ -553,7 +553,7 @@ export async function createHostingService(
           action: 'service.created',
           entityType: 'ManagedService',
           entityId: service.id,
-          summary: `${kindWord} for ${checked.client.name}, ${domain}: account ${username} on ${plan.name}, being set up${
+          summary: `${kindWord} for ${checked.client.name}, ${domain}, account ${username} on ${plan.name}, being set up${
             checked.fee ? `, billed by ${checked.fee.label}` : ', not billed'
           }`,
           metadata: { username, domain, plan: plan.name },
@@ -639,7 +639,7 @@ async function succeed(account: Provisioning, staffId: string | null, made: Acco
     action: 'hosting_account.created',
     entityType: 'ManagedService',
     entityId: account.managedServiceId,
-    summary: `${account.domain}: account ${account.username} is ready`,
+    summary: `${account.domain}, account ${account.username}`,
   });
 }
 
@@ -655,7 +655,7 @@ async function fail(account: Provisioning, staffId: string | null, sentence: str
     action: 'hosting_account.failed',
     entityType: 'ManagedService',
     entityId: account.managedServiceId,
-    summary: `${account.domain}: account ${account.username} was not created. ${sentence}`.slice(0, 600),
+    summary: `${account.domain}, account ${account.username}. ${sentence}`.slice(0, 600),
   });
 }
 
@@ -709,7 +709,7 @@ export async function retryHostingAccount(input: { staff: StaffActor; serviceId:
     action: 'service.updated',
     entityType: 'ManagedService',
     entityId: input.serviceId,
-    summary: `${account.domain}: asked the server again to create account ${account.username}`,
+    summary: `${account.domain}, the server was asked again to create account ${account.username}`,
   });
   input.later(() => provisionAccount(account.id, input.staff.id, main?.email ?? TEAM_INBOX));
   return { ok: true, message: 'Asked again. This page updates when the server answers.' };
@@ -777,7 +777,7 @@ export async function linkHostingService(
           action: 'hosting_account.linked',
           entityType: 'ManagedService',
           entityId: service.id,
-          summary: `${kindWord} for ${checked.client.name}: linked to account ${username} (${domain})${
+          summary: `${kindWord} for ${checked.client.name}, ${domain}, account ${username}${
             checked.fee ? `, billed by ${checked.fee.label}` : ', not billed'
           }`,
           metadata: { username, domain },
@@ -837,7 +837,7 @@ export async function createDomainService(
         action: 'service.created',
         entityType: 'ManagedService',
         entityId: service.id,
-        summary: `Domain name for ${checked.client.name}: ${name}${expires ? `, expires ${formatShortDate(expires)}` : ''}${
+        summary: `Domain name for ${checked.client.name}, ${name}${expires ? `, expires ${formatShortDate(expires)}` : ''}${
           checked.fee ? `, billed by ${checked.fee.label}` : ', not billed'
         }`,
       }),
@@ -893,7 +893,7 @@ export async function changeHostingPlan(input: { staff: StaffActor; serviceId: s
     action: 'hosting_account.plan_changed',
     entityType: 'ManagedService',
     entityId: row.id,
-    summary: `${account.domain}: from ${account.plan ?? 'no plan'} to ${plan}`,
+    summary: `${account.domain}, from ${account.plan ?? 'no plan'} to ${plan}`,
   });
   return { ok: true, message: `Moved to ${plan}.` };
 }
@@ -912,7 +912,7 @@ export async function setSelfService(input: { staff: StaffActor; serviceId: stri
     action: 'service.self_service_changed',
     entityType: 'ManagedService',
     entityId: row.id,
-    summary: `${row.label}: ${input.on ? 'the client’s people may now manage it' : 'we manage it for them'}`,
+    summary: `${row.label}, ${input.on ? 'now the client’s people and us' : 'now us alone'}`,
   });
   return {
     ok: true,
@@ -964,7 +964,7 @@ export async function removeService(input: { staff: StaffActor; serviceId: strin
       action: 'service.removed',
       entityType: 'ManagedService',
       entityId: row.id,
-      summary: `${SERVICE_KIND_LABEL[row.kind] ?? row.kind}: ${row.label}`,
+      summary: `${SERVICE_KIND_LABEL[row.kind] ?? row.kind}, ${row.label}`,
     });
     return { ok: true, message: 'Removed.' };
   }
@@ -993,7 +993,7 @@ export async function removeService(input: { staff: StaffActor; serviceId: strin
     action: 'hosting_account.removed',
     entityType: 'ManagedService',
     entityId: row.id,
-    summary: `${account.domain}: account ${account.username} removed from the server${
+    summary: `${account.domain}, account ${account.username}, removed from the server${
       account.mailboxCount ? `, with ${account.mailboxCount} ${account.mailboxCount === 1 ? 'mailbox' : 'mailboxes'}` : ''
     }`,
   });
@@ -1025,7 +1025,7 @@ export async function openStaffControlPanel(input: {
     action: 'hosting_account.session_opened',
     entityType: 'ManagedService',
     entityId: row.id,
-    summary: `${account.domain}: cPanel opened for ${account.username}`,
+    summary: `${account.domain}, as ${account.username}`,
   });
   return { ok: true, url: opened.value.url };
 }

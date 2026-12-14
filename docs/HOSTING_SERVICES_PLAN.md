@@ -842,6 +842,47 @@ existing account, and each of those is in Activity with no password in it; a
 member without the permission sees none of it; each fault mode shows its
 state and not an error page.
 
+Built. Where it differs from the text above:
+
+- The Services list and the capacity line read what is stored, with the time
+  it was read, and never ask the server. A service's own page asks. So the
+  list can say Active for a service whose page says Nearly full because of
+  one mailbox, since mailbox sizes are not stored. Phase 5's daily read is
+  where the list catches up.
+- An account still being set up after two minutes is settled when its page is
+  opened, not from the list.
+- Suspend and Resume wait for phase 4, with the money rules they depend on.
+  Remove is here: owners only, the domain typed, refused while a fee still
+  bills the service.
+- The email to the main contact when a password is reset or a mailbox removed
+  (rule 15) waits for phase 3, where clients first see any of this.
+- Retry sends the main contact's address, or our own inbox, as the account's
+  contact, because the address first typed is not kept.
+- Creating an account that the server says already exists counts as created
+  when the server's account has the same username and domain: it is our own
+  earlier attempt.
+- A domain we only track is refused on a protected domain too.
+- When Open cPanel fails, the person is returned to the service's page, which
+  says why in our words and where to sign in by hand.
+- A removed service keeps its page, which says it was removed.
+- A slow server has no loading screen on a service's page: one would answer
+  200 before the permission check and show a member a page that should be
+  Not found.
+- The forms send the browser on from the client after an action, not with
+  `redirect()`. In local development a redirect from a console action showed
+  Not found, because the console's host check reads the Host header only.
+  `projects/new`, invoices and posts use `redirect()` and have not been
+  checked for the same; neither has production.
+
+Two things found on the way and changed: a centred dialog was never centred,
+because the reset in `globals.css` removed the margin a browser centres it
+with; and the proxy now lets the Open cPanel route send no referrer, where
+before it overwrote whatever a route set.
+
+Still to look at: a project's Hosting tab (`projects/[slug]/Hosting.tsx`,
+the Vercel link) and a service's page now both speak of hosting. Phase 4
+should say on each what the other is.
+
 ### Phase 3: the portal
 
 - Navigation, Home, Projects, Services, a service's page, Set up a phone or

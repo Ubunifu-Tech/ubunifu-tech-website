@@ -133,7 +133,7 @@ export async function saveHostingLimits(input: {
     actorType: 'staff',
     actorId: input.staff.id,
     action: 'settings.hosting_saved',
-    entityType: 'OrgSettings',
+    entityType: 'HostingSettings',
     entityId: 'default',
     summary: `Our plan with the host: ${said(accountLimit, diskLimitMb)} (was ${said(before.accountLimit, before.diskLimitMb)})`,
   });

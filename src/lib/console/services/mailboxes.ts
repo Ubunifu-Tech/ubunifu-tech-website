@@ -197,7 +197,7 @@ export async function setMailboxSignIn(input: {
     input.staff,
     input.serviceId,
     'mailbox.sign_in_changed',
-    `${checked.address}: sign-in ${input.allowed ? 'allowed' : 'stopped'}`,
+    `${checked.address}, ${input.allowed ? 'allowed again' : 'stopped'}`,
   );
   return {
     ok: true,

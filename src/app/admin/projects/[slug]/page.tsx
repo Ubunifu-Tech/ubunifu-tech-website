@@ -582,7 +582,25 @@ export default async function ProjectPage({
   );
 
   // Where the site is hosted and whether it can be paused, for the overview.
-  const hosting = tab === 'overview' ? await hostingFacts(project.id, now) : null;
+  const [hosting, mailAccounts] =
+    tab === 'overview'
+      ? await Promise.all([
+          hostingFacts(project.id, now),
+          // The client's hosting and email accounts on our server: a different
+          // thing from the Vercel project below, and named beside it so the two
+          // are not mistaken for each other.
+          db.managedService.findMany({
+            where: {
+              clientId: project.client.id,
+              isActive: true,
+              kind: { in: ['hosting', 'email'] },
+              hostingAccount: { status: { not: 'removed' } },
+            },
+            orderBy: { createdAt: 'asc' },
+            select: { id: true, kind: true, label: true, identifier: true, hostingAccount: { select: { domain: true } } },
+          }),
+        ])
+      : [null, []];
 
   const href = (key: Tab) =>
     key === 'overview' ? `/projects/${project.slug}` : `/projects/${project.slug}?tab=${key}`;
@@ -1011,6 +1029,13 @@ export default async function ProjectPage({
                       }
                     : { allowed: false, reason: hosting.standing.reason }
                 }
+                accounts={mailAccounts.map((service) => ({
+                  id: service.id,
+                  name: service.hostingAccount?.domain ?? service.identifier ?? service.label,
+                  kind: service.kind === 'email' ? 'email' : 'hosting',
+                }))}
+                seesServices={can(staff, 'services')}
+                clientName={project.client.name}
                 paidSince={
                   hosting.paidSince
                     ? {

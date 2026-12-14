@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useState } from 'react';
+import Link from 'next/link';
 import { Callout } from '@/components/console/Callout';
 import { TextField } from '@/components/console/Fields';
 import { NOTICE_DAYS } from '@/lib/console/hosting-rules';
@@ -29,7 +30,44 @@ export type HostingView = {
     | { allowed: false; reason: string };
   /** A payment recorded since the pause, when there is one. */
   paidSince: { on: string; invoiceNumber: string } | null;
+  /** The client's hosting and email accounts on our server, which this is not. */
+  accounts: { id: string; name: string; kind: 'hosting' | 'email' }[];
+  seesServices: boolean;
+  clientName: string;
 };
+
+/**
+ * What the client's cPanel account is, beside this: their mail is there, and
+ * pausing the Vercel project does not touch it.
+ */
+function OtherAccounts({
+  accounts,
+  seesServices,
+  clientName,
+}: Pick<HostingView, 'accounts' | 'seesServices' | 'clientName'>) {
+  if (accounts.length === 0) return null;
+  const names = accounts.map((account, index) => (
+    <span key={account.id}>
+      {index > 0 ? (index === accounts.length - 1 ? ' and ' : ', ') : ''}
+      {seesServices ? (
+        <Link href={`/services/${account.id}`} className={styles.inlineLink}>
+          {account.name}
+        </Link>
+      ) : (
+        account.name
+      )}
+    </span>
+  ));
+  const what = accounts.every((account) => account.kind === 'email')
+    ? 'email'
+    : 'hosting and email';
+  return (
+    <p className={styles.note}>
+      {clientName}’s {what} on our server is a separate account: {names}. Pausing here stops only the
+      Vercel project. Their mail, and any site on that account, are suspended only from its own page.
+    </p>
+  );
+}
 
 function Result({ state }: { state: HostingState }) {
   if (!state.message) return null;
@@ -45,7 +83,18 @@ function Result({ state }: { state: HostingState }) {
  * an unpaid invoice and bring it back. Pause sits behind two presses: the
  * first says what it will do and why it is allowed.
  */
-export function Hosting({ projectId, owner, configured, link, pausedOn, pause, paidSince }: HostingView) {
+export function Hosting({
+  projectId,
+  owner,
+  configured,
+  link,
+  pausedOn,
+  pause,
+  paidSince,
+  accounts,
+  seesServices,
+  clientName,
+}: HostingView) {
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [linkState, linkAction, linking] = useActionState(
@@ -91,16 +140,14 @@ export function Hosting({ projectId, owner, configured, link, pausedOn, pause, p
         <button type="submit" className={forms.button} disabled={linking}>
           {linking ? 'Saving…' : 'Save link'}
         </button>
-        {link && (
-          <button
-            type="button"
-            className={`${forms.button} ${forms.quiet}`}
-            disabled={linking}
-            onClick={() => setEditing(false)}
-          >
-            Cancel
-          </button>
-        )}
+        <button
+          type="button"
+          className={`${forms.button} ${forms.quiet}`}
+          disabled={linking}
+          onClick={() => setEditing(false)}
+        >
+          Cancel
+        </button>
       </div>
       {linkState.status === 'error' && <Result state={linkState} />}
     </form>
@@ -110,20 +157,31 @@ export function Hosting({ projectId, owner, configured, link, pausedOn, pause, p
     <section id="hosting" className={forms.card}>
       <div className={forms.cardHeader}>
         <h2 className={forms.cardTitle}>Hosting</h2>
-        <span className={`${forms.badge} ${badge}`}>{state}</span>
+        {link && <span className={`${forms.badge} ${badge}`}>{state}</span>}
       </div>
       <div className={styles.hosting}>
         {!link && !owner && <p className={styles.note}>No Vercel project is linked. An owner can link one.</p>}
 
-        {!link && owner && (
+        {/* Unlinked: one line and Link. The form, and what linking allows, only once asked for. */}
+        {!link && owner && !editing && (
+          <div className={styles.hostingLine}>
+            <p className={styles.note}>No Vercel project is linked.</p>
+            <button type="button" className={`${forms.button} ${forms.quiet}`} onClick={() => setEditing(true)}>
+              Link
+            </button>
+          </div>
+        )}
+
+        {!link && owner && editing && (
           <div className={styles.hosting}>
             <p className={styles.note}>
-              Link the Vercel project that serves this site. Its hosting can then be paused here if an
+              The Vercel project that serves this site. Once linked, the site can be paused here if an
               invoice stays unpaid {NOTICE_DAYS} days after the client has been told.
             </p>
             {linkForm}
           </div>
         )}
+
 
         {link && (
           <dl className={styles.dates}>
@@ -242,6 +300,8 @@ export function Hosting({ projectId, owner, configured, link, pausedOn, pause, p
 
         {link && owner && !pausedOn && editing && linkForm}
         {link && owner && pausedOn && pauseState.status === 'done' && <Result state={pauseState} />}
+
+        <OtherAccounts accounts={accounts} seesServices={seesServices} clientName={clientName} />
       </div>
     </section>
   );

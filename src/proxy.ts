@@ -182,6 +182,15 @@ function withPortalPath(request: NextRequest, portalPathname: string, search: st
   return headers;
 }
 
+/**
+ * Open cPanel in the portal, as the browser addresses it. Like the console's,
+ * it redirects to an address that signs whoever follows it in, so the page it
+ * leads to is told nothing about where it came from.
+ */
+function opensPortalCpanel(pathname: string): boolean {
+  return /^\/services\/[^/]+\/cpanel$/.test(pathname);
+}
+
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const host = askedHost(request);
@@ -247,6 +256,7 @@ export function proxy(request: NextRequest) {
       return harden(
         NextResponse.next({ request: { headers: withPortalPath(request, pathname, search) } }),
         true,
+        opensPortalCpanel(withoutPortal(pathname)) ? 'no-referrer' : undefined,
       );
     }
 
@@ -266,6 +276,7 @@ export function proxy(request: NextRequest) {
     return harden(
       NextResponse.rewrite(url, { request: { headers: withPortalPath(request, url.pathname, search) } }),
       true,
+      opensPortalCpanel(pathname) ? 'no-referrer' : undefined,
     );
   }
 

@@ -151,3 +151,22 @@
 .warnText {
   color: var(--warning);
 }
+
+/* A setting's value in a list, with a small Copy button after it. */
+.copyValue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.copyText {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.copyButton {
+  min-height: 0;
+  padding: 0.25rem 0.625rem;
+  font-size: var(--font-size-small);
+}

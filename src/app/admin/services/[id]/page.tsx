@@ -13,7 +13,15 @@ import { Callout } from '@/components/console/Callout';
 import { ForgetParams } from '@/components/console/ForgetParams';
 import { MailboxTable } from '@/components/services/MailboxTable';
 import { ServiceStatus } from '@/components/services/ServiceStatus';
-import { AddMailbox, MailboxMenu } from './MailboxControls';
+import { AddMailbox, MailboxMenu, type MailboxActions } from '@/components/services/MailboxControls';
+import {
+  addMailboxAction,
+  changeSizeAction,
+  loadMailboxChoices,
+  removeMailboxAction,
+  resetPasswordAction,
+  signInAction,
+} from '../actions';
 import { RetryButton, ServiceMenu, WhileSettingUp } from './ServiceMenu';
 import styles from '../../Admin.module.css';
 import forms from '@/styles/forms.module.css';
@@ -140,6 +148,15 @@ export default async function ServicePage({
         ? `${mailboxCount} ${mailboxCount === 1 ? 'mailbox' : 'mailboxes'}`
         : `${mailboxCount} of ${limit} mailboxes`;
   const full = limit !== null && mailboxCount !== null && mailboxCount >= limit;
+  // The console's own actions; the portal gives the same controls its own.
+  const mailboxActions: MailboxActions = {
+    loadChoices: loadMailboxChoices,
+    add: addMailboxAction,
+    reset: resetPasswordAction,
+    size: changeSizeAction,
+    signIn: signInAction,
+    remove: removeMailboxAction,
+  };
 
   return (
     <main className={styles.page}>
@@ -288,6 +305,7 @@ export default async function ServicePage({
                   )}
                   <AddMailbox
                     serviceId={row.id}
+                    actions={mailboxActions}
                     disabled={
                       !usable
                         ? (waiting ?? 'The server did not answer.')
@@ -316,6 +334,7 @@ export default async function ServicePage({
                             address={box.address}
                             signInStopped={box.signInStopped}
                             quotaMb={box.quotaBytes === null ? null : Math.round(box.quotaBytes / 1024 / 1024)}
+                            actions={mailboxActions}
                           />
                         )
                       : undefined

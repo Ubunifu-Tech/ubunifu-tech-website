@@ -231,6 +231,17 @@ export async function servicesNeedingAttention(now = new Date()): Promise<number
 }
 
 /**
+ * The services that need someone, for Home: could not be set up, suspended,
+ * renewal overdue, storage full. From what is stored, so Home never waits on
+ * the server. Null for a person who does not look after services.
+ */
+export async function servicesNeedingSomeone(staff: StaffActor, now = new Date()): Promise<ServiceRow[] | null> {
+  if (!mayManage(staff)) return null;
+  const rows = numbers(await db.managedService.findMany({ where: LIVE, select: ROW }));
+  return rows.map((row) => toListRow(row, now)).filter((row) => NEEDS_ATTENTION.includes(row.state.key));
+}
+
+/**
  * The line above the Services list: how full our plan with the host is,
  * from the accounts linked here and what was last read of them. Null when
  * there is nothing to say.

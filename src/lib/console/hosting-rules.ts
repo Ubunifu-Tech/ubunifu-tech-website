@@ -11,9 +11,9 @@ import { businessDay, daysBetween, formatShortDate, isPastDay } from './money';
  * due. A person presses the button, and only an owner can.
  *
  * Suspending a cPanel account for non-payment is the same rule, read through
- * suspendStanding: the same invoices, the same notice, its own words, and a
- * wait and a number of notices the owner sets on Settings, Hosting
- * (SUSPEND_DEFAULTS until they do).
+ * suspendStanding: the same invoices, the same notice, its own words. How
+ * long after the first notice, and how many notices, are the owner's to set
+ * on Settings, Hosting, for both (NOTICE_DAYS and one notice until they do).
  */
 
 /**
@@ -119,11 +119,11 @@ export const PAUSE_WORDS: StandingWords = {
 };
 
 /**
- * Before a cPanel account may be suspended: how many days after the first
- * notice, and how many notices the client must have been given, each on a
- * different day. Suspending stops the website and every mailbox on the
- * account together, so the owner sets both on Settings, Hosting; these are
- * what applies until they do, and the bounds what they may set.
+ * Before a cPanel account may be suspended or a site on Vercel paused: how
+ * many days after the first notice, and how many notices the client must
+ * have been given, each on a different day. The owner sets both on Settings,
+ * Hosting; these are what applies until they do, and the bounds what they
+ * may set.
  */
 export const SUSPEND_DEFAULTS = { days: NOTICE_DAYS, notices: 1 } as const;
 export const SUSPEND_BOUNDS = { days: { min: 1, max: 90 }, notices: { min: 1, max: 5 } } as const;

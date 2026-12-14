@@ -63,5 +63,7 @@ export async function saveNotice(_previous: LimitsState, formData: FormData): Pr
   if (!result.ok) return { status: 'error', message: result.message };
   revalidatePath('/admin/settings/hosting');
   revalidatePath('/admin/services/[id]', 'page');
+  revalidatePath('/admin/projects/[slug]', 'page');
+  revalidatePath('/admin/invoices/[number]', 'page');
   return { status: 'done', message: result.message };
 }

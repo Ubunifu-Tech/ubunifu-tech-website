@@ -80,6 +80,7 @@ Still open, for the owner:
    for email than for a website. **Decided, 14 December 2026: the owner sets
    it.** Settings, Hosting holds the notice period in days and how many
    notices the client must be given; seven days and one notice until changed.
+   The same setting governs pausing a site on Vercel.
 
 ---
 
@@ -966,8 +967,9 @@ Built. Where it differs from the text above:
   (`OrgSettings.suspendNoticeDays` and `suspendNoticesNeeded`, one migration,
   additions only; seven days and one notice by default, from 1 to 90 days
   and 1 to 5 notices). Notices count one a day, given after the invoice fell
-  due; the wait is counted from the first. Pausing a site on Vercel keeps
-  `NOTICE_DAYS` and one notice. `check:hosting` is unchanged;
+  due; the wait is counted from the first. Pausing a site on Vercel reads
+  the same setting (`services/notice-settings.ts`), as the owner asked, so
+  there is one policy. `check:hosting` is unchanged;
   `check:services` repeats every pause case for `suspendStanding` and adds
   the settings.
 - Only an invoice that bills the service's own fee counts, the narrower

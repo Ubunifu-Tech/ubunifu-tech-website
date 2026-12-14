@@ -4,14 +4,16 @@ import { recordAudit, type StaffActor } from '@/lib/console/auth';
 import { hostingProvider, problemSentence } from '@/lib/console/integrations';
 import type { Plan } from '@/lib/console/integrations/types';
 import { describePrivileges, formatMegabytes, type CapabilityReport } from '@/lib/console/service-rules';
-import { SUSPEND_BOUNDS, suspendNotice, suspendNoticeWords, type SuspendNotice } from '@/lib/console/hosting-rules';
+import { SUSPEND_BOUNDS, suspendNoticeWords } from '@/lib/console/hosting-rules';
+import { suspensionNotice } from './notice-settings';
 
 /**
  * The connection to the hosting server, as an owner sees it on Settings,
  * Hosting: what the token may do, the plans on the server, how much of our
  * own plan with the host is used, and the two limits of that plan, which the
  * server does not tell a reseller and an owner types in. Also the notice a
- * client is given before their account may be suspended for an unpaid invoice.
+ * client is given before their account may be suspended, or their site on
+ * Vercel paused, for an unpaid invoice.
  *
  * Owners only. Nothing here changes anything on the server.
  */
@@ -94,20 +96,13 @@ export async function serverPlans(): Promise<{ ok: true; plans: Plan[] } | { ok:
   return plans.ok ? { ok: true, plans: plans.value } : { ok: false, message: problemSentence(plans) };
 }
 
-/** The wait and the number of notices before an account may be suspended, as the owner set them. */
-export async function suspensionNotice(): Promise<SuspendNotice> {
-  const settings = await db.orgSettings.findUnique({
-    where: { id: 'default' },
-    select: { suspendNoticeDays: true, suspendNoticesNeeded: true },
-  });
-  return suspendNotice({ days: settings?.suspendNoticeDays, notices: settings?.suspendNoticesNeeded });
-}
+export { suspensionNotice };
 
 /**
  * Saves how long a client has after the first overdue notice, and how many
- * notices they must be given, before their hosting account may be suspended.
- * Owners only. It applies from the next time Suspend is pressed; nothing
- * already suspended changes.
+ * notices they must be given, before their hosting account may be suspended
+ * or their site on Vercel paused. Owners only. It applies from the next time
+ * Suspend or Pause is pressed; nothing already stopped changes.
  */
 export async function saveSuspensionNotice(input: {
   staff: StaffActor;
@@ -146,7 +141,7 @@ export async function saveSuspensionNotice(input: {
     action: 'settings.hosting_saved',
     entityType: 'HostingSettings',
     entityId: 'default',
-    summary: `Before suspending an account, ${suspendNoticeWords({ days, notices })} (was ${suspendNoticeWords(before)})`,
+    summary: `Before suspending an account or pausing a site, ${suspendNoticeWords({ days, notices })} (was ${suspendNoticeWords(before)})`,
   });
   return { ok: true, message: 'Saved.' };
 }

@@ -5,7 +5,8 @@ import { can, requirePermission } from '@/lib/console/auth';
 import { Callout } from '@/components/console/Callout';
 import { HostingPaused } from '@/components/console/HostingPaused';
 import { AccountSuspended } from '@/components/services/AccountSuspended';
-import { isOverdue, NOTICE_DAYS, noticeChannelLabel } from '@/lib/console/hosting-rules';
+import { isOverdue, noticeChannelLabel, suspendNoticeWords } from '@/lib/console/hosting-rules';
+import { suspensionNotice } from '@/lib/console/services/notice-settings';
 import { activityFor } from '@/lib/console/activity';
 import { issuedEditFacts } from '@/lib/console/billing';
 import { issuedInvoiceEdit } from '@/lib/console/invoice-edits';
@@ -648,8 +649,8 @@ export default async function InvoicePage({
                       <td className={table.emptyCell} colSpan={4}>
                         <p className={table.emptyTitle}>No notice recorded yet.</p>
                         <p className={table.emptyHint}>
-                          Tell the client the invoice is overdue, then record it here. Hosting can
-                          only be paused {NOTICE_DAYS} days after a notice was given.
+                          Tell the client the invoice is overdue, then record it here. A site can only be
+                          paused, or a hosting account suspended, {suspendNoticeWords(await suspensionNotice())}.
                         </p>
                       </td>
                     </tr>

@@ -4,7 +4,6 @@ import { useActionState, useState } from 'react';
 import Link from 'next/link';
 import { Callout } from '@/components/console/Callout';
 import { TextField } from '@/components/console/Fields';
-import { NOTICE_DAYS } from '@/lib/console/hosting-rules';
 import {
   pauseProjectHosting,
   resumeProjectHosting,
@@ -34,6 +33,8 @@ export type HostingView = {
   accounts: { id: string; name: string; kind: 'hosting' | 'email' }[];
   seesServices: boolean;
   clientName: string;
+  /** The owner's notice setting in words: "7 days after the client was given notice". */
+  noticeWords: string;
 };
 
 /**
@@ -94,6 +95,7 @@ export function Hosting({
   accounts,
   seesServices,
   clientName,
+  noticeWords,
 }: HostingView) {
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -176,7 +178,7 @@ export function Hosting({
           <div className={styles.hosting}>
             <p className={styles.note}>
               The Vercel project that serves this site. Once linked, the site can be paused here if an
-              invoice stays unpaid {NOTICE_DAYS} days after the client has been told.
+              invoice stays unpaid {noticeWords}.
             </p>
             {linkForm}
           </div>

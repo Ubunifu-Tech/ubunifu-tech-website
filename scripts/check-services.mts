@@ -1127,13 +1127,23 @@ await (async () => {
     expect('settings: an owner saves a longer wait and two notices', [(await saveNotice(owner, '14', '2')).message, await hostingServer.suspensionNotice()], ['Saved.', { days: 14, notices: 2 }]);
     expect('settings: saved again unchanged, nothing changed', (await saveNotice(owner, '14', '2')).message, 'Nothing changed.');
     const settingLines = await db.auditEvent.findMany({ where: { action: 'settings.hosting_saved', actorId: owner.id, createdAt: { gte: started } }, select: { summary: true } });
-    expect('settings: recorded once, with what it was', settingLines.map((line) => line.summary), ['Before suspending an account, 14 days after the first of 2 notices (was 7 days after the client was given notice)']);
+    expect('settings: recorded once, with what it was', settingLines.map((line) => line.summary), ['Before suspending an account or pausing a site, 14 days after the first of 2 notices (was 7 days after the client was given notice)']);
     expect('settings: the next press reads them: one notice of two, refused', (await said(suspension.suspendHostingAccount({ staff: owner, serviceId: billed }))).includes(`1 of 2 notices about ${unpaid.number}`), true);
     const secondNotice = await db.overdueNotice.create({ data: { invoiceId: unpaid.id, givenAt: dayAgo(2), channel: 'whatsapp' }, select: { id: true } });
     expect('settings: two notices, the first ten days ago, still inside fourteen days', (await said(suspension.suspendHostingAccount({ staff: owner, serviceId: billed }))).includes('The account can be suspended from'), true);
     expect('settings: nothing was changed while refused', [await onServer(), (await stored())?.status], [false, 'active']);
+    // Pausing the project's site on Vercel reads the same setting.
+    const pauseFacts = await import('../src/lib/console/services/hosting');
+    await db.project.update({ where: { id: project.id }, data: { vercelProjectId: 'prj_checkNotice01' } });
+    const pauseUnder = async () => (await pauseFacts.hostingFacts(project.id))?.standing;
+    const strict = await pauseUnder();
+    expect('settings: a pause is refused under the same fourteen days', [strict?.allowed, strict && !strict.allowed && strict.reason.includes('Hosting can be paused from')], [false, true]);
     await db.overdueNotice.delete({ where: { id: secondNotice.id } });
+    const oneOfTwo = await pauseUnder();
+    expect('settings: and needs the same two notices', oneOfTwo && !oneOfTwo.allowed && oneOfTwo.reason.includes(`1 of 2 notices about ${unpaid.number}`), true);
     await setNotice(7, 1);
+    expect('settings: back at seven days and one notice, the pause is allowed', (await pauseUnder())?.allowed, true);
+    await db.project.update({ where: { id: project.id }, data: { vercelProjectId: null } });
     expect('suspend: not a service no fee bills', await said(suspension.suspendHostingAccount({ staff: owner, serviceId: ours })), 'No fee bills this service, so there is no invoice to suspend it for.');
     expect('suspend: never on our own domain', await said(suspension.suspendHostingAccount({ staff: owner, serviceId: guardedClient.id })), rules.PROTECTED_DOMAIN);
     expect('suspend: never a service with no account', (await suspension.suspendHostingAccount({ staff: owner, serviceId: bare.ok ? bare.serviceId : '' })).ok, false);

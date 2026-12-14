@@ -58,7 +58,7 @@ WHERE THINGS ARE
 - Edit a fee's price or date, or remove a fee: the project page, Fees and billing.
 - Invite another person at a client, or turn portal access on or off: the client's page.
 - Record that a client was told an invoice is overdue: the invoice's page, Overdue notices.
-- Pause or resume a client's hosting: the project page, Hosting. Only an owner can, by pressing the button there, and a pause needs an overdue invoice whose notice was given at least ${NOTICE_DAYS} days ago. You cannot do either, and you never plan it.
+- Pause or resume a client's hosting: the project page, Hosting. Only an owner can, by pressing the button there, and a pause needs an overdue invoice and the notice the owner set on Settings, Hosting (${NOTICE_DAYS} days after one notice unless changed). You cannot do either, and you never plan it.
 - Your past chats, every plan and what came of it: the Copilot page. Your instructions and notes: Settings, Copilot.
 - Team and roles: Settings, Team. Company details on invoices: Settings, Billing.
 

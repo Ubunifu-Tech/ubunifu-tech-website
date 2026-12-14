@@ -9,7 +9,7 @@ import { liveInvoice } from '@/lib/console/live';
 import { sendConsoleEmail } from '@/lib/console/mailer';
 import { formatMoney, formatShortDate, numbers } from '@/lib/console/money';
 import { isProtectedDomain, PROTECTED_DOMAIN } from '@/lib/console/service-rules';
-import { suspensionNotice } from './hosting-server';
+import { suspensionNotice } from './notice-settings';
 import { hostingSuspensionEmail } from '@/lib/emails';
 import { portalHref } from '@/lib/portal-path';
 

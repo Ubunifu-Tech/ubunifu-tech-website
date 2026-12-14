@@ -62,6 +62,7 @@ import { REVIEWABLE } from '@/lib/console/reviews';
 import { emailedAddresses } from '@/lib/console/updates';
 import { Hosting } from './Hosting';
 import { hostingFacts } from '@/lib/console/services/hosting';
+import { suspendNoticeWords } from '@/lib/console/hosting-rules';
 import { vercelConfigured } from '@/lib/console/hosting';
 import { ProjectDocuments } from '../../documents/ProjectDocuments';
 import { currencyLabel } from '@/lib/console/currencies';
@@ -1036,6 +1037,7 @@ export default async function ProjectPage({
                 }))}
                 seesServices={can(staff, 'services')}
                 clientName={project.client.name}
+                noticeWords={suspendNoticeWords(hosting.notice)}
                 paidSince={
                   hosting.paidSince
                     ? {

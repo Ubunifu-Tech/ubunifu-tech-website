@@ -73,6 +73,8 @@ expect(
   'https://admin.ubunifutech.com/admin/projects',
 );
 expect('the console host serves no API', answer('https://admin.ubunifutech.com/api/contact').status, 404);
+expect('nor the daily read of the hosting server', answer('https://admin.ubunifutech.com/api/cron/services').status, 404);
+expect('which the website host passes to its route', answer('https://ubunifutech.com/api/cron/services'), { status: 200, location: null, rewrite: null });
 
 process.env.CONSOLE_ADMIN_ORIGIN = 'http://admin.localhost:3001';
 expect(
@@ -155,6 +157,7 @@ expect('the portal host serves its own endpoints', answer('https://portal.ubunif
   rewrite: null,
 });
 expect('and no other API', answer('https://portal.ubunifutech.com/api/contact', 'POST').status, 404);
+expect('not the daily read either', answer('https://portal.ubunifutech.com/api/cron/services').status, 404);
 expect(
   'a page of the website followed inside the portal goes to the website',
   answer('https://portal.ubunifutech.com/build').location,

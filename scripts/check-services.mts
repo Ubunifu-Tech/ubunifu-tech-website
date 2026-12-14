@@ -24,11 +24,12 @@
  *
  * Run with: npm run check:services
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomInt } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 
 // `server-only` throws on import outside Next; an empty module stands in for
 // it so the server code under test can be loaded here, as in the other checks.
@@ -677,6 +678,8 @@ await (async () => {
   const sessionIds: string[] = [];
   let otherClientId: string | null = null;
   const realFetch = globalThis.fetch;
+  // A live read abandoned at its timeout still finishes; cleaning up waits for it.
+  let abandonedReadEnds = 0;
   try {
     const domain = `${tag}.check.example`;
     const base = { clientId: client.id, selfService: false, lineItemId: '' };
@@ -1151,10 +1154,134 @@ await (async () => {
     const clientAudit = JSON.stringify(await db.auditEvent.findMany({ where: { actorId: { in: [main.contact.id, plain.contact.id, trusted.contact.id, stranger.contact.id] } } }));
     expect('portal: Activity holds no password or session address', passwords.some((password) => clientAudit.includes(password)) || /cpsess/.test(clientAudit), false);
     expect('portal: Activity has the portal’s changes', ['mailbox.created', 'mailbox.password_reset', 'mailbox.removed', 'mailbox.sign_in_changed', 'hosting_account.session_opened'].filter((action) => !clientAudit.includes(`"${action}"`)), []);
+    // ── The daily read (GET /api/cron/services) ──────────────────────────────
+    // Narrowed to this check's clients so it cannot touch the rest of the
+    // database; the team is told through a stand-in that keeps what it was
+    // given, except once, where the real alertTeam goes through the captured
+    // fetch. Nothing on the server may change.
+    const sync = await import('../src/lib/console/services/hosting-sync');
+    const told: { subject: string; html: string }[] = [];
+    const tellTeam = (async (input: { subject: string; html: string }) => {
+      told.push({ subject: input.subject, html: input.html });
+      return { ok: true };
+    }) as unknown as NonNullable<Parameters<typeof sync.syncHostingServices>[0]>['tellTeam'];
+    const scoped = (now = new Date(), more: { budgetMs?: number } = {}) =>
+      sync.syncHostingServices({ now, clientIds: [client.id, other.id], tellTeam, ...more });
+    const keysTold = async () =>
+      (await db.auditEvent.findMany({ where: { action: sync.ALERTED, createdAt: { gte: started } }, select: { metadata: true } }))
+        .map((row) => (row.metadata as { key?: string } | null)?.key ?? '')
+        .sort();
+    const stateFile = join(dbScratch, 'state.json');
+    const readState = () => JSON.parse(readFileSync(stateFile, 'utf8')) as { accounts: Record<string, { filesMb: number; suspended: boolean }> };
+
+    env({ WHM_HOST: '' });
+    const none = await scoped();
+    expect('sync: no server connected, nothing is read and it says so', [none.ran, none.failed, none.said], [false, false, 'No hosting server is connected, so nothing was read and nothing was changed.']);
+    for (const fault of ['unreachable', 'refused'] as const) {
+      env({ WHM_HOST: 'fake', FAKE_WHM_STATE: stateFile, FAKE_WHM_FAULT: fault });
+      const down = await scoped();
+      expect(`sync: the list cannot be read (${fault}), a failed run that changes nothing`, [down.ran, down.failed, down.accounts.notOnServer, /Nothing was changed/.test(down.said)], [false, true, 0, true]);
+    }
+    env({ WHM_HOST: 'fake', FAKE_WHM_STATE: stateFile });
+    expect('sync: nothing was marked or told while the server could not be read', [await db.hostingAccount.count({ where: { clientId: { in: [client.id, other.id] }, lastError: { startsWith: rules.NOT_ON_SERVER } } }), await keysTold(), told.length], [0, [], 0]);
+
+    // Something to find: an account gone from the server, one nearly full, one
+    // nothing here points at, and a renewal in ten days.
+    const goneUser = `g${tag}`.slice(0, 8);
+    const gone = await db.managedService.create({ data: { clientId: client.id, kind: 'hosting', label: `g.${domain}`, identifier: `g.${domain}` }, select: { id: true } });
+    serviceIds.push(gone.id);
+    await db.hostingAccount.create({ data: { clientId: client.id, managedServiceId: gone.id, username: goneUser, domain: `g.${domain}`, plan: 'ubunifu_business', status: 'active' } });
+    const strayUser = `u${tag}`.slice(0, 8);
+    await server.createAccount({ username: strayUser, domain: `u.${domain}`, plan: 'ubunifu_email', contactEmail: 'a@check.example' });
+    const full = readState();
+    full.accounts[oursUser]!.filesMb = 18_500;
+    writeFileSync(stateFile, JSON.stringify(full, null, 2));
+    await db.managedService.update({ where: { id: managedOnly }, data: { renewsAt: new Date(Date.now() + 10 * 86_400_000) } });
+    await db.hostingAccount.update({ where: { managedServiceId: ours }, data: { diskUsedMb: 1, syncedAt: null } });
+    const serverBefore = readFileSync(stateFile, 'utf8');
+
+    const first = await scoped();
+    expect('sync: it ran', [first.ran, first.failed], [true, false]);
+    const oursRow = await db.hostingAccount.findUnique({ where: { managedServiceId: ours }, select: { diskUsedMb: true, diskLimitMb: true, syncedAt: true, mailboxCount: true } });
+    expect('sync: the stored figures are updated', [(oursRow?.diskUsedMb ?? 0) >= 18_500, oursRow?.diskLimitMb, Boolean(oursRow?.syncedAt)], [true, 20_480, true]);
+    const goneRow = await db.hostingAccount.findUnique({ where: { managedServiceId: gone.id }, select: { status: true, lastError: true } });
+    expect('sync: an account the server no longer has is marked, its status left alone', [goneRow?.status, goneRow?.lastError?.startsWith(rules.NOT_ON_SERVER)], ['active', true]);
+    expect('sync: and never deleted', [await db.hostingAccount.count({ where: { managedServiceId: gone.id } }), (await db.managedService.findUnique({ where: { id: gone.id }, select: { isActive: true } }))?.isActive], [1, true]);
+    const keys = await keysTold();
+    expect('sync: the team is told of each, once', [
+      keys.includes(`storage:${(await db.hostingAccount.findUnique({ where: { managedServiceId: ours }, select: { id: true } }))?.id}`),
+      keys.some((key) => key.startsWith('missing:')),
+      keys.includes(`unlinked:${strayUser}`),
+      keys.some((key) => key.startsWith(`renewal:${managedOnly}:`)),
+    ], [true, true, true, true]);
+    expect('sync: in one email, in plain words', [told.length, told[0]?.subject.startsWith('Hosting: '), /Nearly out of storage/.test(told[0]?.html ?? ''), /No longer on the server/.test(told[0]?.html ?? '')], [1, true, true, true]);
+    expect('sync: the protected domain is neither read nor offered', keys.some((key) => /ourshop|ourmail1/.test(key)), false);
+    expect('sync: nothing on the server changed', readFileSync(stateFile, 'utf8'), serverBefore);
+
+    const second = await scoped();
+    expect('sync: run twice, the second tells nothing new', [second.alerts.told, second.alerts.heldBack > 0, told.length, (await keysTold()).length], [0, true, 1, keys.length]);
+    expect('sync: and changes nothing the first did not', (await db.hostingAccount.findUnique({ where: { managedServiceId: gone.id }, select: { lastError: true } }))?.lastError, goneRow?.lastError);
+    const month = await scoped(new Date(Date.now() + 31 * 86_400_000));
+    expect('sync: still true a month later, told again', [month.alerts.told > 0, told.length], [true, 2]);
+
+    // Two runs at the same moment send one email.
+    const later62 = new Date(Date.now() + 62 * 86_400_000);
+    const pair = await Promise.all([scoped(later62), scoped(later62)]);
+    expect('sync: two runs at once tell the team once', [pair.filter((run) => run.alerts.told > 0).length, told.length], [1, 3]);
+
+    // Found again: the mark goes.
+    await server.createAccount({ username: goneUser, domain: `g.${domain}`, plan: 'ubunifu_business', contactEmail: 'a@check.example' });
+    await scoped();
+    expect('sync: an account found again loses the mark', (await db.hostingAccount.findUnique({ where: { managedServiceId: gone.id }, select: { lastError: true } }))?.lastError, null);
+
+    // Bounded: with no time left no mailbox is read, and it says so.
+    const rushed = await scoped(new Date(), { budgetMs: 0 });
+    expect('sync: out of time, the mailbox reads are left for the next run', [rushed.accounts.mailboxesRead, rushed.accounts.notReached > 0, /left for the next run/.test(rushed.said)], [0, true, true]);
+
+    // The real alertTeam, through the captured fetch: the team inbox, logged, nothing secret.
+    const realSent = emails.length;
+    await db.managedService.update({ where: { id: theirs }, data: { renewsAt: new Date(Date.now() + 5 * 86_400_000) } });
+    const viaEmail = await sync.syncHostingServices({ clientIds: [client.id, other.id] });
+    const teamEmail = emails.slice(realSent).find((email) => email.subject.startsWith('Hosting: '));
+    expect('sync: sent through alertTeam and logged', [viaEmail.alerts.email, Boolean(teamEmail), await db.emailLog.count({ where: { template: 'hosting_sync_alert', createdAt: { gte: started } } }) >= 1], ['sent', true, true]);
+    const sentText = JSON.stringify([...told, teamEmail ?? '']);
+    expect('sync: the emails hold no password, token or session address', passwords.some((password) => sentText.includes(password)) || /cpsess|stand-in|WHM_API_TOKEN/.test(sentText), false);
+
+    // The live read on a service's page gives up after its timeout.
+    const liveRow = await db.hostingAccount.findUnique({ where: { managedServiceId: ours }, select: { id: true, server: true, username: true, plan: true } });
+    env({ WHM_HOST: 'fake', FAKE_WHM_STATE: stateFile, FAKE_WHM_FAULT: 'slow' });
+    const liveStarted = Date.now();
+    const slowRead = await managed.readAccountLive(liveRow!, 1_000);
+    const liveTook = Date.now() - liveStarted;
+    abandonedReadEnds = liveStarted + 9_000;
+    env({ WHM_HOST: 'fake', FAKE_WHM_STATE: stateFile });
+    expect('live: a slow server is waited for no longer than the timeout', [slowRead.live.ok, slowRead.cache, liveTook < 3_000], [false, null, true]);
+
+    // The route: 401 without the secret, and nothing read.
+    const route = await import('../src/app/api/cron/services/route');
+    const call = (authorization?: string) =>
+      route.GET(new Request('http://localhost/api/cron/services', { headers: authorization === undefined ? {} : { authorization } }));
+    const statusOf = async (authorization?: string) => (await call(authorization)).status;
+    // No server connected for any of these: if the route ever let a call through
+    // wrongly, it would read nothing from a database this check shares.
+    env({ WHM_HOST: '' });
+    delete process.env.CRON_SECRET;
+    // A Request trims its headers; a bare object does not, so "Bearer " with nothing after it is tried too.
+    const untrimmed = { headers: { get: (name: string) => (name.toLowerCase() === 'authorization' ? 'Bearer ' : null) } } as unknown as Request;
+    expect('route: no CRON_SECRET set, 401 whatever is sent', [await statusOf(), await statusOf('Bearer '), await statusOf('Bearer undefined'), (await route.GET(untrimmed)).status], [401, 401, 401, 401]);
+    process.env.CRON_SECRET = `check-${tag}-cron`;
+    expect('route: a missing or wrong secret, 401', [await statusOf(), await statusOf('Bearer wrong'), await statusOf(`check-${tag}-cron`), await statusOf(`Bearer check-${tag}-cron-and-more`)], [401, 401, 401, 401]);
+    const allowed = await call(`Bearer check-${tag}-cron`);
+    expect('route: the right secret runs it; with no server it does nothing and says so', [allowed.status, ((await allowed.json()) as { said: string }).said], [200, 'No hosting server is connected, so nothing was read and nothing was changed.']);
+    expect('route: the secret is never logged', logged.some((line) => line.includes(`check-${tag}-cron`)), false);
+    delete process.env.CRON_SECRET;
+    env({ WHM_HOST: 'fake', FAKE_WHM_STATE: stateFile });
+
     globalThis.fetch = realFetch;
     delete process.env.RESEND_API_KEY;
   } finally {
     await settle().catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, abandonedReadEnds - Date.now())));
     globalThis.fetch = realFetch;
     const clientIds = [client.id, ...(otherClientId ? [otherClientId] : [])];
     const contactIds = (await db.clientContact.findMany({ where: { clientId: { in: clientIds } }, select: { id: true } })).map((row) => row.id);
@@ -1167,8 +1294,10 @@ await (async () => {
         ],
       },
     });
+    // The daily read's record of what it told, written by the runs above (some dated ahead).
+    await db.auditEvent.deleteMany({ where: { action: 'service.team_alerted', createdAt: { gte: started }, OR: [{ entityId: { in: serviceIds } }, { entityType: 'HostingServer' }] } });
     await db.session.deleteMany({ where: { id: { in: sessionIds } } });
-    await db.emailLog.deleteMany({ where: { OR: [{ toAddress: { endsWith: `${tag}@check.example` } }, { entityId: { in: serviceIds } }] } });
+    await db.emailLog.deleteMany({ where: { OR: [{ toAddress: { endsWith: `${tag}@check.example` } }, { entityId: { in: serviceIds } }, { template: 'hosting_sync_alert', createdAt: { gte: started } }] } });
     await db.hostingAccount.deleteMany({ where: { clientId: { in: clientIds } } });
     await db.managedService.deleteMany({ where: { clientId: { in: clientIds } } });
     const invoiceIds = (await db.invoice.findMany({ where: { clientId: { in: clientIds } }, select: { id: true } })).map((row) => row.id);
@@ -1192,7 +1321,7 @@ function walk(folder: string): string[] {
 {
   const assistant = walk('src/lib/console/staff-agent');
   expect('assistant: its files were found', assistant.length >= 10, true);
-  const banned = /from ['"](@\/lib\/console\/|\.\.?\/(\.\.\/)*)(integrations(\/[\w-]+)?|services\/(mailboxes|managed-services|hosting-server|client-services|mailbox-notice|hosting-suspension)|service-rules)['"]/;
+  const banned = /from ['"](@\/lib\/console\/|\.\.?\/(\.\.\/)*)(integrations(\/[\w-]+)?|services\/(mailboxes|managed-services|hosting-server|client-services|mailbox-notice|hosting-suspension|hosting-sync)|service-rules)['"]/;
   expect(
     'assistant: no file imports the server connection or the services that use it',
     assistant.filter((file) => banned.test(readFileSync(file, 'utf8'))).map((file) => file),
@@ -1211,7 +1340,7 @@ function walk(folder: string): string[] {
     'src/app/api/portal/assistant/route.ts',
   ];
   const forbidden = (file: string) =>
-    /^src\/lib\/console\/(integrations\/|services\/(mailboxes|managed-services|hosting-server|client-services|mailbox-notice|hosting-suspension)\.ts$|service-rules\.ts$)|^src\/components\/services\/|^src\/app\/(admin|portal)\/services\//.test(file);
+    /^src\/lib\/console\/(integrations\/|services\/(mailboxes|managed-services|hosting-server|client-services|mailbox-notice|hosting-suspension|hosting-sync)\.ts$|service-rules\.ts$)|^src\/components\/services\/|^src\/app\/(admin|portal)\/services\/|^src\/app\/api\/cron\//.test(file);
   const resolveImport = (from: string, spec: string): string | null => {
     const bare = spec.startsWith('@/') ? `src/${spec.slice(2)}` : spec.startsWith('.') ? join(from, '..', spec) : null;
     if (!bare) return null;
@@ -1248,6 +1377,21 @@ function walk(folder: string): string[] {
   expect('token: read only in integrations/whm.ts', readers, ['src/lib/console/integrations/whm.ts']);
   const clientFiles = walk('src').filter((file) => /^['"]use client['"]/m.test(readFileSync(file, 'utf8')));
   expect('token: no client component imports the connection', clientFiles.filter((file) => /integrations/.test(readFileSync(file, 'utf8'))), []);
+}
+
+// ── The daily read's secret is optional in a production build ──────────────
+{
+  const run = (extra: Record<string, string>) =>
+    spawnSync(process.execPath, ['scripts/check-env.mjs'], {
+      env: { PATH: process.env.PATH ?? '', VERCEL_ENV: 'production', DATABASE_URL: 'postgres://x', CONSOLE_SESSION_SECRET: 'x', RESEND_API_KEY: 'x', ...extra } as unknown as NodeJS.ProcessEnv,
+      encoding: 'utf8',
+    });
+  const without = run({});
+  expect('env: a production build without CRON_SECRET still passes, with a warning', [without.status, /CRON_SECRET is not set/.test(without.stderr)], [0, true]);
+  const withIt = run({ CRON_SECRET: 'check-cron-secret-value' });
+  expect('env: and with it, no warning and the value is never printed', [withIt.status, /CRON_SECRET/.test(withIt.stderr), (withIt.stdout + withIt.stderr).includes('check-cron-secret-value')], [0, false, false]);
+  const cron = (JSON.parse(readFileSync('vercel.json', 'utf8')) as { crons?: { path: string; schedule: string }[] }).crons ?? [];
+  expect('cron: the daily read is scheduled once a day', cron.filter((job) => job.path === '/api/cron/services').map((job) => /^\d+ \d+ \* \* \*$/.test(job.schedule)), [true]);
 }
 
 // ── Permissions ──────────────────────────────────────────────────────────────

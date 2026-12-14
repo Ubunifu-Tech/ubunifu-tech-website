@@ -66,7 +66,7 @@ export function MailboxTable({
                     {share !== null && (
                       <span className={table.progressTrack} aria-hidden="true">
                         <span
-                          className={`${table.progressFill} ${state.tone === 'warn' ? services.fillWarn : ''}`}
+                          className={`${table.progressFill} ${state.tone === 'warn' ? services.fillWarn : services.fill}`}
                           style={{ width: `${Math.max(2, Math.round(share * 100))}%` }}
                         />
                       </span>

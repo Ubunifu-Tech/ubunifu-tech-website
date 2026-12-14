@@ -26,7 +26,14 @@
   white-space: nowrap;
 }
 
-.fillWarn {
+/* Storage in use is a quiet grey, so the only colour in the column is a
+   mailbox that is nearly full. The accent would read as a warning in the
+   portal, where it is orange. */
+.storage .fill {
+  background: var(--tone-neutral-dot);
+}
+
+.storage .fillWarn {
   background: var(--tone-amber-dot);
 }
 

@@ -124,14 +124,6 @@ export default async function PortalService({
       },
       { label: 'Renews', value: row.renews ? formatDate(row.renews) : 'Not set' },
       { label: 'Looked after by', value: row.lookedAfter },
-      {
-        label: 'Mail app settings',
-        value: (
-          <Link href={setupHref} className={forms.link}>
-            Set up a phone or computer
-          </Link>
-        ),
-      },
     );
   } else if (detail.domain) {
     facts.push(
@@ -161,7 +153,7 @@ export default async function PortalService({
               <h1 className={styles.heading}>{row.name}</h1>
               <p className={styles.metaLine}>
                 <ServiceStatus state={state} />
-                <span>{plan ? `${row.kindWord}, ${plan} plan` : row.kindWord}</span>
+                <span>{row.kindWord}</span>
                 {row.renews && (
                   <span>
                     {row.kind === 'domain' ? 'Expires' : 'Renews'} {formatShortDate(row.renews)}

@@ -18,6 +18,9 @@ export const TICKET_KIND_LABEL: Record<string, string> = {
   change_request: 'A change to the site',
   content_update: 'New or updated content',
   question: 'A question',
+  email: 'Email',
+  hosting: 'Hosting',
+  domain: 'A domain name',
 };
 
 /** What the client picks from. Ordered by how often it is the right answer. */
@@ -25,7 +28,10 @@ export const TICKET_KINDS = [
   { value: 'content_update', label: 'New or updated content', hint: 'Text, photographs, a new page.' },
   { value: 'change_request', label: 'A change to the site', hint: 'Something should work or look different.' },
   { value: 'bug', label: 'Something is broken', hint: 'It used to work, or it does not work at all.' },
-  { value: 'support', label: 'Something is wrong', hint: 'Email, the domain, hosting.' },
+  { value: 'support', label: 'Something is wrong', hint: 'It is not broken, but it is not right either.' },
+  { value: 'email', label: 'Email', hint: 'A mailbox to add, remove or change, or mail that is not arriving.' },
+  { value: 'hosting', label: 'Hosting', hint: 'The server your site or email is on.' },
+  { value: 'domain', label: 'A domain name', hint: 'Renewing it, moving it, or where it points.' },
   { value: 'question', label: 'A question', hint: 'You are not sure what you need.' },
 ] as const;
 

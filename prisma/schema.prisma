@@ -910,6 +910,7 @@ model ManagedService {
   updatedAt   DateTime           @updatedAt
 
   hostingAccount HostingAccount?
+  tickets        Ticket[]
 
   @@index([clientId])
   @@index([renewsAt])
@@ -1153,6 +1154,11 @@ enum TicketKind {
   bug
   question
   content_update
+  /// About a client's email, hosting or domain: the portal's Requests form
+  /// offers these beside the others, and a service's page raises them.
+  email
+  hosting
+  domain
 }
 
 enum TicketStatus {
@@ -1172,27 +1178,32 @@ enum TicketPriority {
 }
 
 model Ticket {
-  id         String         @id @default(cuid())
-  reference  String         @unique
-  clientId   String
-  client     Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  projectId  String?
-  project    Project?       @relation(fields: [projectId], references: [id], onDelete: SetNull)
-  openedById String?
-  openedBy   ClientContact? @relation(fields: [openedById], references: [id], onDelete: SetNull)
-  kind       TicketKind     @default(support)
-  status     TicketStatus   @default(open)
-  priority   TicketPriority @default(normal)
-  subject    String
-  createdAt  DateTime       @default(now())
-  updatedAt  DateTime       @updatedAt
-  resolvedAt DateTime?
+  id               String          @id @default(cuid())
+  reference        String          @unique
+  clientId         String
+  client           Client          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  projectId        String?
+  project          Project?        @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  openedById       String?
+  openedBy         ClientContact?  @relation(fields: [openedById], references: [id], onDelete: SetNull)
+  /// The service it is about, when it was raised about one: from a service's
+  /// page in the portal, or with "About a service" on the Requests form.
+  managedServiceId String?
+  managedService   ManagedService? @relation(fields: [managedServiceId], references: [id], onDelete: SetNull)
+  kind             TicketKind      @default(support)
+  status           TicketStatus    @default(open)
+  priority         TicketPriority  @default(normal)
+  subject          String
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  resolvedAt       DateTime?
 
   messages      TicketMessage[]
   conversations Conversation[]
 
   @@index([clientId, status])
   @@index([projectId])
+  @@index([managedServiceId])
 }
 
 model TicketMessage {

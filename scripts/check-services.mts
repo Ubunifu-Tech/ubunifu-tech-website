@@ -10,8 +10,13 @@
  * integrations/fake-whm.ts, which answers in the real server's shapes, so the
  * reading code is what is exercised end to end. Then what the code may not
  * do: no token read outside whm.ts, no assistant code reaching any of it.
+ * Then the console's own services, as staff with and without the
+ * permission, against the stand-in and the database: on a client made for
+ * the check and removed after it, and skipped, saying so, when there is no
+ * database. What they write to Activity and to the log is searched for every
+ * password and session address they handed out.
  *
- * Nothing here touches a real server or the database.
+ * Nothing here touches a real server.
  *
  * Run with: npm run check:services
  */
@@ -367,6 +372,12 @@ const cpanelNo = (errors: string[], whmResult = 1) =>
   expect('add: cPanel says no while WHM says yes', await provider.createMailbox('mwangaba', { address: 'new@mwangabakery.example', password: 'x', quotaMb: 1 }), { ok: false, problem: 'conflict', detail: 'The account new@mwangabakery.example already exists!' });
   ({ provider } = server([cpanelNo(['Sorry, the password you selected cannot be used because it is too weak.'], 0)]));
   expect('add: cPanel and WHM both say no', (await provider.createMailbox('mwangaba', { address: 'n@mwangabakery.example', password: 'x', quotaMb: 1 }) as { problem?: string }).problem, 'invalid');
+  ({ provider } = server([cpanelNo(['The password “Echo5678901234567890” is in a dictionary.'])]));
+  const echoed = await provider.createMailbox('mwangaba', { address: 'e@mwangabakery.example', password: 'Echo5678901234567890', quotaMb: 1 });
+  expect('add: a password the server repeats is not passed on', JSON.stringify(echoed).includes('Echo5678901234567890'), false);
+  ({ provider } = server([no('create_user_session', 'Bad password Echo5678901234567890 given.')]));
+  const echoedReset = await provider.setMailboxPassword('mwangaba', 'info@mwangabakery.example', 'Echo5678901234567890');
+  expect('password: a password the server repeats is not passed on', JSON.stringify(echoedReset).includes('Echo5678901234567890'), false);
   ({ calls, provider } = server([]));
   expect('add: not an address, nothing sent', [(await provider.createMailbox('mwangaba', { address: 'nobody', password: 'x', quotaMb: 1 }) as { problem?: string }).problem, calls.length], ['invalid', 0]);
 
@@ -509,6 +520,213 @@ try {
   rmSync(scratch, { recursive: true, force: true });
 }
 
+// ── The console's services, against the stand-in and the database ────────────
+// Every staff action, run as people with and without the permission, on a
+// client made for the check and removed after it. What they write to
+// Activity and to the log is searched afterwards for every password made and
+// every session address handed out.
+await (async () => {
+  const savedForDb = { ...process.env };
+  if (!process.env.DATABASE_URL && existsSync('.env')) {
+    const { parseEnv } = await import('node:util');
+    const url = parseEnv(readFileSync('.env', 'utf8')).DATABASE_URL;
+    if (url) process.env.DATABASE_URL = url;
+  }
+  if (!process.env.DATABASE_URL) {
+    realConsole.log('Services check: the console cases were SKIPPED, there is no DATABASE_URL. Set one to run them.');
+    return;
+  }
+  const dbScratch = mkdtempSync(join(tmpdir(), 'check-services-db-'));
+  env({ WHM_HOST: 'fake', FAKE_WHM_STATE: join(dbScratch, 'state.json') });
+
+  // auth.ts reaches next/headers and next/navigation, which only work inside a
+  // request. There is no request here: no headers, and nothing redirects.
+  for (const [name, exports] of [
+    ['next/navigation', { redirect: () => undefined, notFound: () => undefined }],
+    ['next/headers', { headers: async () => ({ get: () => null }), cookies: async () => ({ get: () => undefined }) }],
+  ] as const) {
+    const path = requireFromHere.resolve(name);
+    requireFromHere.cache[path] = Object.assign(new (requireFromHere('node:module').Module)(path), { filename: path, loaded: true, exports });
+  }
+
+  const { db } = await import('../src/lib/db');
+  try {
+    await db.$queryRaw`select 1`;
+  } catch {
+    realConsole.log('Services check: the console cases were SKIPPED, the database did not answer.');
+    process.env = savedForDb;
+    rmSync(dbScratch, { recursive: true, force: true });
+    return;
+  }
+  const managed = await import('../src/lib/console/services/managed-services');
+  const mailboxes = await import('../src/lib/console/services/mailboxes');
+  const { PERMISSION_KEYS } = await import('../src/lib/console/permissions');
+
+  const started = new Date();
+  const tag = `chk${Date.now().toString(36)}`;
+  const person = (role: 'owner' | 'admin' | 'member', permissions: readonly string[]) => ({
+    id: `check-services-${role}-${tag}`,
+    email: `${role}.${tag}@check.example`,
+    name: `Check ${role}`,
+    role,
+    title: null,
+    permissions: [...permissions] as (typeof PERMISSION_KEYS)[number][],
+  });
+  const owner = person('owner', PERMISSION_KEYS);
+  const admin = person('admin', PERMISSION_KEYS);
+  const member = person('member', PERMISSION_KEYS.filter((key) => key !== 'services'));
+  const waiting: Promise<void>[] = [];
+  const later = (task: () => Promise<void>) => void waiting.push(task());
+  const settle = async () => {
+    while (waiting.length) await waiting.shift();
+  };
+  const passwords: string[] = [];
+  const sessions: string[] = [];
+  const server = createWhm({ host: 'stand-in.whm.invalid', port: 2087, username: 'ubunifu', token: 'stand-in' }, createFakeWhm({ stateFile: join(dbScratch, 'state.json') }));
+  const serverBoxes = async (username: string) => {
+    const read = await server.listMailboxes(username);
+    return read.ok ? read.value.map((box) => box.address).sort() : read.problem;
+  };
+
+  const client = await db.client.create({ data: { name: `Check Services ${tag}`, slug: `check-services-${tag}` }, select: { id: true } });
+  const serviceIds: string[] = [];
+  try {
+    const domain = `${tag}.check.example`;
+    const base = { clientId: client.id, selfService: false, lineItemId: '' };
+
+    // Without the permission, nothing at all.
+    expect('console: a member cannot list services', await managed.listServices(member, { view: 'all', query: '' }), null);
+    expect('console: nor create one', (await managed.createHostingService({ ...base, staff: member, kind: 'hosting', domain, plan: 'ubunifu_site', username: tag.slice(0, 8), contactEmail: 'a@check.example', later })).ok, false);
+    expect('console: nor link one', (await managed.linkHostingService({ ...base, staff: member, kind: 'hosting', username: 'pwanilod' })).ok, false);
+    expect('console: nothing was written for them', await db.managedService.count({ where: { clientId: client.id } }), 0);
+
+    // Nothing on a protected domain.
+    const guardedTry = await managed.createHostingService({ ...base, staff: admin, kind: 'hosting', domain: 'shop.ubunifutech.com', plan: 'ubunifu_site', username: 'shopubun', contactEmail: 'a@check.example', later });
+    expect('console: no account on our own domain', [guardedTry.ok, guardedTry.ok ? '' : guardedTry.message], [false, rules.PROTECTED_DOMAIN]);
+    await server.createAccount({ username: 'ourshop', domain: 'shop.ubunifutech.com', plan: 'ubunifu_site', contactEmail: 'a@check.example' });
+    expect('console: an account on our domain cannot be linked', (await managed.linkHostingService({ ...base, staff: admin, kind: 'hosting', username: 'ourshop' })).ok, false);
+    expect('console: nor is it offered for linking', ((await managed.unlinkedAccounts(admin)) as { accounts?: { username: string }[] }).accounts?.some((account) => account.username === 'ourshop'), false);
+    expect('console: nothing was written for it', await db.managedService.count({ where: { clientId: client.id } }), 0);
+
+    // Create, then the call to the server once the answer has gone back.
+    const username = `c${tag}`.slice(0, 8);
+    const made = await managed.createHostingService({ ...base, staff: admin, kind: 'hosting', domain, plan: 'ubunifu_site', username, contactEmail: 'office@check.example', later });
+    expect('console: an admin creates an account', made.ok, true);
+    if (!made.ok) throw new Error(made.message);
+    serviceIds.push(made.serviceId);
+    expect('console: written as being set up first', (await db.hostingAccount.findUnique({ where: { managedServiceId: made.serviceId }, select: { status: true } }))?.status, 'provisioning');
+    await settle();
+    expect('console: and active once the server answered', (await db.hostingAccount.findUnique({ where: { managedServiceId: made.serviceId }, select: { status: true } }))?.status, 'active');
+    expect('console: it is on the server', (await server.getAccount(username)).ok, true);
+    expect('console: the same domain again is refused', (await managed.createHostingService({ ...base, staff: admin, kind: 'email', domain, plan: 'ubunifu_site', username: 'other123', contactEmail: 'a@check.example', later })).ok, false);
+
+    // Mailboxes, by someone without the permission.
+    expect('mailbox: a member cannot add one', (await mailboxes.addMailbox({ staff: member, serviceId: made.serviceId, name: 'sneak', domain, sizeMb: 1024, forWhom: '' })).ok, false);
+    expect('mailbox: nor see the choices', (await mailboxes.mailboxChoices(member, made.serviceId)).ok, false);
+    expect('mailbox: nothing reached the server', await serverBoxes(username), []);
+
+    // Add: the password comes back once, and goes nowhere else.
+    const added = await mailboxes.addMailbox({ staff: admin, serviceId: made.serviceId, name: 'bookings', domain, sizeMb: 1024, forWhom: 'Asha <b>at</b> the desk' });
+    expect('mailbox: added', added.ok, true);
+    const address = `bookings@${domain}`;
+    if (added.ok) passwords.push(added.password);
+    expect('mailbox: the password is returned to the person who made it', added.ok && added.password.length >= 16, true);
+    expect('mailbox: it is on the server', await serverBoxes(username), [address]);
+    const reset = await mailboxes.resetMailboxPassword({ staff: admin, serviceId: made.serviceId, address });
+    if (reset.ok) passwords.push(reset.password);
+    expect('mailbox: reset gives a new password', reset.ok && added.ok && reset.password !== added.password, true);
+    expect('mailbox: a size the plan does not allow is refused', (await mailboxes.changeMailboxSize({ staff: admin, serviceId: made.serviceId, address, sizeMb: 123 })).ok, false);
+    expect('mailbox: storage changed', (await mailboxes.changeMailboxSize({ staff: admin, serviceId: made.serviceId, address, sizeMb: 2048 })).ok, true);
+    expect('mailbox: sign-in stopped', (await mailboxes.setMailboxSignIn({ staff: admin, serviceId: made.serviceId, address, allowed: false })).ok, true);
+    expect('mailbox: sign-in allowed', (await mailboxes.setMailboxSignIn({ staff: admin, serviceId: made.serviceId, address, allowed: true })).ok, true);
+    expect('mailbox: an address on a domain the account does not have is refused', (await mailboxes.addMailbox({ staff: admin, serviceId: made.serviceId, name: 'x', domain: 'mwangabakery.example', sizeMb: 1024, forWhom: '' })).ok, false);
+    expect('mailbox: an address on our own domain is refused', (await mailboxes.addMailbox({ staff: admin, serviceId: made.serviceId, name: 'x', domain: 'ubunifutech.com', sizeMb: 1024, forWhom: '' })).ok, false);
+    expect('mailbox: removing needs the address typed', (await mailboxes.removeMailbox({ staff: admin, serviceId: made.serviceId, address, typed: 'bookings' })).ok, false);
+    expect('mailbox: so it is still there', await serverBoxes(username), [address]);
+    expect('mailbox: removed with the address typed', (await mailboxes.removeMailbox({ staff: admin, serviceId: made.serviceId, address, typed: ` ${address.toUpperCase()} ` })).ok, true);
+    expect('mailbox: gone from the server', await serverBoxes(username), []);
+    const detail = await managed.serviceDetail(admin, made.serviceId);
+    expect('mailbox: the page reads no password back', passwords.some((password) => JSON.stringify(detail).includes(password)), false);
+
+    // Plan, client management, cPanel.
+    expect('service: a member cannot change the plan', (await managed.changeHostingPlan({ staff: member, serviceId: made.serviceId, plan: 'ubunifu_business' })).ok, false);
+    expect('service: a plan the server does not have is refused', (await managed.changeHostingPlan({ staff: admin, serviceId: made.serviceId, plan: 'no_such_plan' })).ok, false);
+    expect('service: plan changed', (await managed.changeHostingPlan({ staff: admin, serviceId: made.serviceId, plan: 'ubunifu_business' })).ok, true);
+    expect('service: on the server too', ((await server.getAccount(username)) as { value?: { plan: string } }).value?.plan, 'ubunifu_business');
+    expect('service: client may manage it', (await managed.setSelfService({ staff: admin, serviceId: made.serviceId, on: true })).ok, true);
+    expect('service: a member cannot open cPanel', (await managed.openStaffControlPanel({ staff: member, serviceId: made.serviceId })).ok, false);
+    const opened = await managed.openStaffControlPanel({ staff: admin, serviceId: made.serviceId });
+    if (opened.ok) sessions.push(opened.url);
+    expect('service: cPanel opens for an admin', opened.ok && opened.url.includes('/cpsess'), true);
+
+    // Link an account that exists, once.
+    expect('link: a member cannot see unlinked accounts', (await managed.unlinkedAccounts(member)).ok, false);
+    await server.createAccount({ username: 'linkme12', domain: `link.${domain}`, plan: 'ubunifu_email', contactEmail: 'a@check.example' });
+    const linked = await managed.linkHostingService({ ...base, staff: admin, kind: 'email', username: 'linkme12' });
+    expect('link: linked', linked.ok, true);
+    if (linked.ok) serviceIds.push(linked.serviceId);
+    expect('link: not twice', (await managed.linkHostingService({ ...base, staff: admin, kind: 'email', username: 'linkme12' })).ok, false);
+
+    // An account not linked to a client here is never acted on: the actions
+    // find the account through the service, so a service with none has none.
+    const bare = await managed.createDomainService({ ...base, staff: admin, name: `bare.${domain}`, registrar: '', registrant: '', expires: '', autoRenew: false });
+    if (bare.ok) serviceIds.push(bare.serviceId);
+    const before = await serverBoxes('pwanilod');
+    expect('unlinked: no mailbox through a service without an account', (await mailboxes.addMailbox({ staff: admin, serviceId: bare.ok ? bare.serviceId : '', name: 'x', domain: 'pwanilodge.example', sizeMb: 1024, forWhom: '' })).ok, false);
+    expect('unlinked: no cPanel either', (await managed.openStaffControlPanel({ staff: admin, serviceId: bare.ok ? bare.serviceId : '' })).ok, false);
+    expect('unlinked: the account on the server is untouched', await serverBoxes('pwanilod'), before);
+
+    // A linked account on a protected domain, as an older row might be.
+    const guardedService = await db.managedService.create({
+      data: { clientId: client.id, kind: 'hosting', label: 'mail.ubunifutech.com', identifier: 'mail.ubunifutech.com' },
+      select: { id: true },
+    });
+    serviceIds.push(guardedService.id);
+    await db.hostingAccount.create({ data: { clientId: client.id, managedServiceId: guardedService.id, username: 'ourshop', domain: 'shop.ubunifutech.com', status: 'active' } });
+    const ourBefore = await serverBoxes('ourshop');
+    expect('protected: no mailbox on it', (await mailboxes.addMailbox({ staff: owner, serviceId: guardedService.id, name: 'x', domain: 'shop.ubunifutech.com', sizeMb: 1024, forWhom: '' })).ok, false);
+    expect('protected: no cPanel', (await managed.openStaffControlPanel({ staff: owner, serviceId: guardedService.id })).ok, false);
+    expect('protected: no plan change', (await managed.changeHostingPlan({ staff: owner, serviceId: guardedService.id, plan: 'ubunifu_business' })).ok, false);
+    expect('protected: not removed', (await managed.removeService({ staff: owner, serviceId: guardedService.id, typed: 'shop.ubunifutech.com' })).ok, false);
+    expect('protected: untouched on the server', [await serverBoxes('ourshop'), (await server.getAccount('ourshop')).ok], [ourBefore, true]);
+
+    // Removing a whole service: owners only, with the domain typed.
+    expect('remove: not by an admin', (await managed.removeService({ staff: admin, serviceId: made.serviceId, typed: domain })).ok, false);
+    expect('remove: not without the domain typed', (await managed.removeService({ staff: owner, serviceId: made.serviceId, typed: 'yes' })).ok, false);
+    expect('remove: still on the server', (await server.getAccount(username)).ok, true);
+    expect('remove: by an owner with the domain typed', (await managed.removeService({ staff: owner, serviceId: made.serviceId, typed: domain })).ok, true);
+    expect('remove: gone from the server', ((await server.getAccount(username)) as { problem?: string }).problem, 'not_found');
+
+    // Activity: every action is there, and nothing secret is.
+    const lines = await db.auditEvent.findMany({ where: { entityId: { in: serviceIds } }, select: { action: true, summary: true, metadata: true } });
+    const actions = new Set(lines.map((line) => line.action));
+    expect(
+      'activity: each action is recorded',
+      ['service.created', 'hosting_account.created', 'mailbox.created', 'mailbox.password_reset', 'mailbox.quota_changed', 'mailbox.sign_in_changed', 'mailbox.removed', 'hosting_account.plan_changed', 'service.self_service_changed', 'hosting_account.session_opened', 'hosting_account.linked', 'hosting_account.removed'].filter((action) => !actions.has(action)),
+      [],
+    );
+    expect('activity: what a person typed is kept as text', lines.some((line) => line.summary?.includes('<b>')), false);
+    const written = JSON.stringify(lines) + JSON.stringify(await db.auditEvent.findMany({ where: { createdAt: { gte: started }, actorId: { startsWith: 'check-services-' } } }));
+    expect('activity: something was found to search', passwords.length === 2 && sessions.length === 1, true);
+    expect('activity: no password in it', passwords.filter((password) => written.includes(password)), []);
+    expect('activity: no session address in it', /cpsess|session=/.test(written) || sessions.some((url) => written.includes(url)), false);
+    const rows = JSON.stringify(await db.hostingAccount.findMany({ where: { clientId: client.id } }));
+    expect('stored: no password or session address on the account rows', passwords.some((password) => rows.includes(password)) || /cpsess/.test(rows), false);
+    const all = logged.join('\n');
+    expect('log: no password made here', passwords.filter((password) => all.includes(password)), []);
+    expect('log: no session address handed out', sessions.some((url) => all.includes(url)) || /cpsess\d/.test(all), false);
+  } finally {
+    await settle().catch(() => undefined);
+    await db.auditEvent.deleteMany({ where: { OR: [{ entityId: { in: serviceIds } }, { actorId: { startsWith: `check-services-` }, createdAt: { gte: started } }] } });
+    await db.hostingAccount.deleteMany({ where: { clientId: client.id } });
+    await db.managedService.deleteMany({ where: { clientId: client.id } });
+    await db.client.delete({ where: { id: client.id } });
+    await db.$disconnect();
+    process.env = savedForDb;
+    rmSync(dbScratch, { recursive: true, force: true });
+  }
+})();
+
 // ── What the code may not do ─────────────────────────────────────────────────
 function walk(folder: string): string[] {
   return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
@@ -523,6 +741,46 @@ function walk(folder: string): string[] {
   expect(
     'assistant: no file imports the server connection or the services that use it',
     assistant.filter((file) => banned.test(readFileSync(file, 'utf8'))).map((file) => file),
+    [],
+  );
+  // And not by a longer road: everything the assistants import, and
+  // everything that imports, followed to the end. The staff assistant, the
+  // website's and the portal's Help chat, and the routes that run them.
+  const entries = [
+    ...assistant,
+    'src/lib/console/assistant.ts',
+    'src/lib/console/portal-assistant.ts',
+    'src/lib/console/portal-brief.ts',
+    'src/lib/console/agent.ts',
+    'src/app/api/assistant/route.ts',
+    'src/app/api/portal/assistant/route.ts',
+  ];
+  const forbidden = (file: string) =>
+    /^src\/lib\/console\/(integrations\/|services\/(mailboxes|managed-services|hosting-server)\.ts$|service-rules\.ts$)|^src\/components\/services\/|^src\/app\/admin\/services\//.test(file);
+  const resolveImport = (from: string, spec: string): string | null => {
+    const bare = spec.startsWith('@/') ? `src/${spec.slice(2)}` : spec.startsWith('.') ? join(from, '..', spec) : null;
+    if (!bare) return null;
+    for (const candidate of [bare, `${bare}.ts`, `${bare}.tsx`, `${bare}/index.ts`, `${bare}/index.tsx`]) {
+      if (existsSync(candidate) && /\.(ts|tsx)$/.test(candidate)) return candidate;
+    }
+    return null;
+  };
+  const reached = new Map<string, string>();
+  const queue = entries.map((file) => [file, file] as const);
+  while (queue.length) {
+    const [file, via] = queue.shift()!;
+    if (reached.has(file)) continue;
+    reached.set(file, via);
+    const source = readFileSync(file, 'utf8');
+    for (const match of source.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) {
+      const next = resolveImport(file, match[1]!);
+      if (next && !reached.has(next)) queue.push([next, file]);
+    }
+  }
+  expect('assistant: its imports were followed', reached.size > entries.length, true);
+  expect(
+    'assistant: nothing it imports, however far down, reaches the server connection or the services pages',
+    [...reached].filter(([file]) => forbidden(file)).map(([file, via]) => `${file} (from ${via})`),
     [],
   );
   const names = assistant.flatMap((file) => [...readFileSync(file, 'utf8').matchAll(/^\s{2}name: '([a-z_]+)',$/gm)].map((match) => match[1]!));
@@ -552,6 +810,7 @@ function walk(folder: string): string[] {
   expect('log: never the token', all.includes(config.token) || all.includes('secret-token-value'), false);
   expect('log: never a password the server echoed', all.includes('SECRETFROMSERVER99'), false);
   expect('log: never a password we sent', all.includes('Pw3456789012345678ab'), false);
+  expect('log: never a password the server repeated', all.includes('Echo5678901234567890'), false);
   expect('log: never a session address', /cpsess\d|RFw6/.test(all), false);
 }
 

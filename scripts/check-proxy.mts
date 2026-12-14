@@ -210,6 +210,13 @@ expect(
   'http://localhost:3001/contact',
 );
 
+// Open cPanel redirects to an address that signs whoever follows it in: the
+// page it leads to is told nothing about where it came from.
+const referrer = (url: string, method = 'GET') =>
+  proxy(new NextRequest(url, { method, headers: { host: new URL(url).host } })).headers.get('referrer-policy');
+expect('Open cPanel sends no referrer', referrer('https://admin.ubunifutech.com/services/abc123/cpanel', 'POST'), 'no-referrer');
+expect('other console pages keep theirs', referrer('https://admin.ubunifutech.com/services/abc123'), 'strict-origin-when-cross-origin');
+
 process.env.CONSOLE_PORTAL_ORIGIN = 'https://portal.example.test';
 expect(
   'a configured portal origin is used',

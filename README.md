@@ -326,11 +326,40 @@ what it may do there. No client sees any of it yet.
   and on `ManagedService`, `ClientContact`, `OrgSettings` and `Session` the
   columns the plan names. Mailboxes are not stored: the server is the truth.
 
+**The console's Services** (staff with the Hosting and email permission;
+without it the pages answer Not found and the nav item, the client page's
+section, the Activity lines and the search results are not there):
+
+- **Services** lists every client's hosting, email and domains from what was
+  stored when each was last read. It never asks the server, so it opens at
+  once; the capacity line at the top is from the same stored figures.
+- **Add a service** creates a cPanel account, links one that already exists
+  on the server, or records a domain. A new account is written as being set
+  up and the server is asked once the page has answered; opening the service
+  finishes any that were left waiting more than two minutes.
+- **A service's page** reads the account and its mailboxes from the server
+  (three calls at most). Add a mailbox shows its password once; Reset
+  password the same. Change storage, Stop and Allow sign-in, and Remove with
+  the address typed. The menu has Change plan, who manages it, and, for
+  owners, Remove with the domain typed, refused while a fee still bills it.
+- **Open cPanel** is a form `POST` to `/services/<id>/cpanel`, which checks
+  the rules, records the opening and redirects with `no-store` and
+  `no-referrer`. The address it redirects to is not kept anywhere.
+- **Nothing is made or changed on a protected domain**, and the actions find
+  an account only through its service, so an account not linked to a client
+  here is never touched. Passwords and session addresses are never stored,
+  logged or written to Activity.
+
 `npm run check:services` covers the rules, every provider call against a
 stand-in for `fetch` (the address, the header, the body, how each failure is
 read), the same calls through the stand-in server, that nothing secret is
-logged, and that nothing under `staff-agent/` imports the server connection.
-The assistants get no action for any of this.
+logged, and that nothing the assistants import, however far down, reaches the
+server connection or the Services pages. Then it runs every console action
+against the stand-in and the database, as people with and without the
+permission, on a client it makes and removes, and searches Activity and the
+log for the passwords and session addresses it was given. With no
+`DATABASE_URL` (in the environment or `.env`) that part is skipped and says
+so. The assistants get no action for any of this.
 
 `npm run db:seed:demo` fills a laptop's database with five clients, projects
 at different stages, invoices in every state, requests, renewals, and two
@@ -348,8 +377,8 @@ empty states with the plain seed.
 | `npm start` | Serve an existing production build. |
 | `npm run lint` | Run ESLint across the repository. |
 | `npm run typecheck` | Run TypeScript without emitting files. |
-| `npm run check` | Runs lint, typecheck, `check:typography`, `check:editor`, `check:diff`, `check:dates`, `check:css`, `check:hosting` and `check:services`. None of them needs a database. |
-| `npm run check:services` | The hosting server's rules and calls, against stand-ins; no server, no database. |
+| `npm run check` | Runs lint, typecheck, `check:typography`, `check:editor`, `check:diff`, `check:dates`, `check:css`, `check:hosting` and `check:services`. Only `check:services` uses a database, and skips that part without one. |
+| `npm run check:services` | The hosting server's rules and calls, against stand-ins, then the console's Services actions against the stand-in and the database; never a real server. |
 | `npm run check:signatures`, `check:renewals`, `check:blog-parity`, `check:links`, `check:assistant` | The checks that need the database in `.env`. `check:links` also needs the dev server on port 3001, and `check:assistant` needs `ANTHROPIC_API_KEY`. |
 | `npm run db:migrate` | Create and apply migrations on the local database. |
 | `npm run db:seed` | Load an owner, plan templates, standard terms, products and one sample client into the local database. |

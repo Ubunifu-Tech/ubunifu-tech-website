@@ -246,7 +246,7 @@ WHM_API_TOKEN=""       # made in WHM, Development, Manage API Tokens
 WHM_PROTECTED_DOMAINS="" # comma-separated; empty means ubunifutech.com. See rule 5.
 MAIL_HOST=""           # what clients type as their mail server; empty means what the server reports
 WEBMAIL_URL=""         # empty means https://<WHM_HOST>:2096
-CRON_SECRET=""         # phase 5
+CRON_SECRET=""         # phase 5: the daily read; Vercel sends it as a Bearer token
 ```
 
 ---
@@ -1006,6 +1006,48 @@ Built. Where it differs from the text above:
 - A page-load never waits on the server for the list pages: they read the
   cache. A service's own page reads live, with a short timeout, and falls back
   to the cache.
+
+Built. Where it differs from the text above:
+
+- `src/app/api/cron/services/route.ts` answers `GET` only, at 03:17 UTC
+  (`vercel.json`). With `CRON_SECRET` unset, or any `Authorization` other than
+  `Bearer <CRON_SECRET>`, it answers 401 and reads nothing; the comparison is
+  of two SHA-256 hashes with `timingSafeEqual`, made even when no secret is
+  set. Which host Vercel calls cannot be checked from inside the route; the
+  proxy already answers 404 for it on the console and portal hosts, and
+  `check:proxy` now says so. It is not a page.
+- With no server connected it answers 200, does nothing and says so; that is
+  production today. When the server's list of accounts cannot be read it
+  marks nothing and answers 502, so Vercel's cron log shows a failed run.
+  `CRON_SECRET` is optional in `check-env.mjs`, with a warning.
+- The work is in `src/lib/console/services/hosting-sync.ts`, which the
+  assistants cannot import. One `listAccounts` call gives the plan, the
+  storage figures and the mailbox limit of every account; the mailbox counts
+  are one call each, four at a time, the accounts read longest ago first,
+  none started after 40 seconds and at most 200 a run (`maxDuration` is 60).
+  What is left is picked up by the next run.
+- An account linked here that the server no longer has keeps its row and its
+  status. Its `lastError` is set to "The hosting server no longer has this
+  account. Noticed on D." and its page says so in a callout; the mark goes
+  when a run finds the account again. No migration. It is not a state of its
+  own in the lists, because the list of states is fixed (the more
+  conservative reading); it reaches the team by email instead. A suspended
+  status that differs from the server's is not corrected either: the daily
+  read changes no status.
+- The team is told in one email a run, by section (nearly out of storage,
+  renewing within 30 days or past, on the server with no service here, no
+  longer on the server). Each thing is written to Activity as "Team told"
+  before the email goes, and is not told again for 30 days while it stays
+  true; a renewal's key includes its date, so a new date is told at once. The
+  record is written inside a transaction holding an advisory lock, so two
+  runs at the same moment send one email. An email that fails is logged as
+  failed and is not retried for 30 days.
+- Accounts on the server with no row here are counted across the whole
+  server, never on a protected domain. Renewals are read from what is stored,
+  the same `renewsOn` as the Services list.
+- A service's own page waits five seconds for the server
+  (`LIVE_READ_TIMEOUT_MS`) and then shows what is stored, with when it was
+  read. An answer that comes later still updates what is stored.
 
 ---
 

@@ -452,6 +452,35 @@ refusal from the server putting the row back, two presses at once acting
 once, what the client's portal shows, and the emails, searched for anything
 secret.
 
+**Keeping it true** (phase 5):
+
+- **A daily read**, `GET /api/cron/services`, scheduled in `vercel.json` at
+  03:17 UTC. Vercel sends `Authorization: Bearer <CRON_SECRET>`; without
+  `CRON_SECRET` set, or with any other value, it answers 401 and does
+  nothing. Set `CRON_SECRET` in Vercel's Production environment once a server
+  is connected; a build without it only warns. With no server connected it
+  does nothing and says so.
+- It updates the stored figures of every linked account, marks an account
+  the server no longer has (never deletes it, never changes its status), and
+  emails the team once about storage at 85%, renewals within 30 days or past,
+  accounts on the server that no service points at, and accounts that are
+  gone. Each is in Activity as "Team told" and is told again only after 30
+  days. It changes nothing on the server. The work is in
+  `src/lib/console/services/hosting-sync.ts`.
+- To run it by hand on a laptop, start the dev server with `CRON_SECRET` set
+  and call `curl -H "Authorization: Bearer $CRON_SECRET"
+  http://localhost:3001/api/cron/services`. Running it twice tells nothing new.
+- **A service's page** waits five seconds for the server, then shows what was
+  stored and when. The lists only ever read what is stored.
+
+`npm run check:services` runs the daily read on its own clients against the
+stand-in: nothing done with no server, nothing marked when the list cannot be
+read, figures updated, a missing account marked and kept and the mark cleared
+when it returns, each alert told once, again a month later, once when two
+runs meet, and nothing changed on the server. It calls the route with no,
+wrong and right secrets, and checks a production build passes without
+`CRON_SECRET`.
+
 ### Available scripts
 
 | Command | Purpose |

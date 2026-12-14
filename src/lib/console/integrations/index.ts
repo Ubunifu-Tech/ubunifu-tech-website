@@ -109,3 +109,13 @@ export function mailNames(): { mailHost: string | null; webmailUrl: string | nul
   const host = connection.kind === 'whm' ? connection.host : connection.kind === 'fake' ? FAKE_HOST : null;
   return { mailHost, webmailUrl: host ? `https://${host}:2096` : null };
 }
+
+/**
+ * Where a person signs in to cPanel by hand, for when Open cPanel cannot open
+ * it for them: the server's cPanel port. Null with no server.
+ */
+export function controlPanelSignIn(): string | null {
+  const connection = hostingConnection();
+  const host = connection.kind === 'whm' ? connection.host : connection.kind === 'fake' ? FAKE_HOST : null;
+  return host ? `https://${host}:2083` : null;
+}

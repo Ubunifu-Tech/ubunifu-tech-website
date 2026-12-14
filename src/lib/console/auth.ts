@@ -300,7 +300,7 @@ export async function requireClient(): Promise<ClientActor> {
   return client;
 }
 
-export async function recordAudit(options: {
+type AuditOptions = {
   actorType: ActorType;
   actorId?: string | null;
   action: AuditAction;
@@ -308,25 +308,34 @@ export async function recordAudit(options: {
   entityId: string;
   summary?: string;
   metadata?: Record<string, unknown>;
-}): Promise<void> {
+};
+
+/**
+ * The row recordAudit writes, for a caller that must write it inside its own
+ * transaction: the line saying what was meant, committed with the record it
+ * is about or not at all.
+ */
+export async function auditData(options: AuditOptions) {
   const headerList = await headers();
+  return {
+    actorType: options.actorType,
+    actorId: options.actorId ?? null,
+    action: options.action,
+    entityType: options.entityType,
+    entityId: options.entityId,
+    summary: options.summary,
+    metadata: options.metadata as never,
+    ip:
+      headerList.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() ??
+      headerList.get('x-forwarded-for')?.split(',')[0]?.trim() ??
+      null,
+    userAgent: headerList.get('user-agent'),
+  };
+}
+
+export async function recordAudit(options: AuditOptions): Promise<void> {
   await db.auditEvent
-    .create({
-      data: {
-        actorType: options.actorType,
-        actorId: options.actorId ?? null,
-        action: options.action,
-        entityType: options.entityType,
-        entityId: options.entityId,
-        summary: options.summary,
-        metadata: options.metadata as never,
-        ip:
-          headerList.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() ??
-          headerList.get('x-forwarded-for')?.split(',')[0]?.trim() ??
-          null,
-        userAgent: headerList.get('user-agent'),
-      },
-    })
+    .create({ data: await auditData(options) })
     .catch((error) => {
       // An audit write must never take down the action it was recording, but a
       // silent failure would be worse than useless, so it is logged loudly.

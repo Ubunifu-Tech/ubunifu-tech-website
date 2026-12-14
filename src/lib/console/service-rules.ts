@@ -413,3 +413,79 @@ export function redact(text: string, secrets: readonly (string | null | undefine
       `$1$2${REDACTED}`,
     );
 }
+
+// ── Services ────────────────────────────────────────────────────────────────
+
+/** What each kind of service is called on screen. */
+export const SERVICE_KIND_LABEL: Record<string, string> = {
+  hosting: 'Hosting and email',
+  email: 'Email only',
+  domain: 'Domain name',
+  ssl: 'Certificate',
+  maintenance: 'Maintenance',
+  other: 'Other',
+};
+
+/** The kinds New service makes. Hosting and email-only are both a cPanel account. */
+export const CREATABLE_KINDS = ['hosting', 'email', 'domain'] as const;
+export type CreatableKind = (typeof CREATABLE_KINDS)[number];
+
+/** The states that put a service under Needs attention, and in the sidebar's count. */
+export const NEEDS_ATTENTION: readonly ServiceStateKey[] = ['failed', 'suspended', 'past_renewal', 'over_storage'];
+
+/** How much storage a mailbox may be given, in MB: 1, 2, 5 and 10 GB. */
+export const MAILBOX_SIZES_MB = [1024, 2048, 5120, 10240] as const;
+
+/**
+ * The sizes a mailbox may be given on a plan whose largest mailbox is
+ * `largestMb` (null for no limit). When even the smallest is too big, the
+ * plan's own limit is the one choice.
+ */
+export function mailboxSizes(largestMb: number | null): number[] {
+  const fitting = MAILBOX_SIZES_MB.filter((size) => largestMb === null || size <= largestMb);
+  if (fitting.length > 0) return fitting;
+  return largestMb && largestMb > 0 ? [Math.floor(largestMb)] : [];
+}
+
+/**
+ * Whether what was typed to confirm a removal is the thing being removed.
+ * Case and spaces round it are forgiven; the point is that someone read it.
+ */
+export function typedMatches(typed: string, expected: string): boolean {
+  const plain = (value: string) => value.trim().toLowerCase();
+  return plain(typed) !== '' && plain(typed) === plain(expected);
+}
+
+/** "1.2 GB of 5 GB", "300 MB", or null when nothing is known. */
+export function storageWords(usedMb: number | null, limitMb: number | null): string | null {
+  if (usedMb === null && limitMb === null) return null;
+  if (usedMb === null) return `${formatMegabytes(limitMb)} allowed`;
+  if (limitMb === null) return `${formatMegabytes(usedMb)} used`;
+  return `${formatMegabytes(usedMb)} of ${formatMegabytes(limitMb)}`;
+}
+
+/** The share of a limit used, 0 to 1, or null when there is no limit to measure against. */
+export function storageShare(usedMb: number | null, limitMb: number | null): number | null {
+  if (usedMb === null || limitMb === null || limitMb <= 0) return null;
+  return Math.min(1, usedMb / limitMb);
+}
+
+/**
+ * Who it is for, typed beside a new mailbox for our own record: one line,
+ * at most 80 characters, nothing that looks like markup.
+ */
+export function cleanNote(text: string): string {
+  return text.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
+/**
+ * One mailbox's state, in the same words as a service's: storage first,
+ * then whether anyone can sign in to it.
+ */
+export function mailboxState(box: { usedBytes: number | null; quotaBytes: number | null; signInStopped: boolean }): ServiceState {
+  const share = storageShare(box.usedBytes, box.quotaBytes);
+  if (share !== null && share >= 1) return { key: 'over_storage', word: 'Storage full', tone: 'warn' };
+  if (box.signInStopped) return { key: 'active', word: 'Sign-in stopped', tone: 'neutral' };
+  if (share !== null && share >= NEAR_STORAGE) return { key: 'near_storage', word: 'Nearly full', tone: 'warn' };
+  return { key: 'active', word: 'Active', tone: 'good' };
+}

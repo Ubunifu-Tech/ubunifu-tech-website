@@ -1703,6 +1703,51 @@ contacts a real platform: the tokens are `fake`.
   can be resumed); a member cannot link; another client's service is not
   found; no code reads the three old columns.
 
+Built. Where it differs from the text above:
+
+- Two migrations, not one: `20261215090000_website_app_kinds` adds
+  `website` and `app` to `ManagedServiceKind` alone, because Postgres cannot
+  use an enum value in the transaction that adds it;
+  `20261215090100_hosted_apps` adds `HostedApp` and its enums and moves the
+  links. `AppUsage` and `usageAllowanceMinor` wait for phase 9. The three
+  columns on `Project` stay, unread and unwritten. Where two projects named
+  the same Vercel project, the one changed last keeps it. The move is proved
+  by `check:apps` on a database it makes, deploys to the last migration
+  before phase 6, fills in the old shape (a linked project, a paused one, a
+  deleted one, one without a name) and then deploys the rest; running the
+  move again moves nothing twice.
+- `AppPlatformClient` is declared whole, as 12.4 has it; the calls phase 7
+  adds answer `not_allowed` and send nothing. The transport also has the
+  list of projects, for choosing one to link. The stand-in keeps its
+  projects in `.next/fake-vercel.json` (`FAKE_VERCEL_STATE`) and has the
+  faults `fake-whm.ts` has.
+- `service-stop.ts` has `stopService`, `resumeService`, `stopFacts`,
+  `stopsFor` and `stoppedFor`; linking and unlinking are in `apps.ts`.
+  Activity names are `service.stopped`, `service.stop_failed`,
+  `service.resumed`, `service.resume_failed` (not in the text above, but a
+  failed resume needed its own line), `service.linked` and
+  `service.unlinked`. A hosting account keeps its own words ("Suspend"),
+  emails and email templates; a website says "Stop" and has an email of its
+  own that does not name Vercel. A website's several parts are claimed in one
+  transaction, so a second press finds nothing to claim and changes nothing.
+- Renewals reads nothing about hosting, so it did not change. Home's "since"
+  for a stopped website is the part's `stoppedAt`.
+- Unlinking is in the service's menu and is refused while the website is
+  stopped or billed; it marks the service inactive and its part removed, and
+  changes nothing on Vercel. Remove is not offered for a website. A website
+  linked with no project is called "Website for" the client, never by the
+  Vercel name. A Vercel project already paused when it is linked is stored as
+  stopped, with no invoice.
+- Settings, Hosting was not renamed to Platforms; it gained a "Vercel, for
+  websites" table (connection, team, the project that is never linked or
+  stopped).
+- The project page's Hosting box became a Services table of the services tied
+  to the project, with "Add a service".
+- The portal hides any `vercel.app` or Railway address, and a stopped
+  website's sentence names the oldest unpaid invoice that counts.
+- `check:assistant` lists the moved files; its A2 case fails before and after
+  this phase for a reason of its own (a blog address).
+
 **Phase 7: Vercel.** Create, deployments, publish again, roll back, domains.
 
 - The rest of the Vercel contract in 12.7, in the transport and the

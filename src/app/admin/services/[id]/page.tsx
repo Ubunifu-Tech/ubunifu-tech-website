@@ -7,7 +7,8 @@ import { controlPanelSignIn, mailNames, protectedDomains, PROVIDER_PROBLEM } fro
 import type { ProviderProblem } from '@/lib/console/integrations/types';
 import { formatMoney, formatShortDate, formatTime } from '@/lib/console/money';
 import { formatMegabytes, isProtectedDomain, NOT_ON_SERVER, PROTECTED_DOMAIN, SERVICE_KIND_LABEL, storageWords } from '@/lib/console/service-rules';
-import { CPANEL_INACTIVE, removalFacts, serviceDetail } from '@/lib/console/services/managed-services';
+import { serviceDetail } from '@/lib/console/services/managed-services';
+import { CPANEL_INACTIVE, removalFacts } from '@/lib/console/services/accounts';
 import { suspensionFacts } from '@/lib/console/services/hosting-suspension';
 import { ResumeAccountButton } from '@/components/services/ResumeAccountButton';
 import { ActivityFeed } from '@/components/console/ActivityFeed';

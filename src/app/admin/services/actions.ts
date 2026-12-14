@@ -6,18 +6,17 @@ import { staffForAction } from '@/lib/console/auth';
 import { formText } from '@/lib/console/form';
 import { STAFF_SIGNED_OUT } from '@/lib/console/permissions';
 import { CREATABLE_KINDS, formatMegabytes, type CreatableKind } from '@/lib/console/service-rules';
+import { setSelfService, type ServiceResult } from '@/lib/console/services/managed-services';
 import {
   changeHostingPlan,
-  createDomainService,
   createHostingService,
   linkHostingService,
   plansOnServer,
   removeService,
   retryHostingAccount,
-  setSelfService,
   unlinkedAccounts,
-  type ServiceResult,
-} from '@/lib/console/services/managed-services';
+} from '@/lib/console/services/accounts';
+import { createDomainService } from '@/lib/console/services/domains';
 import { resumeHostingAccount, suspendHostingAccount } from '@/lib/console/services/hosting-suspension';
 import {
   addMailbox,

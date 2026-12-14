@@ -705,6 +705,8 @@ await (async () => {
     return;
   }
   const managed = await import('../src/lib/console/services/managed-services');
+  const accounts = await import('../src/lib/console/services/accounts');
+  const domains = await import('../src/lib/console/services/domains');
   const mailboxes = await import('../src/lib/console/services/mailboxes');
   const { PERMISSION_KEYS } = await import('../src/lib/console/permissions');
 
@@ -751,21 +753,21 @@ await (async () => {
 
     // Without the permission, nothing at all.
     expect('console: a member cannot list services', await managed.listServices(member, { view: 'all', query: '' }), null);
-    expect('console: nor create one', (await managed.createHostingService({ ...base, staff: member, kind: 'hosting', domain, plan: 'ubunifu_site', username: tag.slice(0, 8), contactEmail: 'a@check.example', later })).ok, false);
-    expect('console: nor link one', (await managed.linkHostingService({ ...base, staff: member, kind: 'hosting', username: 'pwanilod' })).ok, false);
+    expect('console: nor create one', (await accounts.createHostingService({ ...base, staff: member, kind: 'hosting', domain, plan: 'ubunifu_site', username: tag.slice(0, 8), contactEmail: 'a@check.example', later })).ok, false);
+    expect('console: nor link one', (await accounts.linkHostingService({ ...base, staff: member, kind: 'hosting', username: 'pwanilod' })).ok, false);
     expect('console: nothing was written for them', await db.managedService.count({ where: { clientId: client.id } }), 0);
 
     // Nothing on a protected domain.
-    const guardedTry = await managed.createHostingService({ ...base, staff: admin, kind: 'hosting', domain: 'shop.ubunifutech.com', plan: 'ubunifu_site', username: 'shopubun', contactEmail: 'a@check.example', later });
+    const guardedTry = await accounts.createHostingService({ ...base, staff: admin, kind: 'hosting', domain: 'shop.ubunifutech.com', plan: 'ubunifu_site', username: 'shopubun', contactEmail: 'a@check.example', later });
     expect('console: no account on our own domain', [guardedTry.ok, guardedTry.ok ? '' : guardedTry.message], [false, rules.PROTECTED_DOMAIN]);
     await server.createAccount({ username: 'ourshop', domain: 'shop.ubunifutech.com', plan: 'ubunifu_site', contactEmail: 'a@check.example' });
-    expect('console: an account on our domain cannot be linked', (await managed.linkHostingService({ ...base, staff: admin, kind: 'hosting', username: 'ourshop' })).ok, false);
-    expect('console: nor is it offered for linking', ((await managed.unlinkedAccounts(admin)) as { accounts?: { username: string }[] }).accounts?.some((account) => account.username === 'ourshop'), false);
+    expect('console: an account on our domain cannot be linked', (await accounts.linkHostingService({ ...base, staff: admin, kind: 'hosting', username: 'ourshop' })).ok, false);
+    expect('console: nor is it offered for linking', ((await accounts.unlinkedAccounts(admin)) as { accounts?: { username: string }[] }).accounts?.some((account) => account.username === 'ourshop'), false);
     expect('console: nothing was written for it', await db.managedService.count({ where: { clientId: client.id } }), 0);
 
     // Create, then the call to the server once the answer has gone back.
     const username = `c${tag}`.slice(0, 8);
-    const made = await managed.createHostingService({ ...base, staff: admin, kind: 'hosting', domain, plan: 'ubunifu_site', username, contactEmail: 'office@check.example', later });
+    const made = await accounts.createHostingService({ ...base, staff: admin, kind: 'hosting', domain, plan: 'ubunifu_site', username, contactEmail: 'office@check.example', later });
     expect('console: an admin creates an account', made.ok, true);
     if (!made.ok) throw new Error(made.message);
     serviceIds.push(made.serviceId);
@@ -773,7 +775,7 @@ await (async () => {
     await settle();
     expect('console: and active once the server answered', (await db.hostingAccount.findUnique({ where: { managedServiceId: made.serviceId }, select: { status: true } }))?.status, 'active');
     expect('console: it is on the server', (await server.getAccount(username)).ok, true);
-    expect('console: the same domain again is refused', (await managed.createHostingService({ ...base, staff: admin, kind: 'email', domain, plan: 'ubunifu_site', username: 'other123', contactEmail: 'a@check.example', later })).ok, false);
+    expect('console: the same domain again is refused', (await accounts.createHostingService({ ...base, staff: admin, kind: 'email', domain, plan: 'ubunifu_site', username: 'other123', contactEmail: 'a@check.example', later })).ok, false);
 
     // Mailboxes, by someone without the permission.
     expect('mailbox: a member cannot add one', (await mailboxes.addMailbox({ staff: member, serviceId: made.serviceId, name: 'sneak', domain, sizeMb: 1024, forWhom: '' })).ok, false);
@@ -804,31 +806,31 @@ await (async () => {
     expect('mailbox: the page reads no password back', passwords.some((password) => JSON.stringify(detail).includes(password)), false);
 
     // Plan, client management, cPanel.
-    expect('service: a member cannot change the plan', (await managed.changeHostingPlan({ staff: member, serviceId: made.serviceId, plan: 'ubunifu_business' })).ok, false);
-    expect('service: a plan the server does not have is refused', (await managed.changeHostingPlan({ staff: admin, serviceId: made.serviceId, plan: 'no_such_plan' })).ok, false);
-    expect('service: plan changed', (await managed.changeHostingPlan({ staff: admin, serviceId: made.serviceId, plan: 'ubunifu_business' })).ok, true);
+    expect('service: a member cannot change the plan', (await accounts.changeHostingPlan({ staff: member, serviceId: made.serviceId, plan: 'ubunifu_business' })).ok, false);
+    expect('service: a plan the server does not have is refused', (await accounts.changeHostingPlan({ staff: admin, serviceId: made.serviceId, plan: 'no_such_plan' })).ok, false);
+    expect('service: plan changed', (await accounts.changeHostingPlan({ staff: admin, serviceId: made.serviceId, plan: 'ubunifu_business' })).ok, true);
     expect('service: on the server too', ((await server.getAccount(username)) as { value?: { plan: string } }).value?.plan, 'ubunifu_business');
     expect('service: client may manage it', (await managed.setSelfService({ staff: admin, serviceId: made.serviceId, on: true })).ok, true);
-    expect('service: a member cannot open cPanel', (await managed.openStaffControlPanel({ staff: member, serviceId: made.serviceId })).ok, false);
-    const opened = await managed.openStaffControlPanel({ staff: admin, serviceId: made.serviceId });
+    expect('service: a member cannot open cPanel', (await accounts.openStaffControlPanel({ staff: member, serviceId: made.serviceId })).ok, false);
+    const opened = await accounts.openStaffControlPanel({ staff: admin, serviceId: made.serviceId });
     if (opened.ok) sessions.push(opened.url);
     expect('service: cPanel opens for an admin', opened.ok && opened.url.includes('/cpsess'), true);
 
     // Link an account that exists, once.
-    expect('link: a member cannot see unlinked accounts', (await managed.unlinkedAccounts(member)).ok, false);
+    expect('link: a member cannot see unlinked accounts', (await accounts.unlinkedAccounts(member)).ok, false);
     await server.createAccount({ username: 'linkme12', domain: `link.${domain}`, plan: 'ubunifu_email', contactEmail: 'a@check.example' });
-    const linked = await managed.linkHostingService({ ...base, staff: admin, kind: 'email', username: 'linkme12' });
+    const linked = await accounts.linkHostingService({ ...base, staff: admin, kind: 'email', username: 'linkme12' });
     expect('link: linked', linked.ok, true);
     if (linked.ok) serviceIds.push(linked.serviceId);
-    expect('link: not twice', (await managed.linkHostingService({ ...base, staff: admin, kind: 'email', username: 'linkme12' })).ok, false);
+    expect('link: not twice', (await accounts.linkHostingService({ ...base, staff: admin, kind: 'email', username: 'linkme12' })).ok, false);
 
     // An account not linked to a client here is never acted on: the actions
     // find the account through the service, so a service with none has none.
-    const bare = await managed.createDomainService({ ...base, staff: admin, name: `bare.${domain}`, registrar: '', registrant: '', expires: '', autoRenew: false });
+    const bare = await domains.createDomainService({ ...base, staff: admin, name: `bare.${domain}`, registrar: '', registrant: '', expires: '', autoRenew: false });
     if (bare.ok) serviceIds.push(bare.serviceId);
     const before = await serverBoxes('pwanilod');
     expect('unlinked: no mailbox through a service without an account', (await mailboxes.addMailbox({ staff: admin, serviceId: bare.ok ? bare.serviceId : '', name: 'x', domain: 'pwanilodge.example', sizeMb: 1024, forWhom: '' })).ok, false);
-    expect('unlinked: no cPanel either', (await managed.openStaffControlPanel({ staff: admin, serviceId: bare.ok ? bare.serviceId : '' })).ok, false);
+    expect('unlinked: no cPanel either', (await accounts.openStaffControlPanel({ staff: admin, serviceId: bare.ok ? bare.serviceId : '' })).ok, false);
     expect('unlinked: the account on the server is untouched', await serverBoxes('pwanilod'), before);
 
     // A linked account on a protected domain, as an older row might be.
@@ -840,16 +842,16 @@ await (async () => {
     await db.hostingAccount.create({ data: { clientId: client.id, managedServiceId: guardedService.id, username: 'ourshop', domain: 'shop.ubunifutech.com', status: 'active' } });
     const ourBefore = await serverBoxes('ourshop');
     expect('protected: no mailbox on it', (await mailboxes.addMailbox({ staff: owner, serviceId: guardedService.id, name: 'x', domain: 'shop.ubunifutech.com', sizeMb: 1024, forWhom: '' })).ok, false);
-    expect('protected: no cPanel', (await managed.openStaffControlPanel({ staff: owner, serviceId: guardedService.id })).ok, false);
-    expect('protected: no plan change', (await managed.changeHostingPlan({ staff: owner, serviceId: guardedService.id, plan: 'ubunifu_business' })).ok, false);
-    expect('protected: not removed', (await managed.removeService({ staff: owner, serviceId: guardedService.id, typed: 'shop.ubunifutech.com' })).ok, false);
+    expect('protected: no cPanel', (await accounts.openStaffControlPanel({ staff: owner, serviceId: guardedService.id })).ok, false);
+    expect('protected: no plan change', (await accounts.changeHostingPlan({ staff: owner, serviceId: guardedService.id, plan: 'ubunifu_business' })).ok, false);
+    expect('protected: not removed', (await accounts.removeService({ staff: owner, serviceId: guardedService.id, typed: 'shop.ubunifutech.com' })).ok, false);
     expect('protected: untouched on the server', [await serverBoxes('ourshop'), (await server.getAccount('ourshop')).ok], [ourBefore, true]);
 
     // Removing a whole service: owners only, with the domain typed.
-    expect('remove: not by an admin', (await managed.removeService({ staff: admin, serviceId: made.serviceId, typed: domain })).ok, false);
-    expect('remove: not without the domain typed', (await managed.removeService({ staff: owner, serviceId: made.serviceId, typed: 'yes' })).ok, false);
+    expect('remove: not by an admin', (await accounts.removeService({ staff: admin, serviceId: made.serviceId, typed: domain })).ok, false);
+    expect('remove: not without the domain typed', (await accounts.removeService({ staff: owner, serviceId: made.serviceId, typed: 'yes' })).ok, false);
     expect('remove: still on the server', (await server.getAccount(username)).ok, true);
-    expect('remove: by an owner with the domain typed', (await managed.removeService({ staff: owner, serviceId: made.serviceId, typed: domain })).ok, true);
+    expect('remove: by an owner with the domain typed', (await accounts.removeService({ staff: owner, serviceId: made.serviceId, typed: domain })).ok, true);
     expect('remove: gone from the server', ((await server.getAccount(username)) as { problem?: string }).problem, 'not_found');
 
     // Activity: every action is there, and nothing secret is.
@@ -1543,7 +1545,7 @@ function walk(folder: string): string[] {
 {
   const assistant = walk('src/lib/console/staff-agent');
   expect('assistant: its files were found', assistant.length >= 10, true);
-  const banned = /from ['"](@\/lib\/console\/|\.\.?\/(\.\.\/)*)(integrations(\/[\w-]+)?|services\/(mailboxes|managed-services|hosting-server|client-services|mailbox-notice|hosting-suspension|hosting-sync|overdue-reminders)|service-rules)['"]/;
+  const banned = /from ['"](@\/lib\/console\/|\.\.?\/(\.\.\/)*)(integrations(\/[\w-]+)?|services\/(mailboxes|managed-services|accounts|domains|hosting-server|client-services|mailbox-notice|hosting-suspension|hosting-sync|overdue-reminders)|service-rules)['"]/;
   expect(
     'assistant: no file imports the server connection or the services that use it',
     assistant.filter((file) => banned.test(readFileSync(file, 'utf8'))).map((file) => file),
@@ -1562,7 +1564,7 @@ function walk(folder: string): string[] {
     'src/app/api/portal/assistant/route.ts',
   ];
   const forbidden = (file: string) =>
-    /^src\/lib\/console\/(integrations\/|services\/(mailboxes|managed-services|hosting-server|client-services|mailbox-notice|hosting-suspension|hosting-sync|overdue-reminders)\.ts$|service-rules\.ts$)|^src\/components\/services\/|^src\/app\/(admin|portal)\/services\/|^src\/app\/api\/cron\//.test(file);
+    /^src\/lib\/console\/(integrations\/|services\/(mailboxes|managed-services|accounts|domains|hosting-server|client-services|mailbox-notice|hosting-suspension|hosting-sync|overdue-reminders)\.ts$|service-rules\.ts$)|^src\/components\/services\/|^src\/app\/(admin|portal)\/services\/|^src\/app\/api\/cron\//.test(file);
   const resolveImport = (from: string, spec: string): string | null => {
     const bare = spec.startsWith('@/') ? `src/${spec.slice(2)}` : spec.startsWith('.') ? join(from, '..', spec) : null;
     if (!bare) return null;

@@ -395,6 +395,8 @@ system, [`public/brand/`](public/brand/) for canonical SVG assets, and
 | [`WEBSITE_CONTENT.md`](docs/WEBSITE_CONTENT.md) | "Site as built" — page map, where each piece of content lives |
 | [`PROJECT_ROADMAP.md`](docs/PROJECT_ROADMAP.md) | Development roadmap (phases + status) |
 | [`SITE_IMPROVEMENTS.md`](docs/SITE_IMPROVEMENTS.md) | Running changelog of site work |
+| [`HOSTING_SERVICES_PLAN.md`](docs/HOSTING_SERVICES_PLAN.md) | Build plan for hosting, email and domains in the console and portal: decisions, data model, security rules, screens, phases |
+| [`HOSTING_SERVICES_RESEARCH.md`](docs/HOSTING_SERVICES_RESEARCH.md) | What that plan rests on: hosts, email and domain providers, design practice, the cPanel API, and a review of the code |
 
 ---
 

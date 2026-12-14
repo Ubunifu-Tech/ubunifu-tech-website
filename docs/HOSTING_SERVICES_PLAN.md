@@ -1,0 +1,939 @@
+# Hosting, email and domains: build plan
+
+Written 14 December 2026. This is the plan for selling hosting, business email
+and domains to clients and letting them see and manage those services in the
+portal, with staff running everything from the console. It is written to be
+implemented phase by phase, one pull request per phase.
+
+Read this with [`README.md`](../README.md), which owns the conventions the code
+already follows, and [`HOSTING_SERVICES_RESEARCH.md`](HOSTING_SERVICES_RESEARCH.md),
+which holds the provider, pricing and design research this plan rests on.
+
+---
+
+## 1. What this builds
+
+A client of Ubunifu can have a hosting account, mailboxes on their own domain
+and a domain name looked after by us. Today that work is done by hand and
+recorded nowhere but the fee that bills it. After this:
+
+- **Staff** see every service for every client on one console page, create a
+  hosting account, add and remove mailboxes, reset a password, open a client's
+  cPanel, and see what is close to its limit or its renewal date.
+- **Clients** see their services in the portal with renewal dates and usage.
+  Where we have switched self-service on, the people they choose can add a
+  mailbox, reset a password, change a mailbox's storage and open cPanel or
+  webmail without a second sign-in. Where we manage it for them, the page says
+  so and a change is one request away.
+- **Billing stays where it is.** Fees, renewals, invoices, payments and
+  receipts are the console's own. Nothing here replaces them.
+
+### What it does not build
+
+- **No WHMCS.** The console already holds clients, people, recurring fees,
+  renewals, invoices, payments, receipts, refunds and requests. WHMCS would be
+  a second copy of all of that.
+- **No online checkout.** A client does not buy a plan with a card or mobile
+  money in this build. Staff create the service and the fee that bills it.
+  Payments are still recorded by a person (`PaymentMethod`, `Payment`).
+- **No registrar or DNS API yet.** Domains are tracked (name, registrar,
+  expiry, who it is registered to) and renewed by a person. Registering and
+  editing DNS from the portal is section 11.
+- **No copy of cPanel.** Files, databases, FTP, SSL and everything else a
+  client rarely touches stay in cPanel, one button away.
+- **Nothing for sites we host on Vercel.** The Hosting section on a project
+  (`services/hosting.ts`) is untouched. cPanel is for email and for PHP or
+  WordPress sites; the Next.js sites we build stay on Vercel.
+
+---
+
+## 2. Decisions
+
+Made, with the reason. Change one only with the owner.
+
+| Decision | Why |
+|---|---|
+| The console is the billing engine; `ManagedService` is the record of a service | It exists, it already links a service to the fee that bills it, and Renewals already reads it. |
+| Mailboxes are not stored in our database | The server is the truth. A copy would drift the first time someone adds a mailbox in cPanel. We keep counts and usage as a cache with the time they were read. |
+| A mailbox password is never stored, logged, emailed or written to Activity | Whoever holds it reads that person's mail. It is generated on the server, shown once to the person who asked, and gone. |
+| Self-service is off until someone switches it on, per service | The safe default for a consultancy whose promise is "we look after it". |
+| Managing services is a permission a client's main contact gives a colleague | Resetting a mailbox password is the power to read a colleague's mail. Being in the portal is not enough. |
+| Staff create and remove accounts; clients never do | Creating costs us an account slot; removing destroys mail. |
+| Copilot gets no action for any of this | Same rule as pausing hosting. A check fails if one is added. |
+| The server is reached through one small interface with a cPanel implementation behind it | A second server, or a dedicated email provider for a premium tier, becomes a new implementation and not a rewrite of the screens. |
+| A stand-in server ships with the code | There is no reseller account yet. The stand-in lets every screen be built, checked and demonstrated, and stays as the test double afterwards. |
+
+Still open, for the owner:
+
+1. **Which host.** Section 3 of the research names a shortlist and the three
+   questions that decide it. Nothing in phases 1 to 4 depends on the answer.
+2. **Whether clients may delete a mailbox themselves** when self-service is on.
+   The plan says yes, behind a typed confirmation. The alternative is
+   staff-only removal.
+3. **The second factor for staff** (phase 0) is planned as a code from an
+   authenticator app. Passkeys are the alternative: better to use, more to
+   build.
+4. **What suspending for non-payment does to email.** Suspending a cPanel
+   account stops the site and the mail together. The plan reuses the existing
+   rule (overdue, notice on record for seven days, an owner presses the
+   button) and says so in the warning. The owner may prefer a longer notice
+   for email than for a website.
+
+---
+
+## 3. How it fits the code
+
+The existing Vercel link is the pattern, in three layers. Follow it.
+
+| Layer | Vercel today | This build |
+|---|---|---|
+| Transport: says what to send and reads the answer. No rules, no database. | `src/lib/console/hosting.ts` | `src/lib/console/integrations/whm.ts`, `integrations/fake-whm.ts`, `integrations/index.ts` |
+| Rules: pure functions, no database, no network, so a check script can call them. | `src/lib/console/hosting-rules.ts` | `src/lib/console/service-rules.ts` |
+| Service: permission, database, the call, the audit line. Forms call this and nothing else. | `src/lib/console/services/hosting.ts` | `src/lib/console/services/managed-services.ts`, `services/mailboxes.ts` |
+| Check | `scripts/check-hosting.mts` | `scripts/check-services.mts`, added to `npm run check` |
+
+`integrations/` is new, and is where every outside system goes from now on: a
+registrar and a payment gateway will follow this one. `hosting.ts` (Vercel)
+stays where it is in this build; moving it is a rename for a quiet day, not
+part of this work.
+
+Two things in the code today are not the pattern and should not be copied:
+
+- Rules written inside `'use server'` action files. There are far more
+  database calls in `*actions.ts` than in `services/`. Everything new goes in
+  a service that takes an actor, so that a scheduled job or a webhook can call
+  it later without a staff session.
+- `isOwner` as the gate (`services/hosting.ts`). New gates are a permission,
+  with owner-only kept for what destroys or suspends.
+
+### The provider interface
+
+```ts
+// src/lib/console/integrations/types.ts
+export type ProviderProblem =
+  | 'not_configured' | 'refused' | 'not_allowed' | 'not_found'
+  | 'conflict' | 'invalid' | 'unreachable';
+
+export type ProviderResult<Value> =
+  | { ok: true; value: Value }
+  | { ok: false; problem: ProviderProblem; detail?: string };
+
+export interface HostingProvider {
+  /** What this token may do, read from the server: for the settings page, and to hide what is not granted. */
+  capabilities(): Promise<ProviderResult<Capabilities>>;
+  listPlans(): Promise<ProviderResult<Plan[]>>;
+  listAccounts(): Promise<ProviderResult<Account[]>>;
+  getAccount(username: string): Promise<ProviderResult<Account>>;
+  createAccount(input: { username: string; domain: string; plan: string; contactEmail: string }): Promise<ProviderResult<Account>>;
+  setSuspended(username: string, suspended: boolean, reason?: string): Promise<ProviderResult<{ suspended: boolean }>>;
+  changePlan(username: string, plan: string): Promise<ProviderResult<Account>>;
+  removeAccount(username: string): Promise<ProviderResult<null>>;
+
+  listMailDomains(username: string): Promise<ProviderResult<string[]>>;
+  listMailboxes(username: string): Promise<ProviderResult<Mailbox[]>>;
+  createMailbox(username: string, input: { address: string; password: string; quotaMb: number }): Promise<ProviderResult<null>>;
+  setMailboxPassword(username: string, address: string, password: string): Promise<ProviderResult<null>>;
+  setMailboxQuota(username: string, address: string, quotaMb: number): Promise<ProviderResult<null>>;
+  setMailboxSignIn(username: string, address: string, allowed: boolean): Promise<ProviderResult<null>>;
+  removeMailbox(username: string, address: string): Promise<ProviderResult<null>>;
+
+  /** Server names and ports for a mail app. */
+  mailSettings(username: string, address: string): Promise<ProviderResult<MailSettings>>;
+  usage(username: string): Promise<ProviderResult<Usage>>;
+
+  /** A one-time address that signs the person in to cPanel. Never logged, never stored. */
+  openControlPanel(username: string): Promise<ProviderResult<{ url: string }>>;
+}
+```
+
+`detail` is the server's own sentence when it has one (a password it found too
+weak, a mailbox that already exists). It is shown to staff. A client sees it
+only for `invalid` and `conflict`, where it is about what they typed.
+
+`integrations/index.ts` returns the provider for a server key. `WHM_HOST=fake`
+returns the stand-in. The stand-in is refused when `VERCEL_ENV=production`.
+
+There is deliberately no call that signs someone in to a mailbox. The server
+can do it (`create_user_session` with `webmaild` and an address), and it would
+let anyone who manages services read a colleague's mail silently. A reset at
+least locks the owner out and is noticed. "Open webmail" is a plain link to
+the webmail sign-in page.
+
+### Data model
+
+Additive only, as the release rules require. New tables, and new columns that
+are nullable or have a default.
+
+```prisma
+enum HostingAccountStatus {
+  provisioning // written before the server is asked, so a timeout is not a mystery
+  active
+  suspended
+  failed       // the server said no; lastError says why; Retry is offered
+  removed
+}
+
+/// One cPanel account on a server we resell. The commercial side (what it is
+/// called, what bills it, when it renews) is its ManagedService.
+model HostingAccount {
+  id               String               @id @default(cuid())
+  clientId         String
+  client           Client               @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  managedServiceId String               @unique
+  managedService   ManagedService       @relation(fields: [managedServiceId], references: [id], onDelete: Restrict)
+  /// Which server it is on. One today; a column so a second is not a migration.
+  server           String               @default("primary")
+  /// The cPanel user. Never taken from a request: always read from this row.
+  username         String
+  domain           String
+  plan             String?
+  status           HostingAccountStatus @default(provisioning)
+  suspendedAt      DateTime?
+  suspendedReason  String?
+  lastError        String?
+  /// What the server said when last asked. A cache, shown with syncedAt.
+  diskUsedMb       Int?
+  diskLimitMb      Int?
+  mailboxCount     Int?
+  mailboxLimit     Int?
+  syncedAt         DateTime?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  removedAt        DateTime?
+
+  @@unique([server, username])
+  @@index([clientId])
+  @@index([status])
+}
+```
+
+Added to existing models:
+
+- `ManagedService.selfService Boolean @default(false)`: whether the client's
+  own people may manage it in the portal.
+- `ManagedService.registrant String?` and `ManagedService.notes String?`: for a
+  domain, whose name it is registered in, and anything staff need to remember.
+- `ClientContact.canManageServices Boolean @default(false)`: the main contact
+  can always; they give it to a colleague on the Team page.
+- `ManagedService.hostingAccount HostingAccount?`, `Client.hostingAccounts`.
+- `OrgSettings.hostingAccountLimit Int?` and `hostingDiskLimitMb Int?`: what our
+  plan with the host allows, typed in by an owner. The server does not tell a
+  reseller its own limits.
+- `Session.reauthAt DateTime?`: when this session last proved its password
+  (rule 12).
+- Phase 0 adds the staff second factor's columns; see there.
+
+New `AuditAction`s in `src/lib/console/activity.ts`, each with a label:
+`service.created`, `service.updated`, `service.removed`,
+`service.self_service_changed`, `hosting_account.created`,
+`hosting_account.linked`, `hosting_account.failed`, `hosting_account.suspended`,
+`hosting_account.resumed`, `hosting_account.plan_changed`,
+`hosting_account.removed`, `hosting_account.session_opened`, `mailbox.created`,
+`mailbox.password_reset`, `mailbox.quota_changed`, `mailbox.sign_in_changed`,
+`mailbox.removed`, `contact.services_access_changed`. The summary names the
+mailbox address. Metadata never holds a password or a session address.
+
+### Environment
+
+Added to `.env.example` with the same care as the others, and to
+`scripts/check-env.mjs` as optional:
+
+```
+WHM_HOST=""            # server123.example.com, or "fake" for the stand-in
+WHM_PORT=""            # empty means 2087
+WHM_USERNAME=""        # the reseller's WHM user
+WHM_API_TOKEN=""       # made in WHM, Development, Manage API Tokens
+WHM_PROTECTED_DOMAINS="" # comma-separated; empty means ubunifutech.com. See rule 5.
+MAIL_HOST=""           # what clients type as their mail server; empty means what the server reports
+WEBMAIL_URL=""         # empty means https://<WHM_HOST>:2096
+CRON_SECRET=""         # phase 5
+```
+
+---
+
+## 4. The server contract
+
+The full reference, with sample answers and the documentation address for
+each call, is in the research document, section 7. This is the part the code
+depends on. It comes from cPanel's published API description (version
+11.138). None of it has been run against a live server yet: section 8 is
+where that happens.
+
+**How to call**
+
+- `https://<WHM_HOST>:<WHM_PORT>/json-api/<function>`, with
+  `Authorization: whm <WHM_USERNAME>:<WHM_API_TOKEN>` and `api.version=1`.
+- Send every call as `POST` with the parameters in a form body, never in the
+  address. The documentation shows `GET`, and a password in an address ends
+  up in the server's access log. Confirm on the first real connection that
+  `POST` is accepted for each call (section 8).
+- Booleans are `1` and `0`. Usernames are sent in lower case.
+- Never turn certificate checking off. Call the name the certificate covers.
+- 15 seconds for a read, 90 for `createacct` and `removeacct`.
+
+**How to read the answer**
+
+1. The HTTP status first. A bad or expired token is reported as 403 with a
+   body that is not the usual shape. Read that as `refused`.
+2. Then `metadata.result`: `1` worked, `0` did not, and `metadata.reason`
+   says why. A reason starting "Permission denied" is `not_allowed`.
+3. For a cPanel function called through WHM, then `data.uapi.status` and
+   `data.uapi.errors`. Both levels must say yes.
+4. Numbers often arrive as text ("14M", "unlimited", "1.75"). Parse them in
+   one place. Mailbox sizes: use `_diskused` and `_diskquota`, which are
+   bytes; `_diskquota` of 0 means no limit.
+5. Throw away `metadata.output.raw` without reading it. For `createacct` it
+   holds the account's password.
+
+**Which call does what**
+
+| Interface | Server call | Privilege on the token |
+|---|---|---|
+| `capabilities` | `myprivs` | `basic-whm-functions` |
+| `listPlans` | `listpkgs` with `want=creatable` | `list-pkgs` |
+| `listAccounts` | `listaccts` with a `want` list | `list-accts` |
+| `getAccount` | `accountsummary` | `acct-summary` |
+| `createAccount` | `verify_new_username`, then `createacct` with a password we generate and discard | `create-acct` |
+| `setSuspended` | `suspendacct`, `unsuspendacct` | `suspend-acct` |
+| `changePlan` | `changepackage` | `upgrade-account` |
+| `removeAccount` | `removeacct` | `kill-acct` |
+| every mailbox call | `uapi_cpanel` with `cpanel.user`, `cpanel.module=Email`, `cpanel.function` | `cpanel-api` and `list-accts` |
+| `listMailDomains` | `Email::list_mail_domains` | |
+| `listMailboxes` | `Email::list_pops_with_disk`, leaving out the row called "Main Account" | |
+| `createMailbox` | `Email::add_pop` (`email` is the part before the @, `quota` in MB, `send_welcome_email=0`) | |
+| `setMailboxPassword` | `Email::passwd_pop` | |
+| `setMailboxQuota` | `Email::edit_pop_quota` | |
+| `setMailboxSignIn` | `Email::suspend_login`, `Email::unsuspend_login` (full address) | |
+| `removeMailbox` | `Email::delete_pop` | |
+| `mailSettings` | `Email::get_client_settings` | |
+| `usage` | `StatsBar::get_stats` with `display=diskusage\|emailaccounts` | |
+| `openControlPanel` | `create_user_session` with `service=cpaneld` | `create-user-session` |
+
+The token is made with exactly the privileges in the right-hand column and no
+others. Not `all`, not `passwd`, not `manage-api-tokens`. cPanel's own
+documentation warns that `create-user-session` lets a token step outside its
+other limits; that is the price of Open cPanel, and the reason the host may
+refuse it. `capabilities` reads what was granted, and the screens hide what
+was not.
+
+**Things the documentation says that are easy to get wrong**
+
+- A cPanel username is at most 16 characters, lower-case letters and digits,
+  not starting with a digit or `test`, and its first eight characters must be
+  unique on the server. Suggest one from the domain and check it with
+  `verify_new_username` before creating.
+- A reseller can only touch accounts it owns. For anyone else's the server
+  answers as if the account did not exist.
+- Disk figures can be up to 15 minutes old, and a mailbox's size can lag
+  after mail is deleted. Show "as of" and do not promise live numbers.
+- A session address works once, for the person who follows it. Make it when
+  the button is pressed and redirect at once.
+- The weak-password sentence is not documented. Our generated passwords pass
+  any setting; a person's own typed password is not offered in this build.
+- No rate limits are documented. Stay gentle: no page makes more than three
+  calls, and the list pages make none.
+
+---
+
+## 5. Security rules
+
+Every one of these is checked in the service layer on the server, whatever a
+page showed. A page showing a button is never what allows it.
+
+**The token**
+
+1. `WHM_API_TOKEN` is read only in `integrations/whm.ts`, which is
+   `server-only`. It never reaches a client component, a log line, an error
+   message or Activity.
+2. Nothing the server sends back is logged or shown raw. `whm.ts` returns
+   typed results and its own sentences, as `hosting.ts` does for Vercel. One
+   function strips the token, the `Authorization` header, any `cpsess`
+   address and any `password=` value from whatever is logged on failure.
+3. The token has only the privileges in section 4.
+4. The token cannot be tied to an address from Vercel's ordinary functions,
+   which have no fixed one. Vercel's Static IPs would allow it and is worth
+   its price once clients' mail depends on this. Until then the limited
+   privileges and rotation are the control. Rotating is one environment
+   variable and a redeploy; the README says how.
+
+**Who may do what**
+
+5. **Our own domain is out of bounds.** Staff sign in to the console with a
+   link sent to their mailbox, so whoever can reset a staff mailbox can
+   become that member of staff. No account may be created or linked for a
+   domain in `WHM_PROTECTED_DOMAINS`, and no mailbox action is taken on one,
+   by anyone, from either side. The sentence says why.
+6. Console: seeing services needs the `services` permission (new; on for
+   admins, off for members). So do creating, linking, changing a plan and
+   opening a client's cPanel. Suspending, resuming and removing an account
+   are owners only, like pausing hosting.
+7. Portal: every read and every action finds the `HostingAccount` by its id
+   **and** the signed-in contact's own `clientId`, in one query. Never by a
+   cPanel username, a domain or an address from the request.
+8. Portal actions also need all of: the service's `selfService` is on; the
+   contact is the main contact or has `canManageServices`; the account is
+   `active`; the session is a full sign-in, never a shared link
+   (`portal/link/[token]`). Each refusal has its own plain sentence.
+9. A mailbox address in a request is split, and its domain must be one the
+   server lists for that account. The part before the @ must match
+   `^[a-z0-9][a-z0-9._-]{0,62}$` and must not be `cpanel`. Nothing a person
+   typed is sent to the server before both pass.
+
+**Passwords and sessions**
+
+10. A new or reset mailbox password is generated on the server with
+    `crypto.randomInt`, 20 characters from an alphabet without look-alikes,
+    and returned once in the action's result. It is not in an address, a
+    cookie, a log or Activity.
+11. A password travels to the server in a `POST` body only.
+12. **Asking again.** In the portal, resetting a password, removing a mailbox
+    and opening cPanel need the person's own portal password to have been
+    entered in the last 15 minutes (`Session.reauthAt`, checked with the same
+    function `changePassword` uses). The dialog asks for it in place when it
+    is needed. A stolen session, which lasts 30 days, is then not enough.
+13. Opening cPanel is a form `POST` to a route handler that checks every rule
+    above, asks the server for a session address, records
+    `hosting_account.session_opened`, and answers with a redirect carrying
+    `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. Never a link
+    a browser could prefetch.
+14. Staff opening a client's cPanel is recorded under the staff member's name
+    and shows in the client's Activity.
+15. **The owner of the account hears about it.** When a mailbox password is
+    reset or a mailbox is removed, the client's main contact is emailed who
+    did it and when, with no password in the message. A colleague quietly
+    taking over someone's mailbox is then not quiet.
+
+**Limits and damage**
+
+16. Portal changes are counted per contact in `RateLimitHit`: 20 changes an
+    hour, 5 removals a day, 10 cPanel openings an hour. `allow()` lets a
+    request through when the count cannot be read; these use a new variant
+    that refuses instead.
+17. Removing a mailbox asks for the address to be typed. Removing a hosting
+    account asks for the domain, says how many mailboxes go with it, and is
+    refused while the fee that bills it is still active.
+18. Creating an account writes the row as `provisioning` first, with the
+    username under the unique index, and returns. The call to the server runs
+    in `after()`. The audit line for the intent is written with the row, in
+    one transaction, not after the call. If no answer comes back the account
+    is read once to see whether it exists. A row still `provisioning` after
+    two minutes is checked again the next time anyone opens it or the list,
+    and by the daily job in phase 5.
+19. Suspending for non-payment uses `pauseStanding` from `hosting-rules.ts`
+    unchanged: an invoice overdue today, a notice on record for `NOTICE_DAYS`,
+    an owner, two presses. The warning says email stops as well as the site.
+    A payment never resumes anything by itself. The row is claimed first
+    (`updateMany … where status`), then the server is asked, as `pauseHosting`
+    does.
+
+**The assistants**
+
+20. `staff-agent/actions/` gains nothing. `check-services.mts` fails if any
+    file under `staff-agent/` imports from `integrations/`,
+    `services/mailboxes` or `services/managed-services`.
+21. The portal's Help may say what services a client has and when they renew,
+    from the same query the page uses. It cannot change anything and is never
+    given a mailbox list.
+
+**Before the real token is set in production**
+
+A review of the code as it stands found no way for one client to reach
+another's records and no injection path. It also found that the console and
+portal were built for a system that could not destroy anything outside its own
+database. These close that gap. All of them are phase 0, and the token waits
+for them; building against the stand-in does not.
+
+| What | Why it matters now | Size |
+|---|---|---|
+| A second factor for staff sign-in | A staff session will be able to reset any client's mail. Today a session is one emailed link away. | Medium |
+| Session cookies renamed with the `__Host-` prefix | Any other site on `ubunifutech.com` (Sifa is one) can otherwise plant a cookie that puts someone in another person's session. Signs everyone out once. | Small |
+| The portal checks its own host, as the console does (`assertAdminHost`) | The split between hosts is routing; pages must not rely on it. | Small |
+| `sameOrigin` on every `POST` route handler | Server actions check it already; the upload and sign-out routes do not. | Small |
+| A content security policy with a nonce on the console and portal hosts | Nine places render HTML from a hand-written renderer. It is careful, and one mistake in it would now be worth a cPanel session. Start in report-only. | Medium |
+| A GitHub Action that runs every check, including the ones the build leaves out (`check:proxy`, `check:billing`, `check:transitions`, `check:renewals`, `check:signatures`) with a Postgres service | Every push to `main` deploys. Nothing runs the access and money checks today. | Small |
+
+---
+
+## 6. Screens
+
+One rule above the rest: these are working screens, so they are tables,
+plain status words and one clear action, in the vocabulary the console and
+portal already have (`src/styles/forms.module.css`, `table.module.css`,
+`tones.module.css`, `Figures`, `ListToolbar`, `RowMenu`, `Modal`, `Callout`,
+`ConfirmRemoval`). No new visual language.
+
+### Design rules
+
+From the research (section 6 there has the sources) and from what is already
+here:
+
+1. **Home opens with what needs the person**, most urgent first, each with one
+   action. Then how things stand. Then the lists. Never a grid of equal
+   number cards.
+2. **Rows and columns are a table.** Services, mailboxes, domains, plans.
+   Sortable where there can be more than a screenful, numerals lined up
+   (`font-variant-numeric: tabular-nums`), dividers between rows, no zebra.
+3. **A status is a word with a mark beside it**, from one fixed list, with
+   colour last. Nothing moves unless work is in progress.
+4. **Each state says its cause, what to do and how long.** Being set up,
+   failed, suspended, over its storage, renewing soon and server not answering
+   are different states with different sentences.
+5. **The server not answering is not an error page.** The page shows what was
+   last read with "as of" and its time, a line saying so, and the buttons that
+   need the server are inactive with the reason.
+6. **Typed confirmation only where something is destroyed.** Everything else
+   is a plain confirm or needs none.
+7. **A button to somewhere else says where**: "Open cPanel", "Open webmail".
+   New tab. When it fails, say so and give the address to sign in by hand.
+8. **Settings a person needs twice have a page.** Mail server names and ports
+   are never shown only once.
+9. **Navigation never wraps.** On a phone the portal's sections are one row
+   that scrolls, and a table becomes a list that keeps its status and its
+   action.
+10. **Words.** Sentence case. Say what the thing is, not what the screen is.
+    No sentence that only repeats its heading. Dates and money through
+    `formatDate`, `formatShortDate` and `formatMoney`.
+11. Type sizes, weights and tracking come from the tokens. `npm run
+    check:typography` and `check:css` must pass.
+
+The fixed list of states, used on both sides:
+
+| State | Word | Tone | Shown when |
+|---|---|---|---|
+| provisioning | Being set up | live | the row is `provisioning` |
+| active | Active | good | |
+| over storage | Storage full | warn | a mailbox or the account is at 100% |
+| near storage | Nearly full | warn | at 85% or more |
+| renewing soon | Renews in N days | warn | within 30 days |
+| past renewal | Renewal overdue | bad | `renewsAt` has passed |
+| suspended | Suspended | bad | `suspended` |
+| failed | Could not be set up | bad | `failed` |
+| unknown | Not checked since … | neutral | the server did not answer |
+
+### What is already here and should change
+
+Both sides were looked at as they are today, signed in as the seeded owner and
+the seeded client, at 1440 and 390 wide. These are worth fixing as part of
+this work, because the new screens will sit beside them and inherit them.
+
+**Both sides**
+
+1. **An empty list draws a whole table.** Invoices, Payments, Requests and the
+   console Home show a row of column headings over a tall blank box. An empty
+   list is one sentence and, where there is one, the action that would fill
+   it. No headings, no box. Fix it once in the shared table pieces
+   (`table.module.css`, `InvoicesTable`, `PaymentsTable`, `ListToolbar`) so
+   every list gets it.
+2. **Remove has a card of its own** at the foot of the client page and the
+   project page, as large as the sections that matter. Both pages already
+   have a menu at the top right. Remove goes there.
+3. **Headings in two colours** in the portal ("Invoices and receipts", "Your
+   requests"). Colour should mean something on a working screen. One colour.
+
+**Portal**
+
+4. **The bar wraps to two rows on a phone** and has no Home. Fixed by the
+   navigation in this section.
+5. **Home is a grid of project cards** with one card in it for most clients,
+   and says nothing about money or services. Fixed by Home in this section.
+6. **Requests opens on the form**, with the list of requests, which is what
+   someone comes back to read a reply in, below the fold. The list comes
+   first. New request is a button that opens the form. The form gains "About
+   a service" beside "Which project", and the kinds gain email, hosting and
+   domain.
+7. **A project's "What we need from you" is six open text boxes**, each with
+   its own button, about two screens long. Each item becomes a row that says
+   what is needed and whether it is done, and opens to answer. Done items
+   close up.
+8. **Team** says anyone listed "can see your projects, documents and
+   invoices". With services that sentence has to become true again: say what
+   everyone sees, and what only people who manage services can do.
+
+**Console**
+
+9. **Home has no standing picture.** When nothing needs the person it is a
+   greeting and an empty table. Fixed by Home in this section.
+10. **A client's page is one long scroll** of five sections, most of them
+    empty for a new client. It gets the tabs the project page already has:
+    Overview (figures, what is open, lately), Projects, Money, Services,
+    People, Activity. `Tabs` exists.
+11. **A project's header carries three buttons and a paragraph** pushed to the
+    right ("Send the proposal", "Start the work", "Raise an invoice", and a
+    sentence about the deposit). One next step as the main button, the rest
+    in the menu, and the sentence under the title where it will be read.
+12. **A project's Hosting box is an open form** in the side column for every
+    project, linked or not. Unlinked, it is one line and a Link button. It
+    also names the client's hosting or email service when there is one.
+13. **Renewals is four number boxes over four tables**, three of them usually
+    empty. Fixed by Renewals in this section.
+
+Each of these is its own commit with a before and after picture. None of them
+removes something a person can do today; `npm run check:links` passes after
+each.
+
+Past this list: when a screen being changed has a problem of the same kind,
+fix it and say so in the pull request. When it has a different kind of
+problem, write it down in the pull request and leave it.
+
+### Portal
+
+**Navigation.** Home, Projects, Services, Invoices, Documents, Requests. Team
+leaves the bar: it is already in the profile menu, and it is an account
+matter. Services appears only when the client has one. A number beside
+Services counts services that need the client (suspended, storage full,
+renewal overdue).
+
+**Home (`/portal`)**, replacing today's page of project cards:
+
+1. The greeting and one sentence that is true: "Two things need you." or
+   "Nothing is waiting on you."
+2. **Needs you**: the existing list (invoices to pay, documents to sign, items
+   to send, requests to answer) plus service lines (a suspended service with
+   its invoice, a mailbox that is full, a domain inside 30 days of expiry
+   where the client renews it themselves).
+3. **How things stand**: one `Figures` strip, each figure a link: projects in
+   progress; services, with the next renewal date under it; what is owed;
+   open requests.
+4. **Projects** as a table: name, stage, progress, waiting on you, aiming for.
+   One project is one row, not one card in an empty grid.
+5. **Services** as a table: the first five, with "All services" when there are
+   more.
+6. Shortcuts as plain buttons under the heading: New request; Add a mailbox
+   (when they may); Pay, when something is owed.
+
+**Projects (`/portal/projects`)**: the same table, all of them, with finished
+ones under a view.
+
+**Services (`/portal/services`)**: one table.
+
+| Service | For | Status | Renews | Looked after by |
+|---|---|---|---|---|
+| Business email | nifuate.co.tz, 8 mailboxes | Active | 31 Oct 2027 | You and Ubunifu |
+| Domain name | nifuate.co.tz | Renews in 21 days | 4 Jan 2027 | Ubunifu |
+
+"Looked after by" is "Ubunifu" when self-service is off, "You and Ubunifu"
+when it is on. Empty state: one sentence saying services we host or manage for
+them appear here, and a New request button.
+
+**A hosting or email service (`/portal/services/[id]`)**
+
+- Header: the domain, the plan in plain words, the status, the renewal date,
+  and two buttons. Open webmail is a plain link to the webmail sign-in page,
+  for anyone. Open cPanel signs the person in, and is there only for people
+  who may manage and only when the server grants sessions.
+- A suspended account has a `Callout` at the top naming the invoice with a
+  link to it, saying mail and the site are stopped and nothing is deleted.
+  Everything below stays readable; the buttons are inactive.
+- **Mailboxes**, a table:
+
+  | Address | Storage | Status | |
+  |---|---|---|---|
+  | info@nifuate.co.tz | 1.2 GB of 5 GB, with a thin bar | Active | row menu |
+
+  Row menu: Reset password, Change storage, Stop sign-in or Allow sign-in,
+  Remove. Above the table: "8 of 20 mailboxes" and Add a mailbox.
+- **Add a mailbox** is a `Modal`: the name, then `@` and the domain (a select
+  when the account has more than one, plain text when it has one); storage
+  from a short list (1, 2, 5, 10 GB, limited to what the plan leaves); who it
+  is for, optional, for our own record in Activity. Submitting shows, in the
+  same dialog, the address and the password with a Copy button each, the line
+  "This password is shown once. Give it to the person and ask them to change
+  it in webmail.", and a link to Set up a phone or computer. Reset password
+  ends on the same step. Where rule 12 needs the person's portal password,
+  the dialog asks for it as its first field, once, and not again for 15
+  minutes.
+- **Set up a phone or computer (`/portal/services/[id]/setup`)**: incoming and
+  outgoing server, ports, encryption, "your full email address" as the
+  username, the webmail address. Each value has Copy. It is a page, linked
+  from the header and from the dialog, so it can be found again.
+- **Usage**: storage used of the plan's limit, and the time it was read.
+- **When we manage it** (self-service off, or a person without the
+  permission): the mailbox table is still there to read, with no row menus and
+  no Add button, under the line "Ubunifu looks after this for you. Tell us
+  what to change and we will do it." with a button that opens a new request
+  with the service named in its subject.
+
+**A domain (`/portal/services/[id]` for kind `domain`)**: the name, who it is
+registered to, the registrar, the expiry date, whether we renew it
+automatically, and the same request button. No actions in this build.
+
+**Team (`/portal/team`)**: the main contact sees a "Can manage services" switch
+on each colleague's row, with one line under the heading saying what it
+allows, including that it lets them reset a colleague's email password.
+
+### Console
+
+**Navigation.** Services, between Projects and Money, with a count of
+services needing attention. Shown to roles with the `services` permission.
+
+**Home.** Above the table that is there now, one `Figures` strip: open
+projects; owed to us; renewals due in 45 days; services needing attention.
+Each is a link to its list, already filtered. The attention table gains
+service rows: could not be set up, storage full, renewal overdue, suspended.
+
+**Services (`/admin/services`)**: `ListToolbar` with views All, Needs
+attention, Hosting and email, Domains, and search. Above it, one line of
+capacity read from the server: "14 of 25 accounts, 31 GB of 80 GB, as of
+09:12". A table:
+
+| Service | Client | Kind | Plan | Usage | Status | Renews | Fee |
+|---|---|---|---|---|---|---|---|
+
+Fee is the linked fee's amount and cycle, or "Not billed" in the warn tone: a
+service nobody is charging for is a thing to notice.
+
+**New service (`/admin/services/new`, and from the New menu and a client's
+page)**: one form. Client; kind (Hosting and email, Email only, Domain); then
+by kind:
+
+- Hosting or email: domain; plan (from the server); cPanel username,
+  suggested from the domain and editable; contact email for the account;
+  whether the client's people may manage it; the fee that bills it (choose an
+  existing recurring fee of the client's, or leave unbilled). Or **Link an
+  account that already exists**: pick from accounts on the server that no
+  service points at.
+- Domain: name; registrar; registered to; expiry; renews automatically; fee.
+
+Creating shows the service's page with "Being set up", which becomes Active
+or "Could not be set up" with the server's sentence and Retry.
+
+**A service (`/admin/services/[id]`)**: header with client, status, plan,
+renewal, fee, and the actions: Open cPanel, Change plan, Client may manage
+(on or off), and for owners Suspend, Resume, Remove. Then the same Mailboxes
+table as the portal with the same row menu, Usage, and the record's Activity.
+One shared server component draws the mailbox table for both sides; what
+differs is which actions it is given.
+
+**A client's page**: a Services section, a table, between Projects and
+Invoices, with New service.
+
+**Settings, Hosting (`/admin/settings/hosting`)**: owners only. Whether the
+connection is set (never the token), a Test connection button that reads the
+privileges and says in words what this token can and cannot do, the plans on
+the server, and the mail server names clients are shown.
+
+**Settings, Team**: the `services` permission appears in the list.
+
+**Renewals (`/admin/renewals`)**: the four stacked sections become one table
+with views (Past their date, Due soon, Further out, Invoiced), opening on the
+first that has rows, the way Projects and Invoices already open on Open. A
+renewal row whose fee has a service names it and links to it.
+
+---
+
+## 7. Phases
+
+Each phase is one pull request that leaves `main` deployable. Each ends with
+`npm run check` passing, the new check script extended, the README section
+written, and screenshots of every new or changed screen at 1440 and 390 wide
+in the pull request.
+
+### How to work
+
+- Read the README first. Comments here say why, in full sentences, and the
+  words on screen are plain: match both.
+- To run it: Postgres on 5432, `cp .env.example .env` with `DATABASE_URL` and
+  `CONSOLE_SESSION_SECRET`, `npx prisma migrate deploy`, `npm run db:seed`,
+  `npm run dev -- --port 3001`. The console is `admin.localhost:3001`, the
+  portal `portal.localhost:3001`. Sign-in links are printed in the dev
+  server's terminal.
+- Look at every screen you change in a browser, at both widths, before
+  calling it done. A screen that passes the checks and reads badly is not
+  done.
+- Migrations only add. No new dependency without a reason written in the pull
+  request.
+- Where this plan and the code disagree about how something works today,
+  the code is right: say so in the pull request and carry on in the spirit
+  of the plan.
+- Where the plan is silent on a choice a client or the owner would notice,
+  stop and ask.
+
+### Phase 0: foundations
+
+Everything in the table at the end of section 5. No new feature.
+
+- **Second factor for staff.** A time-based code from an authenticator app
+  (TOTP, RFC 6238, with `node:crypto`; no new dependency). `StaffUser` gains
+  `totpSecret String?` (encrypted with a key derived from
+  `CONSOLE_SESSION_SECRET`), `totpConfirmedAt DateTime?` and ten one-time
+  recovery codes stored as hashes. Enrolment is on the profile page: a QR
+  code, the secret as text, and a code typed back to confirm. Once set, the
+  emailed link leads to the code, and only then to a session. Owners must
+  enrol at their next sign-in. Everyone else is asked and may put it off,
+  until phase 1 adds the `services` permission: anyone whose role has it must
+  enrol before a services page or action will open. An owner can clear a
+  colleague's second factor, which is recorded. A check
+  script covers the code window, replay of the same code, and recovery codes
+  being single use.
+- **Cookies**: `__Host-` names in `session.ts`. Everyone is signed out once;
+  say so in the pull request.
+- **Portal host assertion** in `getClientActor`, the mirror of
+  `assertAdminHost`.
+- **`sameOrigin`** on the upload routes and sign-out.
+- **Content security policy** with a nonce, on the console and portal hosts,
+  through `harden()` in `src/proxy.ts`. Ship it as
+  `Content-Security-Policy-Report-Only` first; switch it to enforcing in a
+  second pull request after a few days with no reports.
+- **`.github/workflows/check.yml`**: `npm ci`, `npm run check`, then the
+  database checks against a Postgres service container.
+
+Done when: the checks run on every pull request; a staff member with a second
+factor cannot get a session from the emailed link alone; an old cookie name is
+ignored; a portal page asked for on the public host is not found.
+
+### Phase 1: the server connection
+
+No screens a client sees.
+
+- `integrations/types.ts`, `integrations/whm.ts`, `integrations/fake-whm.ts`,
+  `integrations/index.ts`, `service-rules.ts`.
+- The stand-in starts with two accounts and keeps what is done to it in a
+  file (`FAKE_WHM_STATE`, by default under `.next/`), so a restart of the dev
+  server does not leave the database pointing at accounts that have vanished.
+  It can be told to fail (unreachable, refused, slow, no session privilege)
+  through `FAKE_WHM_FAULT`, so every state in section 6 can be seen. It
+  answers through the same parsing code as the real server, by standing in
+  for `fetch` and returning the shapes in the research, section 7, so the
+  parsing is what gets exercised.
+- `scripts/check-services.mts`: every provider call against a stand-in for
+  `fetch` (the address, the header, how each failure is read); the redaction
+  function against a token and a session address; address validation;
+  password generation; state derivation; the assistant import ban.
+- Schema migration: `HostingAccount`, the new columns, the `services`
+  permission.
+- Environment variables in `.env.example` and `check-env.mjs`.
+- Settings, Hosting, with Test connection.
+- `scripts/seed-demo.mts` (`npm run db:seed:demo`), for a laptop only: five
+  clients with projects at different stages, invoices in every state,
+  requests, renewals, and against the stand-in two hosting accounts and three
+  domains. A screen cannot be judged empty. Every picture in a pull request
+  from here on is taken with this data, and again with the plain seed for the
+  empty states.
+
+Done when: `npm run check` passes; with `WHM_HOST=fake` the settings page says
+what the connection can do; with `WHM_HOST` empty it says it is not set up and
+nothing else on the site changes.
+
+### Phase 2: the console
+
+- `services/managed-services.ts`, `services/mailboxes.ts`.
+- Services list, New service (create and link), a service's page, mailboxes
+  with every row action, Open cPanel for staff, Change plan, the Services
+  section on a client's page, the nav item and its count.
+- Activity labels. Search finds a service by domain.
+
+Done when: with the stand-in, a staff member can create an account for the
+seeded client, add a mailbox and see the password once, reset it, change its
+storage, stop and allow sign-in, remove it with the typed address, link an
+existing account, and each of those is in Activity with no password in it; a
+member without the permission sees none of it; each fault mode shows its
+state and not an error page.
+
+### Phase 3: the portal
+
+- Navigation, Home, Projects, Services, a service's page, Set up a phone or
+  computer, the managed-for-you state, the suspended state, Open webmail and
+  Open cPanel, the Team switch.
+- Rate limits, asking for the password again (rule 12), the email to the
+  main contact (rule 15). The Help assistant's brief knows about services.
+- From "What is already here": items 1 to 8.
+
+Done when: the seeded client's main contact can do every mailbox action on a
+self-service account and none on a managed one; a colleague without the
+permission can read and cannot act; a second client's contact gets "not
+found" for the first client's service id on every page and every action (a
+check script does this, not a person); the portal's bar does not wrap at 390.
+
+### Phase 4: money
+
+- Suspend and Resume on the same rule as pausing hosting, on the service's
+  page and offered on the overdue invoice and the receipt as today.
+- Renewals as one table, with the service named.
+- Console Home: the figures strip and the service rows.
+- From "What is already here": items 9 to 13.
+
+Done when: `check:hosting` still passes unchanged; the pause cases in it are
+repeated for a cPanel account; a suspended account shows the client its
+invoice.
+
+### Phase 5: keeping it true
+
+- `GET /api/cron/services` behind `CRON_SECRET`, in `vercel.json` once a day:
+  reads every account, updates the cache, marks what no longer exists, and
+  alerts the team (`alertTeam`) about storage at 85%, renewals inside 30 days
+  and accounts the server has that no service points at.
+- A page-load never waits on the server for the list pages: they read the
+  cache. A service's own page reads live, with a short timeout, and falls back
+  to the cache.
+
+---
+
+## 8. Before the first real connection
+
+The stand-in proves the screens. It does not prove the server. On the day a
+reseller account exists, before any client is put on it:
+
+1. Make a token with only the privileges in section 4. Set the four `WHM_`
+   variables in Vercel for Production only.
+2. Settings, Hosting, Test connection. It must name every capability as
+   granted. If sessions are not granted, Open cPanel and Open webmail hide
+   themselves; ask the host for the privilege.
+3. Create a test account on a spare domain. Add, reset, resize, stop, allow
+   and remove a mailbox. Send and receive with it from a phone using the Set
+   up page exactly as written.
+4. Open cPanel from the console and from the portal. Follow the webmail link
+   and sign in with the test mailbox.
+5. Suspend and resume the test account. Confirm what a sender sees while it is
+   suspended, and put that sentence in the warning.
+6. Compare every answer with section 4. Where the real server differs, fix
+   `whm.ts` and the stand-in together, and add the case to the check.
+7. Remove the test account.
+
+---
+
+## 9. What the owner needs to arrange
+
+| What | Needed for | Notes |
+|---|---|---|
+| A reseller hosting account with WHM | Phase 2 onwards in production | See the research, section 3. Ask the three API questions in writing first. |
+| The host's answer on API tokens and sessions | Everything, and Open cPanel | Without tokens nothing here works. Without sessions everything but Open cPanel does. |
+| Private nameservers (`ns1.` and `ns2.ubunifutech.com`) | Clients not seeing the host's name | Ask the host; set at the registrar. |
+| `mail.` and `webmail.` names, or the host's own | The Set up page | Decide what clients type. |
+| Plans created in WHM | New service | Three is enough to start. Sizes must add up to less than the account's disk. |
+| Terms for hosting and email | Before the first sale | What we manage, backups, what happens on non-payment, how a client leaves with their mail and domain. |
+| A decision on who backs up mail | Before the first sale | The host's backups are theirs. Ask what they keep and for how long. |
+
+---
+
+## 10. Risks
+
+| Risk | What limits it |
+|---|---|
+| The host does not grant API tokens or sessions to resellers | Ask before paying. The research lists who documents it. A small managed server with its own cPanel licence is the fallback. |
+| The real server answers differently from the documentation | Section 8, before any client is on it. |
+| A mailbox password leaks through a log or Activity | Rules 2, 10 and 11, and a check that searches Activity metadata written during the check for the generated password. |
+| One client reaches another's mailboxes | Rule 7, and the cross-client check in phase 3. |
+| The token is stolen | Limited privileges, no copy outside Vercel's settings, rotation written down, Static IPs later. |
+| Email on a shared server is slow to deliver or lands in spam | A host that filters outbound mail; SPF, DKIM and DMARC set on every domain; a dedicated email provider for clients who live in their inbox (section 11). |
+| Storage is oversold | The capacity line on the Services page and the 85% alert. |
+| The server is down and the portal looks broken | Design rule 5. |
+
+---
+
+## 11. Later, not in this build
+
+In the order they are likely to be worth doing:
+
+1. **Domains through a registrar's API**: search, register in the client's
+   own name, renew, point nameservers. The research favours a registrar whose
+   API takes a token and does not demand a fixed address.
+2. **DNS records in the portal**: a table of records with a check beside each
+   one, presets for our own mail, and a warning before a record that mail
+   depends on is removed.
+3. **A second email provider behind the same interface** for clients who need
+   large mailboxes, calendars and two-step sign-in.
+4. **Paying an invoice in the portal** by mobile money or card. The gateway
+   writes the same `Payment` rows a person writes today.
+5. **Ordering a service in the portal**, once payment exists.
+6. **File storage** as its own product. It is not website hosting and should
+   not live on the hosting server.

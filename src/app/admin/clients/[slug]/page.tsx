@@ -24,13 +24,14 @@ import { BringBack } from './BringBack';
 import { Callout } from '@/components/console/Callout';
 import { ForgetParams } from '@/components/console/ForgetParams';
 import { Figures } from '@/components/console/Figures';
+import { Tabs } from '@/components/console/Tabs';
 import { SetupLink } from './SetupLink';
 import { PaymentsTable } from '@/components/console/PaymentsTable';
 import { InvoicesTable } from '@/components/console/InvoicesTable';
 import { billableLines } from '@/lib/console/billing';
 import { STAGE_LABEL, STAGE_OF } from '@/lib/console/stages';
 import { BILLING } from '@/lib/console/fee-labels';
-import { SERVICE_KIND_LABEL } from '@/lib/console/service-rules';
+import { NEEDS_ATTENTION, SERVICE_KIND_LABEL } from '@/lib/console/service-rules';
 import { clientServices } from '@/lib/console/services/managed-services';
 import { ServiceStatus } from '@/components/services/ServiceStatus';
 import services from '@/styles/services.module.css';
@@ -38,6 +39,133 @@ import styles from '../../Admin.module.css';
 import forms from '@/styles/forms.module.css';
 import table from '@/styles/table.module.css';
 
+const TABS = ['overview', 'projects', 'money', 'services', 'people', 'activity'] as const;
+type Tab = (typeof TABS)[number];
+
+type ProjectRow = {
+  id: string;
+  name: string;
+  slug: string;
+  reference: string;
+  status: keyof typeof STAGE_OF;
+  serviceLine: string;
+  currency: string;
+  targetDate: Date | null;
+  lineItems: { amountMinor: number; quantity: number }[];
+};
+
+/** The client's projects as a table: all of them on Projects, the open ones on Overview. */
+function ProjectsTable({
+  title,
+  rows,
+  count,
+  seesValue,
+  start,
+  empty,
+  more,
+}: {
+  title: string;
+  rows: ProjectRow[];
+  count: string | null;
+  seesValue: boolean;
+  start: string | null;
+  empty: { title: string; hint: string };
+  more?: { href: string; label: string };
+}) {
+  return (
+    <div className={table.frame}>
+      <div className={table.toolbar}>
+        <div className={table.toolbarText}>
+          <h2 className={table.title}>{title}</h2>
+          {count && <span className={table.count}>{count}</span>}
+        </div>
+        {start && (
+          <div className={table.toolbarActions}>
+            <Link href={start} className={`${forms.button} ${forms.quiet}`}>
+              Start a project
+            </Link>
+          </div>
+        )}
+      </div>
+      <div className={table.scroll}>
+        <table className={`${table.table} ${services.fits}`}>
+          <thead>
+            <tr>
+              <th className={table.th} scope="col">
+                Project
+              </th>
+              <th className={`${table.th} ${table.deskOnly}`} scope="col">
+                Number
+              </th>
+              <th className={`${table.th} ${table.deskOnly}`} scope="col">
+                Service
+              </th>
+              <th className={table.th} scope="col">
+                Stage
+              </th>
+              <th className={`${table.th} ${table.deskOnly}`} scope="col">
+                Target
+              </th>
+              {seesValue && (
+                <th className={`${table.th} ${table.numericHead} ${table.deskOnly}`} scope="col">
+                  Committed
+                </th>
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 ? (
+              <tr>
+                <td className={table.emptyCell} colSpan={seesValue ? 6 : 5}>
+                  <p className={table.emptyTitle}>{empty.title}</p>
+                  <p className={table.emptyHint}>{empty.hint}</p>
+                </td>
+              </tr>
+            ) : (
+              rows.map((project) => (
+                <tr key={project.id} className={table.tr}>
+                  <td className={`${table.td} ${table.primary}`}>
+                    <Link href={`/projects/${project.slug}`} className={table.link}>
+                      {project.name}
+                    </Link>
+                    <span className={`${table.sub} ${table.phoneOnly}`}>
+                      {project.reference}, {SERVICE_LABEL[project.serviceLine] ?? project.serviceLine}
+                    </span>
+                  </td>
+                  <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>{project.reference}</td>
+                  <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
+                    {SERVICE_LABEL[project.serviceLine] ?? project.serviceLine}
+                  </td>
+                  <td className={table.td}>
+                    <span className={forms.badge}>{STAGE_LABEL[STAGE_OF[project.status]]}</span>
+                  </td>
+                  <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
+                    {formatShortDate(project.targetDate)}
+                  </td>
+                  {seesValue && (
+                    <td className={`${table.td} ${table.numeric} ${table.deskOnly}`}>
+                      {formatMoney(
+                        project.lineItems.reduce((t, l) => t + l.amountMinor * l.quantity, 0),
+                        project.currency,
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+      {more && (
+        <div className={table.footer}>
+          <Link href={more.href} className={table.link}>
+            {more.label}
+          </Link>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -61,9 +189,9 @@ export default async function ClientPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ restored?: string; kept?: string; main?: string; invite?: string }>;
+  searchParams: Promise<{ restored?: string; kept?: string; main?: string; invite?: string; tab?: string }>;
 }) {
-  const { restored, kept, main, invite } = await searchParams;
+  const { restored, kept, main, invite, tab: tabParam } = await searchParams;
   const leftOut = Number(kept) > 0 ? Number(kept) : 0;
   const staff = await requireStaff();
   const mayManage = can(staff, 'clients');
@@ -299,7 +427,24 @@ export default async function ClientPage({
     ),
   ];
 
-  const live = client.projects.filter((p) => !['closed', 'cancelled'].includes(p.status)).length;
+  const openProjects = client.projects.filter((p) => !['closed', 'cancelled'].includes(p.status));
+  const live = openProjects.length;
+
+  // A tab this person cannot open falls back to the overview, rather than an
+  // empty page under the tabs.
+  const opens: Record<Tab, boolean> = {
+    overview: true,
+    projects: true,
+    money: seesMoney,
+    services: serviceRows !== null,
+    people: true,
+    activity: true,
+  };
+  const tab: Tab =
+    (TABS as readonly string[]).includes(tabParam ?? '') && opens[tabParam as Tab] ? (tabParam as Tab) : 'overview';
+  const href = (key: Tab) => (key === 'overview' ? `/clients/${client.slug}` : `/clients/${client.slug}?tab=${key}`);
+  const owingInvoices = client.invoices.filter((invoice) => invoice.totalMinor > invoice.paidMinor).length;
+  const needingSomeone = (serviceRows ?? []).filter((row) => NEEDS_ATTENTION.includes(row.state.key));
 
   return (
     <main className={styles.page}>
@@ -381,137 +526,152 @@ export default async function ClientPage({
         </Callout>
       )}
 
-      <Figures
-        label="This client at a glance"
-        items={[
-          {
-            label: 'Projects',
-            value: client.projects.length,
-            note: `${live} still open`,
-          },
-          ...(seesMoney
-            ? [
-                {
-                  label: 'Committed',
-                  value: formatMoney(committed, client.currency),
-                  note: 'Planned and active fees, cancelled projects left out',
-                },
-                {
-                  label: 'Received',
-                  value: formatMoney(received, client.currency),
-                  note: 'Recorded against invoices',
-                },
-                {
-                  label: 'Outstanding',
-                  value: formatMoney(outstanding, client.currency),
-                  note: outstanding > 0 ? 'Invoiced and not settled' : 'Nothing owed',
-                },
-              ]
+      <Tabs
+        current={tab}
+        tabs={[
+          { key: 'overview', label: 'Overview', href: href('overview') },
+          { key: 'projects', label: 'Projects', href: href('projects'), count: live },
+          ...(opens.money ? [{ key: 'money', label: 'Money', href: href('money'), count: owingInvoices }] : []),
+          ...(opens.services
+            ? [{ key: 'services', label: 'Services', href: href('services'), count: serviceRows?.length ?? 0 }]
             : []),
-          {
-            label: 'People',
-            value: client.contacts.length,
-            note: `${client.contacts.filter((c) => c.activatedAt).length} with a portal account`,
-          },
+          { key: 'people', label: 'People', href: href('people'), count: client.contacts.length },
+          { key: 'activity', label: 'Activity', href: href('activity') },
         ]}
       />
 
-      {mixed.length > 0 && (
-        <p className={styles.note}>
-          This client also has amounts in {mixed.join(', ')}, which are not in the totals above.
-        </p>
-      )}
+      {tab === 'overview' && (
+        <>
+          <Figures
+            label="This client at a glance"
+            items={[
+              {
+                label: 'Projects',
+                value: client.projects.length,
+                note: `${live} still open`,
+              },
+              ...(seesMoney
+                ? [
+                    {
+                      label: 'Committed',
+                      value: formatMoney(committed, client.currency),
+                      note: 'Planned and active fees, cancelled projects left out',
+                    },
+                    {
+                      label: 'Received',
+                      value: formatMoney(received, client.currency),
+                      note: 'Recorded against invoices',
+                    },
+                    {
+                      label: 'Outstanding',
+                      value: formatMoney(outstanding, client.currency),
+                      note: outstanding > 0 ? 'Invoiced and not settled' : 'Nothing owed',
+                    },
+                  ]
+                : []),
+              {
+                label: 'People',
+                value: client.contacts.length,
+                note: `${client.contacts.filter((c) => c.activatedAt).length} with a portal account`,
+              },
+            ]}
+          />
 
-      <div className={styles.stack}>
-        <div className={table.frame}>
-          <div className={table.toolbar}>
-            <div className={table.toolbarText}>
-              <h2 className={table.title}>Projects</h2>
-              <span className={table.count}>
-                {client.projects.length} in total, {live} open
-              </span>
-            </div>
-            {can(staff, 'projects') && (
-              <div className={table.toolbarActions}>
-                <Link
-                  href={`/projects/new?client=${client.slug}`}
-                  className={`${forms.button} ${forms.quiet}`}
-                >
-                  Start a project
+          {mixed.length > 0 && (
+            <p className={styles.note}>
+              This client also has amounts in {mixed.join(', ')}, which are not in the totals above.
+            </p>
+          )}
+
+          {needingSomeone.length > 0 && (
+            <Callout kind="bad">
+              {needingSomeone.length === 1
+                ? `${needingSomeone[0].label}: ${needingSomeone[0].state.word.toLowerCase()}.`
+                : `${needingSomeone.length} services need attention.`}{' '}
+              <Link href={href('services')} className={styles.inlineLink}>
+                See the services
+              </Link>
+            </Callout>
+          )}
+
+          <div className={styles.stack}>
+            <ProjectsTable
+              title="Open projects"
+              rows={openProjects}
+              count={null}
+              seesValue={seesValue}
+              start={mayRunProjects ? `/projects/new?client=${client.slug}` : null}
+              empty={
+                client.projects.length === 0
+                  ? { title: 'No projects for this client yet.', hint: 'They are on the books, but nothing has been agreed.' }
+                  : { title: 'Nothing open.', hint: 'Their earlier projects are under Projects.' }
+              }
+              more={
+                client.projects.length > live
+                  ? { href: href('projects'), label: `All ${client.projects.length} projects` }
+                  : undefined
+              }
+            />
+
+          <div className={styles.columns}>
+            <section className={forms.card}>
+              <div className={forms.cardHeader}>
+                <h2 className={forms.cardTitle}>Lately</h2>
+                <Link href={href('activity')} className={forms.cardMeta}>
+                  Everything that has happened
                 </Link>
               </div>
-            )}
-          </div>
-          <div className={table.scroll}>
-            <table className={table.table}>
-              <thead>
-                <tr>
-                  <th className={table.th} scope="col">
-                    Project
-                  </th>
-                  <th className={table.th} scope="col">
-                    Number
-                  </th>
-                  <th className={table.th} scope="col">
-                    Service
-                  </th>
-                  <th className={table.th} scope="col">
-                    Stage
-                  </th>
-                  <th className={table.th} scope="col">
-                    Target
-                  </th>
-                  {seesValue && (
-                    <th className={`${table.th} ${table.numericHead}`} scope="col">
-                      Committed
-                    </th>
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {client.projects.length === 0 ? (
-                  <tr>
-                    <td className={table.emptyCell} colSpan={seesValue ? 6 : 5}>
-                      <p className={table.emptyTitle}>No projects for this client yet.</p>
-                      <p className={table.emptyHint}>
-                        They are on the books, but nothing has been agreed.
-                      </p>
-                    </td>
-                  </tr>
-                ) : (
-                  client.projects.map((project) => (
-                    <tr key={project.id} className={table.tr}>
-                      <td className={`${table.td} ${table.primary}`}>
-                        <Link href={`/projects/${project.slug}`} className={table.link}>
-                          {project.name}
-                        </Link>
-                      </td>
-                      <td className={`${table.td} ${table.nowrap}`}>{project.reference}</td>
-                      <td className={`${table.td} ${table.nowrap}`}>
-                        {SERVICE_LABEL[project.serviceLine] ?? project.serviceLine}
-                      </td>
-                      <td className={table.td}>
-                        <span className={forms.badge}>{STAGE_LABEL[STAGE_OF[project.status]]}</span>
-                      </td>
-                      <td className={`${table.td} ${table.nowrap}`}>
-                        {formatShortDate(project.targetDate)}
-                      </td>
-                      {seesValue && (
-                        <td className={`${table.td} ${table.numeric}`}>
-                          {formatMoney(
-                            project.lineItems.reduce((t, l) => t + l.amountMinor * l.quantity, 0),
-                            project.currency,
-                          )}
-                        </td>
-                      )}
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+              <ActivityFeed items={activity} now={now} first={6} />
+            </section>
 
+            <section className={forms.card}>
+              <div className={forms.cardHeader}>
+                <h2 className={forms.cardTitle}>Notes</h2>
+              </div>
+              {client.notes ? (
+                <p className={styles.quote}>{client.notes}</p>
+              ) : (
+                <p className={styles.note}>Nothing noted about this client.</p>
+              )}
+
+              {can(staff, 'enquiries') && client.enquiries.length > 0 && (
+                <>
+                  <div className={`${forms.cardHeader} ${styles.spaced}`}>
+                    <h3 className={forms.cardTitle}>How they found us</h3>
+                  </div>
+                  <ul className={styles.timeline}>
+                    {client.enquiries.map((enquiry) => (
+                      <li key={enquiry.id} className={styles.event}>
+                        <p className={styles.eventText}>
+                          <Link href={`/enquiries/${enquiry.id}`} className={styles.inlineLink}>
+                            {enquiry.subject}
+                          </Link>
+                        </p>
+                        <p className={styles.eventMeta}>
+                          {formatRelative(enquiry.createdAt, now)} ·{' '}
+                          {ENQUIRY_STATUS_LABEL[enquiry.status]}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </section>
+          </div>
+          </div>
+        </>
+      )}
+
+      {tab === 'projects' && (
+        <div className={styles.stack}>
+          <ProjectsTable
+            title="Projects"
+            rows={client.projects}
+            count={`${client.projects.length} in total, ${live} open`}
+            seesValue={seesValue}
+            start={mayRunProjects ? `/projects/new?client=${client.slug}` : null}
+            empty={{ title: 'No projects for this client yet.', hint: 'They are on the books, but nothing has been agreed.' }}
+          />
         {removedProjects.length > 0 && (
           <div id="removed-projects" className={table.frame}>
             <div className={table.toolbar}>
@@ -556,79 +716,11 @@ export default async function ClientPage({
             </div>
           </div>
         )}
+        </div>
+      )}
 
-        {serviceRows && (
-          <div id="services" className={table.frame}>
-            <div className={table.toolbar}>
-              <div className={table.toolbarText}>
-                <h2 className={table.title}>Services</h2>
-                {serviceRows.length > 0 && <span className={table.count}>{serviceRows.length}</span>}
-              </div>
-              <div className={table.toolbarActions}>
-                <Link href={`/services/new?client=${client.slug}`} className={`${forms.button} ${forms.quiet}`}>
-                  Add a service
-                </Link>
-              </div>
-            </div>
-            {serviceRows.length === 0 ? (
-              <div className={styles.frameForm}>
-                <p className={styles.note}>No hosting, email or domains for {client.name} yet.</p>
-              </div>
-            ) : (
-              <div className={table.scroll}>
-                <table className={`${table.table} ${services.fits}`}>
-                  <thead>
-                    <tr>
-                      <th className={table.th} scope="col">Service</th>
-                      <th className={`${table.th} ${table.deskOnly}`} scope="col">Kind</th>
-                      <th className={table.th} scope="col">Status</th>
-                      <th className={`${table.th} ${table.deskOnly}`} scope="col">Renews</th>
-                      {seesValue && (
-                        <th className={`${table.th} ${table.numericHead} ${table.deskOnly}`} scope="col">Fee</th>
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {serviceRows.map((service) => (
-                      <tr key={service.id} className={table.tr}>
-                        <td className={`${table.td} ${table.primary}`}>
-                          <Link href={`/services/${service.id}`} className={table.link}>
-                            {service.label}
-                          </Link>
-                          {service.hostingAccount?.mailboxCount != null && (
-                            <span className={table.sub}>
-                              {service.hostingAccount.mailboxCount}{' '}
-                              {service.hostingAccount.mailboxCount === 1 ? 'mailbox' : 'mailboxes'}
-                            </span>
-                          )}
-                        </td>
-                        <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
-                          {SERVICE_KIND_LABEL[service.kind] ?? service.kind}
-                        </td>
-                        <td className={table.td}>
-                          <ServiceStatus state={service.state} />
-                        </td>
-                        <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
-                          {service.renews ? formatShortDate(service.renews) : <span className={table.muted}>Not set</span>}
-                        </td>
-                        {seesValue && (
-                          <td className={`${table.td} ${table.numeric} ${table.deskOnly}`}>
-                            {service.isBilled && service.lineItem ? (
-                              `${formatMoney(service.lineItem.amountMinor * service.lineItem.quantity, service.lineItem.currency)}${BILLING[service.lineItem.billingKind].per}`
-                            ) : (
-                              <span className={services.warnText}>Not billed</span>
-                            )}
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        )}
-
+      {tab === 'money' && (
+        <div className={styles.stack}>
         {invoices && (
           <InvoicesTable
             rows={invoices[0]}
@@ -650,7 +742,83 @@ export default async function ClientPage({
             quiet
           />
         )}
+        </div>
+      )}
 
+      {tab === 'services' && serviceRows && (
+        <div id="services" className={table.frame}>
+          <div className={table.toolbar}>
+            <div className={table.toolbarText}>
+              <h2 className={table.title}>Services</h2>
+              {serviceRows.length > 0 && <span className={table.count}>{serviceRows.length}</span>}
+            </div>
+            <div className={table.toolbarActions}>
+              <Link href={`/services/new?client=${client.slug}`} className={`${forms.button} ${forms.quiet}`}>
+                Add a service
+              </Link>
+            </div>
+          </div>
+          {serviceRows.length === 0 ? (
+            <div className={styles.frameForm}>
+              <p className={styles.note}>No hosting, email or domains for {client.name} yet.</p>
+            </div>
+          ) : (
+            <div className={table.scroll}>
+              <table className={`${table.table} ${services.fits}`}>
+                <thead>
+                  <tr>
+                    <th className={table.th} scope="col">Service</th>
+                    <th className={`${table.th} ${table.deskOnly}`} scope="col">Kind</th>
+                    <th className={table.th} scope="col">Status</th>
+                    <th className={`${table.th} ${table.deskOnly}`} scope="col">Renews</th>
+                    {seesValue && (
+                      <th className={`${table.th} ${table.numericHead} ${table.deskOnly}`} scope="col">Fee</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {serviceRows.map((service) => (
+                    <tr key={service.id} className={table.tr}>
+                      <td className={`${table.td} ${table.primary}`}>
+                        <Link href={`/services/${service.id}`} className={table.link}>
+                          {service.label}
+                        </Link>
+                        {service.hostingAccount?.mailboxCount != null && (
+                          <span className={table.sub}>
+                            {service.hostingAccount.mailboxCount}{' '}
+                            {service.hostingAccount.mailboxCount === 1 ? 'mailbox' : 'mailboxes'}
+                          </span>
+                        )}
+                      </td>
+                      <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
+                        {SERVICE_KIND_LABEL[service.kind] ?? service.kind}
+                      </td>
+                      <td className={table.td}>
+                        <ServiceStatus state={service.state} />
+                      </td>
+                      <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
+                        {service.renews ? formatShortDate(service.renews) : <span className={table.muted}>Not set</span>}
+                      </td>
+                      {seesValue && (
+                        <td className={`${table.td} ${table.numeric} ${table.deskOnly}`}>
+                          {service.isBilled && service.lineItem ? (
+                            `${formatMoney(service.lineItem.amountMinor * service.lineItem.quantity, service.lineItem.currency)}${BILLING[service.lineItem.billingKind].per}`
+                          ) : (
+                            <span className={services.warnText}>Not billed</span>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'people' && (
+        <div className={styles.stack}>
         <div className={table.frame}>
           <div className={table.toolbar}>
             <div className={table.toolbarText}>
@@ -664,25 +832,25 @@ export default async function ClientPage({
             )}
           </div>
           <div className={table.scroll}>
-            <table className={table.table}>
+            <table className={`${table.table} ${services.fits}`}>
               <thead>
                 <tr>
                   <th className={table.th} scope="col">
                     Name
                   </th>
-                  <th className={table.th} scope="col">
+                  <th className={`${table.th} ${table.deskOnly}`} scope="col">
                     Job title
                   </th>
-                  <th className={table.th} scope="col">
+                  <th className={`${table.th} ${table.deskOnly}`} scope="col">
                     Email
                   </th>
-                  <th className={table.th} scope="col">
+                  <th className={`${table.th} ${table.deskOnly}`} scope="col">
                     Phone
                   </th>
                   <th className={table.th} scope="col">
                     Portal
                   </th>
-                  <th className={table.th} scope="col">
+                  <th className={`${table.th} ${table.deskOnly}`} scope="col">
                     Last seen
                   </th>
                   <th className={`${table.th} ${table.actionsHead}`} scope="col">
@@ -701,11 +869,17 @@ export default async function ClientPage({
                           <span className={forms.badge}>Main contact</span>
                         </>
                       )}
+                      {/* On a phone the title, the email and the phone go under the name. */}
+                      {(contact.role || contact.email || contact.phone) && (
+                        <span className={`${table.sub} ${table.phoneOnly}`}>
+                          {[contact.role, contact.email, contact.phone].filter(Boolean).join(', ')}
+                        </span>
+                      )}
                     </td>
-                    <td className={table.td}>
+                    <td className={`${table.td} ${table.deskOnly}`}>
                       {contact.role ?? <span className={table.muted}>None</span>}
                     </td>
-                    <td className={table.td}>
+                    <td className={`${table.td} ${table.deskOnly}`}>
                       {contact.email ? (
                         <a href={`mailto:${contact.email}`} className={table.link}>
                           {contact.email}
@@ -714,7 +888,7 @@ export default async function ClientPage({
                         <span className={table.muted}>None yet</span>
                       )}
                     </td>
-                    <td className={`${table.td} ${table.nowrap}`}>
+                    <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
                       {contact.phone ?? <span className={table.muted}>Not given</span>}
                     </td>
                     <td className={table.td}>
@@ -726,7 +900,7 @@ export default async function ClientPage({
                         <span className={`${forms.badge} ${forms.badgeWarn}`}>Not set up</span>
                       )}
                     </td>
-                    <td className={`${table.td} ${table.nowrap}`}>
+                    <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
                       {contact.lastSeenAt ? (
                         formatShortDate(contact.lastSeenAt)
                       ) : (
@@ -815,50 +989,18 @@ export default async function ClientPage({
           </div>
         )}
 
-        <div className={styles.columns}>
-          <section className={forms.card}>
-            <div className={forms.cardHeader}>
-              <h2 className={forms.cardTitle}>Everything that has happened</h2>
-              <span className={forms.cardMeta}>Actions and emails, newest first</span>
-            </div>
-            <ActivityFeed items={activity} now={now} first={6} />
-          </section>
-
-          <section className={forms.card}>
-            <div className={forms.cardHeader}>
-              <h2 className={forms.cardTitle}>Notes</h2>
-            </div>
-            {client.notes ? (
-              <p className={styles.quote}>{client.notes}</p>
-            ) : (
-              <p className={styles.note}>Nothing noted about this client.</p>
-            )}
-
-            {can(staff, 'enquiries') && client.enquiries.length > 0 && (
-              <>
-                <div className={`${forms.cardHeader} ${styles.spaced}`}>
-                  <h3 className={forms.cardTitle}>How they found us</h3>
-                </div>
-                <ul className={styles.timeline}>
-                  {client.enquiries.map((enquiry) => (
-                    <li key={enquiry.id} className={styles.event}>
-                      <p className={styles.eventText}>
-                        <Link href={`/enquiries/${enquiry.id}`} className={styles.inlineLink}>
-                          {enquiry.subject}
-                        </Link>
-                      </p>
-                      <p className={styles.eventMeta}>
-                        {formatRelative(enquiry.createdAt, now)} ·{' '}
-                        {ENQUIRY_STATUS_LABEL[enquiry.status]}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </section>
         </div>
-      </div>
+      )}
+
+      {tab === 'activity' && (
+        <section className={forms.card}>
+          <div className={forms.cardHeader}>
+            <h2 className={forms.cardTitle}>Everything that has happened</h2>
+            <span className={forms.cardMeta}>Actions and emails, newest first</span>
+          </div>
+          <ActivityFeed items={activity} now={now} first={25} />
+        </section>
+      )}
     </main>
   );
 }

@@ -301,7 +301,7 @@ export default async function ProjectPage({
       redirect(`/removed/${removed.client.slug}`);
     }
     if (removed && !removed.client.deletedAt && mayRun) {
-      redirect(`/clients/${removed.client.slug}#removed-projects`);
+      redirect(`/clients/${removed.client.slug}?tab=projects#removed-projects`);
     }
     notFound();
   }

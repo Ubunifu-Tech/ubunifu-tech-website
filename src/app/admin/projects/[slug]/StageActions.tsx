@@ -5,6 +5,7 @@ import Link from 'next/link';
 import type { ProjectStatus } from '@/generated/prisma/client';
 import { moveProject, type MoveState } from './actions';
 import { MenuItem, MenuList, MenuNote, RowMenu } from '@/components/console/RowMenu';
+import { RemoveProject } from './RemoveProject';
 import forms from '@/styles/forms.module.css';
 import styles from './StageActions.module.css';
 
@@ -57,6 +58,7 @@ export function StageActions({
   others,
   link,
   canOpen,
+  removal,
 }: {
   projectId: string;
   projectSlug: string;
@@ -67,10 +69,14 @@ export function StageActions({
   others: StageMove[];
   link: { label: string; href: string } | null;
   canOpen: Partial<Record<FixTab, boolean>>;
+  /** Offer Remove project last in the menu, for someone who may. */
+  removal?: { projectName: string } | null;
 }) {
   const formId = useId();
   const [state, action, pending] = useActionState(moveProject, INITIAL);
   const [noting, setNoting] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [removing, setRemoving] = useState(false);
 
   const fixHref = (tab: FixTab) =>
     tab === 'overview'
@@ -94,7 +100,7 @@ export function StageActions({
   const confirming = state.status === 'confirm' && state.to;
   const confirmLabel = [primary, complete, ...others].find((move) => move?.to === state.to)?.label;
 
-  if (!primary && !complete && !link && others.length === 0) return null;
+  if (!primary && !complete && !link && others.length === 0 && !removal) return null;
 
   return (
     <form id={formId} action={action} className={styles.actions}>
@@ -132,32 +138,58 @@ export function StageActions({
             {pending ? 'Moving…' : primary.label}
           </button>
         )}
-        {others.length > 0 && (
-          <RowMenu label="More moves">
-            <MenuList>
-              {others.map((move) => (
-                <MenuItem
-                  key={move.to}
-                  type="submit"
-                  form={formId}
-                  name="to"
-                  value={move.to}
-                  danger={move.tone === 'danger'}
-                  disabled={pending || move.blocked !== null}
-                >
-                  {move.label}
-                </MenuItem>
-              ))}
-            </MenuList>
-            {others.some((move) => move.blocked || move.warnings.length > 0) && (
-              <MenuNote>
-                {others
-                  .flatMap((move) => [
-                    ...(move.blocked ? [`${move.label}: ${move.blocked.message}`] : []),
-                    ...move.warnings.map((warning) => `${move.label}: ${warning.message}`),
-                  ])
-                  .join(' ')}
-              </MenuNote>
+        {(others.length > 0 || removal) && (
+          <RowMenu
+            label="More moves"
+            open={menuOpen}
+            onOpenChange={(next) => {
+              setMenuOpen(next);
+              if (!next) setRemoving(false);
+            }}
+            wide={removing}
+          >
+            {removing && removal ? (
+              <RemoveProject
+                projectId={projectId}
+                projectName={removal.projectName}
+                startOpen
+                onCancel={() => setRemoving(false)}
+              />
+            ) : (
+              <>
+                <MenuList>
+                  {others.map((move) => (
+                    <MenuItem
+                      key={move.to}
+                      type="submit"
+                      form={formId}
+                      name="to"
+                      value={move.to}
+                      danger={move.tone === 'danger'}
+                      disabled={pending || move.blocked !== null}
+                    >
+                      {move.label}
+                    </MenuItem>
+                  ))}
+                </MenuList>
+                {others.some((move) => move.blocked || move.warnings.length > 0) && (
+                  <MenuNote>
+                    {others
+                      .flatMap((move) => [
+                        ...(move.blocked ? [`${move.label}: ${move.blocked.message}`] : []),
+                        ...move.warnings.map((warning) => `${move.label}: ${warning.message}`),
+                      ])
+                      .join(' ')}
+                  </MenuNote>
+                )}
+                {removal && (
+                  <MenuList>
+                    <MenuItem danger onClick={() => setRemoving(true)}>
+                      Remove project
+                    </MenuItem>
+                  </MenuList>
+                )}
+              </>
             )}
           </RowMenu>
         )}

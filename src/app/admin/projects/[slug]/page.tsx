@@ -60,7 +60,6 @@ import { ShareLink } from '@/components/console/ShareLink';
 import { EarlierRounds, ReviewRound } from '@/components/console/ReviewRound';
 import { REVIEWABLE } from '@/lib/console/reviews';
 import { emailedAddresses } from '@/lib/console/updates';
-import { RemoveProject } from './RemoveProject';
 import { Hosting } from './Hosting';
 import { hostingFacts } from '@/lib/console/services/hosting';
 import { vercelConfigured } from '@/lib/console/hosting';
@@ -626,6 +625,7 @@ export default async function ProjectPage({
                 complete={completeTransition ? toMove(completeTransition) : null}
                 others={otherTransitions.map(toMove)}
                 link={stageLink}
+                removal={{ projectName: project.name }}
                 canOpen={{
                   fees: mayFees,
                   billing: mayMoney,
@@ -1026,14 +1026,6 @@ export default async function ProjectPage({
               <ActivityFeed items={recent} now={now} />
             </section>
 
-            {mayRun && (
-              <section className={forms.card}>
-                <div className={forms.cardHeader}>
-                  <h2 className={forms.cardTitle}>Remove this project</h2>
-                </div>
-                <RemoveProject projectId={project.id} projectName={project.name} />
-              </section>
-            )}
           </div>
         </div>
       )}

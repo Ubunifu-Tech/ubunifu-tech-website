@@ -25,7 +25,6 @@ import { Callout } from '@/components/console/Callout';
 import { ForgetParams } from '@/components/console/ForgetParams';
 import { Figures } from '@/components/console/Figures';
 import { SetupLink } from './SetupLink';
-import { RemoveClient } from './RemoveClient';
 import { PaymentsTable } from '@/components/console/PaymentsTable';
 import { InvoicesTable } from '@/components/console/InvoicesTable';
 import { billableLines } from '@/lib/console/billing';
@@ -335,7 +334,7 @@ export default async function ClientPage({
         </div>
         {mayManage && (
           <div className={styles.headActions}>
-            <ClientDetails client={client} />
+            <ClientDetails client={client} removal={removal} />
           </div>
         )}
       </div>
@@ -859,20 +858,6 @@ export default async function ClientPage({
             )}
           </section>
         </div>
-
-        {removal && (
-          <section className={forms.card}>
-            <div className={forms.cardHeader}>
-              <h2 className={forms.cardTitle}>Remove this client</h2>
-            </div>
-            <RemoveClient
-              clientId={client.id}
-              clientName={client.name}
-              counts={removal.counts}
-              blocked={removal.blocked}
-            />
-          </section>
-        )}
       </div>
     </main>
   );

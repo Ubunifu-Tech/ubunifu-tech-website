@@ -299,6 +299,11 @@ and what the portal shows. The console assistant has no action for any of
 this, and the check fails if one is added. Railway is not linked: the console
 has no control over anything hosted there.
 
+Client sites belong in a Vercel team of their own, apart from the team this
+console runs in, with `VERCEL_ACCESS_TOKEN` made for that team and its id in
+`VERCEL_TEAM_ID`. The token then cannot reach the console's own project at
+all; the refusal by id is kept as a second guard.
+
 ### Hosting server
 
 The first part of hosting, email and domains for clients

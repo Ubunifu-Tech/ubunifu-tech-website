@@ -9,6 +9,11 @@ import { businessDay, daysBetween, formatShortDate, isPastDay } from './money';
  * invoice that is overdue today and that the client was told about at least
  * NOTICE_DAYS ago: a recorded overdue notice, dated after the invoice fell
  * due. A person presses the button, and only an owner can.
+ *
+ * Suspending a cPanel account for non-payment is the same rule, read through
+ * suspendStanding: the same invoices, the same notice, its own words, and its
+ * own wait (SUSPEND_NOTICE_DAYS), which is NOTICE_DAYS until the owner decides
+ * email should have longer.
  */
 
 /**
@@ -67,13 +72,49 @@ export function standingNotice(invoice: HostingInvoice): { givenAt: Date } | nul
 }
 
 /** The first day a pause is allowed after a notice given on this day. */
-export function pauseAllowedFrom(givenAt: Date): Date {
-  return new Date(givenAt.getTime() + NOTICE_DAYS * 86_400_000);
+export function pauseAllowedFrom(givenAt: Date, days: number = NOTICE_DAYS): Date {
+  return new Date(givenAt.getTime() + days * 86_400_000);
 }
 
 export type PauseStanding =
   | { allowed: true; invoice: HostingInvoice; notice: { givenAt: Date } }
   | { allowed: false; reason: string };
+
+/** What the rule calls the thing it stops, in its refusals. */
+export type StandingWords = {
+  /** When there is nothing to stop. */
+  unlinked: string;
+  /** Followed by " since <day>." */
+  stopped: string;
+  /** When no invoice is overdue. */
+  nothingOverdue: string;
+  /** Followed by " from <day>" or " <n> days after that". */
+  canStop: string;
+};
+
+/** A Vercel project's hosting: the words pauseStanding has always used. */
+export const PAUSE_WORDS: StandingWords = {
+  unlinked: 'No Vercel project is linked.',
+  stopped: 'Hosting has been paused',
+  nothingOverdue: 'No invoice on this project is overdue, so there is nothing to pause for.',
+  canStop: 'Hosting can be paused',
+};
+
+/**
+ * How long after the notice a cPanel account may be suspended. Suspending
+ * stops the website and every mailbox on the account together, so the owner
+ * may want email to have longer than a site (open decision 4 in
+ * docs/HOSTING_SERVICES_PLAN.md). Until then it is the same wait; change it
+ * here and every page, action and check follows.
+ */
+export const SUSPEND_NOTICE_DAYS: number = NOTICE_DAYS;
+
+export const SUSPEND_WORDS: StandingWords = {
+  unlinked: 'This service has no hosting account.',
+  stopped: 'The account has been suspended',
+  nothingOverdue: 'No invoice for this service is overdue, so there is nothing to suspend it for.',
+  canStop: 'The account can be suspended',
+};
 
 /**
  * Whether hosting can be paused now, and for which invoice. Among overdue
@@ -86,23 +127,29 @@ export function pauseStanding(input: {
   pausedAt: Date | null;
   invoices: HostingInvoice[];
   now: Date;
+  /** For anything but a Vercel project: what to call it. */
+  words?: StandingWords;
+  /** For anything but a Vercel project: how long after the notice. */
+  noticeDays?: number;
 }): PauseStanding {
-  if (!input.linked) return { allowed: false, reason: 'No Vercel project is linked.' };
+  const words = input.words ?? PAUSE_WORDS;
+  const wait = input.noticeDays ?? NOTICE_DAYS;
+  if (!input.linked) return { allowed: false, reason: words.unlinked };
   if (input.pausedAt) {
-    return { allowed: false, reason: `Hosting has been paused since ${formatShortDate(input.pausedAt)}.` };
+    return { allowed: false, reason: `${words.stopped} since ${formatShortDate(input.pausedAt)}.` };
   }
   const overdue = input.invoices
     .filter((invoice) => isOverdue(invoice, input.now))
     .sort((a, b) => (a.dueAt?.getTime() ?? 0) - (b.dueAt?.getTime() ?? 0));
   if (overdue.length === 0) {
-    return { allowed: false, reason: 'No invoice on this project is overdue, so there is nothing to pause for.' };
+    return { allowed: false, reason: words.nothingOverdue };
   }
 
   const told = overdue.flatMap((invoice) => {
     const notice = standingNotice(invoice);
     return notice ? [{ invoice, notice }] : [];
   });
-  const ready = told.find(({ notice }) => daysBetween(notice.givenAt, input.now) >= NOTICE_DAYS);
+  const ready = told.find(({ notice }) => daysBetween(notice.givenAt, input.now) >= wait);
   if (ready) return { allowed: true, ...ready };
 
   // Told, but not long enough ago: the one whose wait ends first.
@@ -110,12 +157,12 @@ export function pauseStanding(input: {
   if (soonest) {
     return {
       allowed: false,
-      reason: `The client was given notice about ${soonest.invoice.number} on ${formatShortDate(soonest.notice.givenAt)}. Hosting can be paused from ${formatShortDate(pauseAllowedFrom(soonest.notice.givenAt))}, ${NOTICE_DAYS} days after the notice, if it is still unpaid.`,
+      reason: `The client was given notice about ${soonest.invoice.number} on ${formatShortDate(soonest.notice.givenAt)}. ${words.canStop} from ${formatShortDate(pauseAllowedFrom(soonest.notice.givenAt, wait))}, ${wait} days after the notice, if it is still unpaid.`,
     };
   }
 
   const numbers = overdue.map((invoice) => invoice.number);
-  const then = `Tell the client, then record the notice on the invoice's page. Hosting can be paused ${NOTICE_DAYS} days after that.`;
+  const then = `Tell the client, then record the notice on the invoice's page. ${words.canStop} ${wait} days after that.`;
   return {
     allowed: false,
     reason:
@@ -123,6 +170,27 @@ export function pauseStanding(input: {
         ? `${numbers[0]} is overdue, but no overdue notice is recorded for it. ${then}`
         : `${numbers.join(', ')} are overdue, but no overdue notice is recorded for any of them. ${then}`,
   };
+}
+
+/**
+ * Whether a client's cPanel account can be suspended now, and for which
+ * invoice: pauseStanding with an account's words and SUSPEND_NOTICE_DAYS.
+ * The invoices are the ones that bill the service's own fee.
+ */
+export function suspendStanding(input: {
+  hasAccount: boolean;
+  suspendedAt: Date | null;
+  invoices: HostingInvoice[];
+  now: Date;
+}): PauseStanding {
+  return pauseStanding({
+    linked: input.hasAccount,
+    pausedAt: input.suspendedAt,
+    invoices: input.invoices,
+    now: input.now,
+    words: SUSPEND_WORDS,
+    noticeDays: SUSPEND_NOTICE_DAYS,
+  });
 }
 
 /** Why a notice cannot be recorded as given on this day, or null when it can. */

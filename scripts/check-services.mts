@@ -190,6 +190,83 @@ expect('format: unlimited', rules.formatMegabytes(null), 'Unlimited');
   ], ['live', 'good', 'bad', 'warn', 'neutral']);
 }
 
+// ── Suspending for non-payment ───────────────────────────────────────────────
+// The pause cases in check-hosting.mts, repeated for a cPanel account. The
+// rule is the one pauseStanding reads (hosting-rules.ts); only its words and
+// its wait are the account's own, so these prove the account gets the same
+// answers and says them as an account.
+{
+  const hostingRules = await import('../src/lib/console/hosting-rules');
+  const { SUSPEND_NOTICE_DAYS, NOTICE_DAYS, suspendStanding, pauseAllowedFrom, isOverdue } = hostingRules;
+  const day = (value: string) => new Date(`${value}T12:00:00Z`);
+  const now = day('2026-11-23');
+  const invoice = (over: Record<string, unknown> = {}) => ({
+    number: 'INV-2026-007',
+    status: 'sent',
+    dueAt: day('2026-11-10'),
+    totalMinor: 150_000,
+    paidMinor: 0,
+    notices: [] as { givenAt: Date }[],
+    ...over,
+  });
+  const standing = (invoices: ReturnType<typeof invoice>[], over: Record<string, unknown> = {}) =>
+    suspendStanding({ hasAccount: true, suspendedAt: null, invoices, now, ...over });
+  const given = (value: string) => ({ notices: [{ givenAt: day(value) }] });
+
+  expect('suspend: the wait is the pause wait until the owner decides otherwise', SUSPEND_NOTICE_DAYS, NOTICE_DAYS);
+  expect('suspend: overdue is read the same way', isOverdue(invoice({ status: 'part_paid', paidMinor: 50_000 }), now), true);
+  const none = standing([invoice(given('2026-11-15'))], { hasAccount: false });
+  expect('suspend: no account', [none.allowed, !none.allowed && none.reason], [false, 'This service has no hosting account.']);
+  const already = standing([invoice(given('2026-11-15'))], { suspendedAt: day('2026-11-20') });
+  expect('suspend: already suspended, and since when', [already.allowed, !already.allowed && already.reason], [false, 'The account has been suspended since 20 Nov 2026.']);
+  const nothing = standing([invoice({ dueAt: day('2026-12-01') })]);
+  expect('suspend: nothing overdue', [nothing.allowed, !nothing.allowed && nothing.reason], [false, 'No invoice for this service is overdue, so there is nothing to suspend it for.']);
+  expect('suspend: no invoices at all', standing([]).allowed, false);
+  const noNotice = standing([invoice()]);
+  expect('suspend: overdue with no notice', noNotice.allowed, false);
+  expect(
+    'suspend: the refusal names the invoice, where to record the notice, and says account',
+    !noNotice.allowed && noNotice.reason.includes('INV-2026-007') && noNotice.reason.includes("invoice's page") && noNotice.reason.includes('The account can be suspended 7 days after that'),
+    true,
+  );
+  expect('suspend: overdue with a notice', standing([invoice(given('2026-11-15'))]).allowed, true);
+  expect('suspend: a notice from before the due date does not count', standing([invoice(given('2026-11-05'))]).allowed, false);
+  expect('suspend: a notice on the due date itself does not count', standing([invoice(given('2026-11-10'))]).allowed, false);
+  expect('suspend: the due date moved later after a notice', standing([invoice({ dueAt: day('2026-11-18'), ...given('2026-11-15') })]).allowed, false);
+  expect('suspend: a paid invoice with a notice', standing([invoice({ status: 'paid', paidMinor: 150_000, ...given('2026-11-15') })]).allowed, false);
+  expect('suspend: a void invoice with a notice', standing([invoice({ status: 'void', ...given('2026-11-15') })]).allowed, false);
+  expect('suspend: a notice seven days ago allows it', standing([invoice(given('2026-11-16'))]).allowed, true);
+  const sixDays = standing([invoice(given('2026-11-17'))]);
+  expect('suspend: a notice six days ago does not', sixDays.allowed, false);
+  expect(
+    'suspend: the refusal says which day the wait ends, as an account',
+    !sixDays.allowed && sixDays.reason.includes('17 Nov 2026') && sixDays.reason.includes('The account can be suspended from 24 Nov 2026'),
+    true,
+  );
+  expect('suspend: a notice given today does not', standing([invoice({ notices: [{ givenAt: now }] })]).allowed, false);
+  expect('suspend: the first day allowed', pauseAllowedFrom(day('2026-11-17'), SUSPEND_NOTICE_DAYS).toISOString(), day('2026-11-24').toISOString());
+  const reminded = standing([invoice({ notices: [{ givenAt: day('2026-11-12') }, { givenAt: day('2026-11-22') }] })]);
+  expect('suspend: a later reminder does not restart the wait', [reminded.allowed, reminded.allowed && reminded.notice.givenAt.toISOString()], [true, day('2026-11-12').toISOString()]);
+  expect('suspend: counted from the first notice after the due date', standing([invoice({ notices: [{ givenAt: day('2026-11-01') }, { givenAt: day('2026-11-20') }] })]).allowed, false);
+  const two = standing([
+    invoice({ number: 'INV-2026-003', dueAt: day('2026-10-01'), ...given('2026-11-21') }),
+    invoice({ number: 'INV-2026-007', ...given('2026-11-15') }),
+  ]);
+  expect('suspend: names the invoice whose wait is over', two.allowed && two.invoice.number, 'INV-2026-007');
+  const neither = standing([
+    invoice({ number: 'INV-2026-003', dueAt: day('2026-10-01'), ...given('2026-11-21') }),
+    invoice({ number: 'INV-2026-007', ...given('2026-11-19') }),
+  ]);
+  expect('suspend: with two waits running, names the one that ends first', !neither.allowed && neither.reason.includes('INV-2026-007') && neither.reason.includes('26 Nov 2026'), true);
+  // The same invoices give the same answer to a project's pause and to an account's suspension.
+  const sets = [[invoice()], [invoice(given('2026-11-15'))], [invoice(given('2026-11-17'))], [invoice({ status: 'paid', paidMinor: 150_000, ...given('2026-11-15') })]];
+  expect(
+    'suspend: allowed exactly when a pause would be',
+    sets.map((set) => standing(set).allowed),
+    sets.map((set) => hostingRules.pauseStanding({ linked: true, pausedAt: null, invoices: set, now }).allowed),
+  );
+}
+
 // ── What a token may do ──────────────────────────────────────────────────────
 {
   const every = rules.NEEDED_PRIVILEGES.map((privilege) => privilege.key);

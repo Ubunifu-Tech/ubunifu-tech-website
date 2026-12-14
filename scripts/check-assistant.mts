@@ -306,7 +306,7 @@ const knowledge = knowledgeText({ posts });
     'src/lib/console/services/documents.ts',
     'src/lib/console/services/invoices.ts',
     'src/lib/console/services/hosting.ts',
-    'src/lib/console/hosting.ts',
+    'src/lib/console/integrations/vercel.ts',
     'src/lib/console/hosting-rules.ts',
     'src/app/admin/projects/[slug]/Hosting.tsx',
     'src/app/admin/invoices/RecordNotice.tsx',

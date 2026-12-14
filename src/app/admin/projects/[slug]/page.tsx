@@ -63,7 +63,7 @@ import { emailedAddresses } from '@/lib/console/updates';
 import { Hosting } from './Hosting';
 import { hostingFacts } from '@/lib/console/services/hosting';
 import { suspendNoticeWords } from '@/lib/console/hosting-rules';
-import { vercelConfigured } from '@/lib/console/hosting';
+import { vercelConfigured } from '@/lib/console/integrations/vercel';
 import { ProjectDocuments } from '../../documents/ProjectDocuments';
 import { currencyLabel } from '@/lib/console/currencies';
 import styles from '../../Admin.module.css';

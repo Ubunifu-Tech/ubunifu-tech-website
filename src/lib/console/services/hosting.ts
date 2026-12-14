@@ -8,7 +8,7 @@ import {
   setVercelPaused,
   VERCEL_PROBLEM,
   vercelConfigured,
-} from '@/lib/console/hosting';
+} from '@/lib/console/integrations/vercel';
 import {
   NOTICE_CHANNELS,
   noticeChannelLabel,

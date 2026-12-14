@@ -28,7 +28,7 @@ requireFromHere.cache[serverOnly]!.exports = {};
 const { isOverdue, NOTICE_DAYS, noticeDayProblem, pauseAllowedFrom, pauseStanding, standingNotice, VERCEL_PROJECT_ID } = await import(
   '../src/lib/console/hosting-rules'
 );
-const { findVercelProject, setVercelPaused, vercelConfigured } = await import('../src/lib/console/hosting');
+const { findVercelProject, setVercelPaused, vercelConfigured } = await import('../src/lib/console/integrations/vercel');
 
 const failures: string[] = [];
 let count = 0;

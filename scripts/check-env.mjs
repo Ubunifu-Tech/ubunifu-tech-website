@@ -20,7 +20,7 @@ const REQUIRED = ['DATABASE_URL', 'CONSOLE_SESSION_SECRET', 'RESEND_API_KEY'];
 const OPTIONAL = {
   ANTHROPIC_API_KEY: 'the chat and the drafting assistant are switched off',
   BLOB_READ_WRITE_TOKEN: 'file uploads are switched off',
-  VERCEL_ACCESS_TOKEN: 'hosting cannot be paused or resumed from the console',
+  VERCEL_ACCESS_TOKEN: 'websites on Vercel cannot be linked, stopped or resumed from the console',
   WHM_HOST: 'the console is not connected to the hosting server, and Settings, Hosting says so',
   CRON_SECRET: 'the daily read of the hosting server (/api/cron/services) answers 401 and nothing is kept up to date',
 };
@@ -36,6 +36,13 @@ for (const [name, effect] of Object.entries(OPTIONAL)) {
 if ((process.env.WHM_HOST ?? '').trim() === 'fake') {
   console.error(
     '\n[env] WHM_HOST is "fake", the stand-in server, in the Production environment. Set it to the real server or leave it empty.\n',
+  );
+  process.exit(1);
+}
+// The same for the stand-in for Vercel.
+if ((process.env.VERCEL_ACCESS_TOKEN ?? '').trim() === 'fake') {
+  console.error(
+    '\n[env] VERCEL_ACCESS_TOKEN is "fake", the stand-in for Vercel, in the Production environment. Set a real token or leave it empty.\n',
   );
   process.exit(1);
 }

@@ -1,12 +1,14 @@
 import 'server-only';
 import { readProtectedDomains } from '@/lib/console/service-rules';
 import { createFakeWhm, defaultStateFile, FAKE_HOST, readFaults, type FakeFault } from './fake-whm';
-import type { HostingProvider, ProviderProblem, ProviderResult } from './types';
+import type { AppPlatformClient, AppPlatformName, HostingProvider, ProviderProblem, ProviderResult } from './types';
+import { vercelClient } from './vercel';
 import { createWhm, whmFromEnv, whmSettings } from './whm';
 
 /**
  * Where every outside system the console talks to is reached from. Today
- * that is one hosting server; a registrar and a payment gateway will follow.
+ * that is one hosting server and Vercel; Railway, a registrar and a payment
+ * gateway will follow.
  *
  * WHM_HOST names the server. Empty means there is none, and every call says
  * so. "fake" means the stand-in in fake-whm.ts, which is refused when
@@ -63,6 +65,22 @@ export function hostingProvider(server = 'primary'): HostingProvider {
   }
   if (connection.kind !== 'whm') return unconfigured;
   return whmFromEnv() ?? unconfigured;
+}
+
+const unconfiguredPlatform = new Proxy({} as AppPlatformClient, {
+  get: (_target, name) => (name === 'then' || typeof name === 'symbol' ? undefined : async () => NOT_CONFIGURED),
+});
+
+/**
+ * The client for a platform that runs websites and apps, and the team or
+ * workspace on it. There is one of each today, "primary"; the key is a
+ * column on HostedApp so a second is not a migration. Railway answers
+ * not_configured until phase 8.
+ */
+export function appPlatform(platform: AppPlatformName, account = 'primary'): AppPlatformClient {
+  if (account !== 'primary') return unconfiguredPlatform;
+  if (platform === 'vercel') return vercelClient();
+  return unconfiguredPlatform;
 }
 
 /**

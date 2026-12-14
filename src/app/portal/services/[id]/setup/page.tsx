@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireClient } from '@/lib/console/auth';
 import { readSession } from '@/lib/console/session';
-import { clientMailSettings } from '@/lib/console/services/client-services';
+import { clientMailSettings } from '@/lib/console/services/client-mailboxes';
 import { Callout } from '@/components/console/Callout';
 import { CopyValue } from '@/components/services/MailboxControls';
 import styles from '../../../Portal.module.css';

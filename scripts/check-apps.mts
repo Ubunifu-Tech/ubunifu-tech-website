@@ -483,6 +483,7 @@ async function serviceCases(url: string) {
     env({ VERCEL_ACCESS_TOKEN: undefined });
     const unchecked = await link(admin, 'prj_notCheckedYet01');
     expect('link: without the token a well-formed id is kept, unchecked', [unchecked.ok, unchecked.message], [true, 'Saved. It will be checked with Vercel once the access token is set.']);
+    expect('link: with no project the website takes the client’s name', (await db.managedService.findUnique({ where: { id: unchecked.ok ? unchecked.serviceId : '' }, select: { label: true } }))?.label, 'Move Client');
     expect('link: without the token a name is not enough', await said(link(admin, 'some-site')), 'Enter the project id from Vercel. It starts with prj_.');
     env({ VERCEL_ACCESS_TOKEN: 'fake' });
     expect('unlink: not by a member without the permission', await said(apps.unlinkWebsite({ staff: member, serviceId: linkedId })), NO_PERMISSION);
@@ -494,8 +495,12 @@ async function serviceCases(url: string) {
       (await db.managedService.findUnique({ where: { id: linkedId }, select: { isActive: true } }))?.isActive,
       (await db.hostedApp.findFirst({ where: { externalId: 'prj_fakeMwangaSite0001' }, select: { status: true } }))?.status,
     ], [false, 'removed']);
-    const again = await link(admin, 'prj_fakeMwangaSite0001');
-    expect('link: once unlinked it can be linked again, keeping its row', [again.ok, await db.hostedApp.count({ where: { externalId: 'prj_fakeMwangaSite0001' } })], [true, 1]);
+    const twice = await Promise.all([link(admin, 'prj_fakeMwangaSite0001'), link(admin, 'prj_fakeMwangaSite0001')]);
+    expect('link: once unlinked it can be linked again, keeping its row, and two presses link it once', [
+      twice.filter((each) => each.ok).length,
+      await db.hostedApp.count({ where: { externalId: 'prj_fakeMwangaSite0001' } }),
+      await db.managedService.count({ where: { clientId: 'mv_client', kind: 'website', isActive: true, hostedApps: { none: {} } } }),
+    ], [1, 1, 0]);
 
     // ── The portal: another client's website is not found, and nothing of the platform shows.
     const session = async (clientId: string, isPrimary: boolean, email: string) => {

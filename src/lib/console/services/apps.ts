@@ -77,8 +77,8 @@ export async function unlinkedProjects(staff: StaffActor): Promise<ServiceResult
 /**
  * Links a Vercel project to a client as a website. With the token set, the
  * id is looked up on Vercel and a project name is accepted in its place.
- * The website takes its project's name, or "Website for" the client when it
- * has none: the client reads it, so never Vercel's name or id for it.
+ * The website takes its project's name, or the client's when it has none:
+ * the client reads it, so never Vercel's name or id for it.
  */
 export async function linkWebsite(
   input: Common & { projectId: string; vercelProject: string },
@@ -125,7 +125,7 @@ export async function linkWebsite(
   }
 
   // The client reads the label, so never the platform's name or id for it.
-  const label = project?.name ?? `Website for ${checked.client.name}`;
+  const label = project?.name ?? checked.client.name;
   const now = new Date();
   // Found paused: kept as it is, and said so. Resume brings it back.
   const part = {
@@ -159,7 +159,12 @@ export async function linkWebsite(
         select: { id: true },
       });
       if (before) {
-        await tx.hostedApp.update({ where: { id: before.id }, data: { ...part, managedServiceId: service.id } });
+        // Only while it is still unlinked: a second press that got here first has it.
+        const taken = await tx.hostedApp.updateMany({
+          where: { id: before.id, status: 'removed' },
+          data: { ...part, managedServiceId: service.id },
+        });
+        if (taken.count !== 1) throw new Changed();
       } else {
         await tx.hostedApp.create({
           data: { ...part, managedServiceId: service.id, platform: 'vercel', account: 'primary', externalId: found.id },
@@ -172,7 +177,7 @@ export async function linkWebsite(
           action: 'service.linked',
           entityType: 'ManagedService',
           entityId: service.id,
-          summary: `${label.endsWith(checked.client.name) ? label : `${label}, for ${checked.client.name}`}, linked to ${found.name} on Vercel${
+          summary: `${label === checked.client.name ? label : `${label}, for ${checked.client.name}`}, linked to ${found.name} on Vercel${
             checked.fee ? `, billed by ${checked.fee.label}` : ', not billed'
           }`,
           metadata: { platform: 'vercel', externalId: found.id, checked: found.checked },
@@ -190,7 +195,9 @@ export async function linkWebsite(
       serviceId,
     };
   } catch (error) {
-    if (uniqueClash(error)) return { ok: false, message: 'That Vercel project is already linked to a service here.', field: 'vercelProject' };
+    if (uniqueClash(error) || error instanceof Changed) {
+      return { ok: false, message: 'That Vercel project is already linked to a service here.', field: 'vercelProject' };
+    }
     throw error;
   }
 }

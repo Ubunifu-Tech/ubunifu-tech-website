@@ -1233,6 +1233,10 @@ Recommended here, and the owner's to confirm before the phase named:
    Vercel the console's own project is already refused by id; a separate
    team for client sites is safer and costs a second plan. The research has
    the prices.
+   **Decided, 14 December 2026:** yes to a separate workspace for client
+   apps on Railway. Client sites on Vercel stay in the present team, where
+   the console's own project is refused by id; a second team there is still
+   open.
 5. **What can be stopped for which invoice** (before phase 6 ships). Today a
    site on Vercel can be paused for any overdue invoice on its project,
    which includes the invoice for building it, while a hosting or email
@@ -1735,8 +1739,7 @@ Built. Where it differs from the text above:
 - Unlinking is in the service's menu and is refused while the website is
   stopped or billed; it marks the service inactive and its part removed, and
   changes nothing on Vercel. Remove is not offered for a website. A website
-  linked with no project is called "Website for" the client, never by the
-  Vercel name. A Vercel project already paused when it is linked is stored as
+  linked with no project takes the client's name, never the Vercel name. A Vercel project already paused when it is linked is stored as
   stopped, with no invoice.
 - Settings, Hosting was not renamed to Platforms; it gained a "Vercel, for
   websites" table (connection, team, the project that is never linked or

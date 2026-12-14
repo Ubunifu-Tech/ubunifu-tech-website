@@ -144,7 +144,7 @@ export default async function PortalService({
             },
           ]
         : []),
-      { label: 'Last updated', value: website.lastUpdated ? formatDate(website.lastUpdated) : 'Not read yet' },
+      ...(website.lastUpdated ? [{ label: 'Last updated', value: formatDate(website.lastUpdated) }] : []),
       { label: 'Renews', value: row.renews ? formatDate(row.renews) : 'Not set' },
       { label: 'Looked after by', value: 'Ubunifu' },
     );

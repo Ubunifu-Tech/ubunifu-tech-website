@@ -246,7 +246,7 @@ export function NewServiceForm({
           <fieldset className={forms.section}>
             <legend className={forms.sectionTitle}>The website</legend>
             <div className={forms.grid}>
-              <SelectField name="projectId" label="Project" value={projectId} onChange={setProjectId} invalid={invalid('projectId')} disabled={pending} hint="The website takes the project’s name, which the client sees.">
+              <SelectField name="projectId" label="Project" value={projectId} onChange={setProjectId} invalid={invalid('projectId')} disabled={pending} hint="The client sees this project’s name as the website’s name, or their own name with no project.">
                 <option value="">None</option>
                 {projects.map((option) => (
                   <option key={option.id} value={option.id}>

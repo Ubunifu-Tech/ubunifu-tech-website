@@ -260,7 +260,7 @@ way and on the same page as a hosting account.
 
 - **Link**: anyone with the Services permission chooses Add a service, then
   "Website on Vercel", the project it belongs to (the client sees the
-  project's name; with none, "Website for" the client) and the Vercel project.
+  project's name; with none, the client's own name) and the Vercel project.
   With `VERCEL_ACCESS_TOKEN` set the list comes from Vercel; without it an id
   is typed and kept unchecked. The project this console runs on
   (`VERCEL_PROJECT_ID`) and a project already linked are refused. Nothing

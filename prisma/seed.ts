@@ -307,7 +307,10 @@ async function seedNifuate(ownerId: string) {
   const domainLine = await db.lineItem.findFirst({
     where: { projectId: project.id, label: 'Domain name' },
   });
-  await db.managedService.deleteMany({ where: { projectId: project.id } });
+  // Made again on every run, except a service a hosting account holds: the
+  // account is real on the server (or the stand-in), and its row keeps the
+  // service in place. Those are left exactly as they are.
+  await db.managedService.deleteMany({ where: { projectId: project.id, hostingAccount: { is: null } } });
   await db.managedService.create({
     data: {
       clientId: client.id,

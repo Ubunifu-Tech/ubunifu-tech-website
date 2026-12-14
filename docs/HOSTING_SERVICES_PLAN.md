@@ -814,6 +814,19 @@ Done when: `npm run check` passes; with `WHM_HOST=fake` the settings page says
 what the connection can do; with `WHM_HOST` empty it says it is not set up and
 nothing else on the site changes.
 
+Built. Where it differs from the text above: `capabilities()` answers with
+the list of privileges the token holds, and `service-rules.ts` says what each
+is for; a service has one more state, removed; saving the limits on Settings,
+Hosting is written to Activity as `settings.hosting_saved`; saved role
+permissions now record which permissions the form showed, so a permission
+added later takes its default until an owner saves the form again;
+`CRON_SECRET` waits for phase 5.
+
+One thing for phase 2 to settle: `prisma/seed.ts` deletes the seeded
+client's managed service on every run, and a hosting account now holds its
+service in place, so the seed must stop doing that before an account is
+linked to that service.
+
 ### Phase 2: the console
 
 - `services/managed-services.ts`, `services/mailboxes.ts`.
@@ -886,7 +899,23 @@ reseller account exists, before any client is put on it:
 5. Suspend and resume the test account. Confirm what a sender sees while it is
    suspended, and put that sentence in the warning.
 6. Compare every answer with section 4. Where the real server differs, fix
-   `whm.ts` and the stand-in together, and add the case to the check.
+   `whm.ts` and the stand-in together, and add the case to the check. Phase 1
+   was written from cPanel's published description alone, so these in
+   particular are still to be seen on a real server:
+   - every call is accepted as a POST;
+   - a bad token is answered with a 403 and no `metadata`;
+   - whether a cPanel function that fails also sets WHM's `metadata.result`
+     to 0;
+   - the shape of the `myprivs` answer, and whether `listaccts` leaves out
+     `acct` when there are no accounts;
+   - how disk limits are written (`1000M`), and the units `StatsBar` uses;
+   - the sentence `verify_new_username` gives for a name that is taken, and
+     the one for a weak password;
+   - that a generated 20-character password passes the server's strength
+     setting;
+   - the "Main Account" row in the mailbox list;
+   - how `create_user_session` words a refusal for an account that is not
+     ours.
 7. Remove the test account.
 
 ---

@@ -9,6 +9,7 @@ import { ProfileMenu } from '@/components/console/ProfileMenu';
 import { getClientActor } from '@/lib/console/auth';
 import { db } from '@/lib/db';
 import { awaitingSignature, liveInvoice, liveTicket } from '@/lib/console/live';
+import { clientServiceList, needingClient } from '@/lib/console/services/client-services';
 import { PortalNav, type PortalCounts } from './PortalNav';
 import styles from './Portal.module.css';
 
@@ -37,9 +38,12 @@ const ENTRANCE = /^\/portal\/(sign-in|reset|link)(\/|\?|$)/;
  * Signing is the main contact's to do, so a colleague is not counted a
  * document they cannot sign, the same rule the documents page follows.
  */
-async function countsFor(clientId: string, signs: boolean): Promise<PortalCounts> {
+async function countsFor(
+  actor: NonNullable<Awaited<ReturnType<typeof getClientActor>>>,
+): Promise<{ counts: PortalCounts; hasServices: boolean }> {
+  const { clientId, isPrimary: signs } = actor;
   try {
-    const [documents, invoices, requests] = await Promise.all([
+    const [documents, invoices, requests, services] = await Promise.all([
       signs
         ? db.document.count({
             where: { project: { clientId, deletedAt: null }, ...awaitingSignature(new Date()) },
@@ -49,11 +53,15 @@ async function countsFor(clientId: string, signs: boolean): Promise<PortalCounts
         where: { clientId, ...liveInvoice, status: { in: ['sent', 'overdue', 'part_paid'] } },
       }),
       db.ticket.count({ where: { clientId, ...liveTicket, status: 'waiting_on_client' } }),
+      clientServiceList(actor),
     ]);
-    return { documents, invoices, requests };
+    return {
+      counts: { documents, invoices, requests, services: needingClient(services) },
+      hasServices: services.length > 0,
+    };
   } catch {
     // Numbers are a courtesy. The pages still load and say it themselves.
-    return { documents: 0, invoices: 0, requests: 0 };
+    return { counts: { documents: 0, invoices: 0, requests: 0, services: 0 }, hasServices: false };
   }
 }
 
@@ -84,7 +92,7 @@ export default async function PortalLayout({ children }: { children: React.React
   const path = (await headers()).get('x-portal-path') ?? '';
   if (!actor || !actor.isActivated || ENTRANCE.test(path)) return <>{children}</>;
 
-  const counts = await countsFor(actor.clientId, actor.isPrimary);
+  const { counts, hasServices } = await countsFor(actor);
 
   return (
     <div className={styles.shell}>
@@ -96,7 +104,7 @@ export default async function PortalLayout({ children }: { children: React.React
               Ubunifu <span className={styles.org}>{actor.clientName}</span>
             </span>
           </Link>
-          <PortalNav counts={counts} />
+          <PortalNav counts={counts} hasServices={hasServices} />
           <div className={styles.account}>
             <ProfileMenu
               name={actor.name}

@@ -118,10 +118,6 @@
   line-height: 1.18;
 }
 
-.headingAccent {
-  color: var(--accent-deep);
-}
-
 .lead {
   margin: var(--space-2) 0 0;
   max-width: 60ch;
@@ -671,8 +667,8 @@
   line-height: 1.5;
 }
 
-/* A phone: the sections move to their own row below the brand and wrap onto
-   a second row when they do not fit, so every one of them stays in sight. */
+/* A phone: the sections move to their own row below the brand and stay on
+   that one row, which scrolls sideways when they do not all fit. */
 @media (max-width: 48rem) {
   .barInner {
     flex-wrap: wrap;
@@ -682,11 +678,16 @@
 
   .nav {
     order: 3;
-    flex-wrap: wrap;
-    row-gap: 0.25rem;
     width: 100%;
     margin: 0;
     padding: 0 0 0.25rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+  }
+
+  .nav::-webkit-scrollbar {
+    display: none;
   }
 
   .page {
@@ -962,4 +963,208 @@
   align-items: center;
   gap: var(--space-3);
   margin-bottom: var(--space-6);
+}
+
+/* ── A page with actions beside its title ──────── */
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.titleRow > :first-child {
+  min-width: 0;
+}
+
+.headActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The few words under a title: a status, a plan, a date. */
+.metaLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-3) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-small);
+  line-height: 1.5;
+}
+
+/* A line inside a table's frame, under its toolbar: what applies to all of it. */
+.frameNote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-4);
+  padding: 0 var(--space-5) var(--space-4);
+  color: var(--text-secondary);
+  font-size: var(--font-size-small);
+  line-height: 1.6;
+}
+
+.frameNote > p {
+  margin: 0;
+  max-width: 60ch;
+}
+
+/* The bottom of a frame that has no table under its toolbar. */
+.frameBody {
+  padding: 0 var(--space-5) var(--space-5);
+}
+
+@media (max-width: 40rem) {
+  .frameNote,
+  .frameBody {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+}
+
+/* Home's next actions, as plain buttons under the greeting. */
+.shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+}
+
+.stack > section[aria-label] {
+  margin-bottom: 0;
+}
+
+/* An item we asked the client for: one row saying what and whether it is
+   done, which opens to answer it. */
+.needDetails > .needSummary {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-1) 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+.needDetails > .needSummary::-webkit-details-marker {
+  display: none;
+}
+
+.needSummary::after {
+  content: '';
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-top: 0.5rem;
+  border-right: 1.5px solid var(--text-tertiary);
+  border-bottom: 1.5px solid var(--text-tertiary);
+  transform: rotate(45deg);
+  transition: transform var(--transition-fast);
+}
+
+.needDetails[open] > .needSummary::after {
+  transform: rotate(225deg);
+  margin-top: 0.75rem;
+}
+
+.needSummary > span:last-of-type {
+  flex: none;
+}
+
+.needSummaryText {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.needWhat {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--font-size-small);
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+
+.needDetails[open] .needWhat {
+  display: block;
+}
+
+.needBody {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+}
+
+/* An on/off switch in a table row: the main contact's "Can manage email". */
+.switchForm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.switch {
+  position: relative;
+  flex: none;
+  width: 2.25rem;
+  height: 1.25rem;
+  padding: 0;
+  border: 1px solid var(--border-active);
+  border-radius: var(--radius-pill);
+  background: var(--tone-neutral-bg);
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.switch[aria-checked='true'] {
+  border-color: var(--accent-deep);
+  background: var(--accent-deep);
+}
+
+.switch:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.switchKnob {
+  position: absolute;
+  top: 0.125rem;
+  left: 0.125rem;
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+  transition: transform var(--transition-fast);
+}
+
+.switch[aria-checked='true'] .switchKnob {
+  transform: translateX(1rem);
+}
+
+.switchWord {
+  color: var(--text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.switchError {
+  flex-basis: 100%;
+  color: var(--danger);
+  font-size: var(--font-size-small);
 }

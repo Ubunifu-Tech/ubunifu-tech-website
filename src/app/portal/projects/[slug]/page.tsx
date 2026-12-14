@@ -46,6 +46,21 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   return { title: project?.name ?? 'Project' };
 }
 
+/** Whether an item asked of the client is done, in a word. */
+function itemWord(status: string): string {
+  if (status === 'waived') return 'No longer needed';
+  if (status === 'received') return 'Received';
+  if (status === 'blocked') return 'On hold';
+  return 'Needed';
+}
+
+function itemTone(status: string): string {
+  if (status === 'waived') return '';
+  if (status === 'received') return forms.badgeGood;
+  if (status === 'blocked') return forms.badgeBad;
+  return forms.badgeWarn;
+}
+
 export default async function PortalProject({
   params,
   searchParams,
@@ -278,8 +293,8 @@ export default async function PortalProject({
   return (
     <main className={styles.page}>
       <div className={styles.pageHead}>
-        <Link href="/" className={styles.backLink}>
-          ← Your projects
+        <Link href="/projects" className={styles.backLink}>
+          ← Projects
         </Link>
         <h1 className={styles.heading}>{project.name}</h1>
         {project.summary && <p className={styles.lead}>{project.summary}</p>}
@@ -350,7 +365,7 @@ export default async function PortalProject({
           )}
 
           {project.assetRequests.length > 0 && (
-            <section className={forms.card}>
+            <section id="needed" className={forms.card}>
               <div className={forms.cardHeader}>
                 <h2 className={forms.cardTitle}>What we need from you</h2>
                 <span className={forms.cardMeta}>
@@ -369,84 +384,71 @@ export default async function PortalProject({
                   const showUpload = canUpload && !waived;
                   return (
                     <li key={request.id} className={styles.needItem}>
-                      <span className={styles.itemStatus}>
-                        <span className={styles.needTitle}>{request.title}</span>
-                        <span
-                          className={`${forms.badge} ${
-                            waived
-                              ? ''
-                              : request.status === 'received'
-                                ? forms.badgeGood
-                                : request.status === 'blocked'
-                                  ? forms.badgeBad
-                                  : forms.badgeWarn
-                          }`}
-                        >
-                          {waived
-                            ? 'No longer needed'
-                            : request.status === 'received'
-                              ? 'Received'
-                              : request.status === 'blocked'
-                                ? 'On hold'
-                                : 'Needed'}
-                        </span>
-                      </span>
-                      {request.detail && <p className={styles.projectMeta}>{request.detail}</p>}
+                      <details className={styles.needDetails}>
+                        <summary className={styles.needSummary}>
+                          <span className={styles.needSummaryText}>
+                            <span className={styles.needTitle}>{request.title}</span>
+                            {request.detail && <span className={styles.needWhat}>{request.detail}</span>}
+                          </span>
+                          <span className={`${forms.badge} ${itemTone(request.status)}`}>{itemWord(request.status)}</span>
+                        </summary>
+                        <div className={styles.needBody}>
+                          {!waived && showAnswer && (
+                            <AnswerBox
+                              assetRequestId={request.id}
+                              response={request.response}
+                              canAttach={showUpload}
+                            />
+                          )}
+                          {waived && request.response && (
+                            <div className={styles.answer}>
+                              <p className={styles.answerText}>{request.response}</p>
+                            </div>
+                          )}
 
-                      {!waived && showAnswer && (
-                        <AnswerBox
-                          assetRequestId={request.id}
-                          response={request.response}
-                          canAttach={showUpload}
-                        />
-                      )}
-                      {waived && request.response && (
-                        <div className={styles.answer}>
-                          <p className={styles.answerText}>{request.response}</p>
+                          {request.uploads.length > 0 && (
+                            <ul className={styles.fileList}>
+                              {request.uploads.map((file) => (
+                                <li key={file.id} className={styles.fileRow}>
+                                  <a href={`/files/${file.id}`}>{file.filename}</a>
+                                  <span className={styles.fileMeta}>
+                                    {fileSize(file.sizeBytes)} · sent {formatDate(file.createdAt)}
+                                  </span>
+                                  <RemoveFile fileId={file.id} filename={file.filename} />
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+
+                          {!waived && request.status !== 'received' && people.length > 2 && (
+                            <ItemOwner
+                              id={request.id}
+                              title={request.title}
+                              assigneeId={request.assigneeId ?? ''}
+                              people={people}
+                            />
+                          )}
+
+                          {showUpload && (
+                            <UploadBox
+                              assetRequestId={request.id}
+                              accept={UPLOAD_ACCEPT}
+                              maxBytes={MAX_UPLOAD_BYTES}
+                              hint={`${ALLOWED_LABEL}, up to ${fileSize(MAX_UPLOAD_BYTES)} each. You can choose several at once.`}
+                              email={org.email}
+                              more={request.uploads.length > 0}
+                            />
+                          )}
                         </div>
-                      )}
-
-                      {request.uploads.length > 0 && (
-                        <ul className={styles.fileList}>
-                          {request.uploads.map((file) => (
-                            <li key={file.id} className={styles.fileRow}>
-                              <a href={`/files/${file.id}`}>{file.filename}</a>
-                              <span className={styles.fileMeta}>
-                                {fileSize(file.sizeBytes)} · sent {formatDate(file.createdAt)}
-                              </span>
-                              <RemoveFile fileId={file.id} filename={file.filename} />
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-
-                      {!waived && request.status !== 'received' && people.length > 2 && (
-                        <ItemOwner
-                          id={request.id}
-                          title={request.title}
-                          assigneeId={request.assigneeId ?? ''}
-                          people={people}
-                        />
-                      )}
-
-                      {showUpload && (
-                        <UploadBox
-                          assetRequestId={request.id}
-                          accept={UPLOAD_ACCEPT}
-                          maxBytes={MAX_UPLOAD_BYTES}
-                          hint={`${ALLOWED_LABEL}, up to ${fileSize(MAX_UPLOAD_BYTES)} each. You can choose several at once.`}
-                          email={org.email}
-                          more={request.uploads.length > 0}
-                        />
-                      )}
+                      </details>
                     </li>
                   );
                 })}
               </ul>
               <p className={styles.note}>
                 {canUpload
-                  ? 'Write your answer or attach a file for each item.'
-                  : `Write your answer for each item, or email files to ${org.email}.`}
+                  ? 'Open an item to answer it or attach a file.'
+                  : `Open an item to answer it, or email files to ${org.email}.`}
               </p>
             </section>
           )}

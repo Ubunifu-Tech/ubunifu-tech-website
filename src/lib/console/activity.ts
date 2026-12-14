@@ -104,6 +104,7 @@ const ACTION_LABELS = {
   'client.contact_made_main': 'Main contact changed',
   'client.password_changed': 'Client changed their password',
   'client.password_change.failed': 'Password change refused: the current password was wrong',
+  'client.reauth_failed': 'Password asked for again was wrong',
   'ticket.client_replied': 'Client replied to a request',
   'client.contact_added': 'Contact added',
   'staff.details_saved': 'Team member details changed',
@@ -376,6 +377,8 @@ const SERVICE_ACTIONS = ['service.', 'hosting_account.', 'mailbox.'];
 /** Emails that carry amounts, and emails about documents, by template. */
 const MONEY_EMAILS = ['invoice_', 'receipt_', 'refund_'];
 const DOCUMENT_EMAILS = ['document_'];
+/** The emails to a main contact about a mailbox: their address is in the subject. */
+const SERVICE_EMAILS = ['mailbox_'];
 
 /**
  * What this person may not see of the record: lines by action prefix, and
@@ -392,7 +395,11 @@ export function hiddenFrom(staff: StaffActor): { actions: string[]; emails: stri
       // The server connection is an owner's page, and so are its lines.
       ...(staff.role === 'owner' ? [] : ['settings.hosting_saved']),
     ],
-    emails: [...(can(staff, 'invoices') ? [] : MONEY_EMAILS), ...(mayDocs ? [] : DOCUMENT_EMAILS)],
+    emails: [
+      ...(can(staff, 'invoices') ? [] : MONEY_EMAILS),
+      ...(mayDocs ? [] : DOCUMENT_EMAILS),
+      ...(can(staff, 'services') ? [] : SERVICE_EMAILS),
+    ],
   };
 }
 

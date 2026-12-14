@@ -5,6 +5,7 @@ import { can, recordAudit, type StaffActor } from '@/lib/console/auth';
 import { hostingProvider, problemSentence, protectedDomains } from '@/lib/console/integrations';
 import type { HostingProvider } from '@/lib/console/integrations/types';
 import { NO_PERMISSION } from '@/lib/console/permissions';
+import { tellMainContact } from './mailbox-notice';
 import {
   cleanNote,
   formatMegabytes,
@@ -30,7 +31,11 @@ import {
  *
  * A new or reset password is made here, sent to the server in a POST body,
  * and handed back once in the result for the person who asked. It is not
- * stored, logged or written to Activity.
+ * stored, logged or written to Activity. A reset or a removal is emailed to
+ * the client's main contact, saying who and when (rule 15).
+ *
+ * The portal's own mailbox actions are in client-services.ts, with the
+ * client's rules; both use the same pure rules and the same provider.
  */
 
 export type MailboxResult<Extra = object> = ({ ok: true; message: string } & Extra) | { ok: false; message: string };
@@ -38,7 +43,9 @@ export type MailboxResult<Extra = object> = ({ ok: true; message: string } & Ext
 /** A password shown once: the address it opens, and the password. */
 export type ShownOnce = { address: string; password: string };
 
-type Usable = { ok: true; serviceId: string; username: string; domain: string; server: string; provider: HostingProvider } | { ok: false; message: string };
+type Usable =
+  | { ok: true; serviceId: string; clientId: string; username: string; domain: string; server: string; provider: HostingProvider }
+  | { ok: false; message: string };
 
 /**
  * The account behind a service, if a mailbox may be touched on it now: the
@@ -49,7 +56,7 @@ async function usableAccount(staff: StaffActor, serviceId: string): Promise<Usab
   if (!can(staff, 'services')) return { ok: false, message: NO_PERMISSION };
   const account = await db.hostingAccount.findFirst({
     where: { managedServiceId: serviceId, managedService: { isActive: true }, client: { deletedAt: null } },
-    select: { username: true, domain: true, server: true, status: true },
+    select: { clientId: true, username: true, domain: true, server: true, status: true },
   });
   if (!account) return { ok: false, message: 'This service has no hosting account.' };
   if (isProtectedDomain(account.domain, protectedDomains())) return { ok: false, message: PROTECTED_DOMAIN };
@@ -158,6 +165,13 @@ export async function resetMailboxPassword(input: {
   const set = await account.provider.setMailboxPassword(account.username, checked.address, password);
   if (!set.ok) return { ok: false, message: problemSentence(set) };
   await audit(input.staff, input.serviceId, 'mailbox.password_reset', checked.address);
+  await tellMainContact({
+    clientId: account.clientId,
+    serviceId: input.serviceId,
+    address: checked.address,
+    change: 'password_reset',
+    by: { side: 'staff', name: input.staff.name },
+  });
   return { ok: true, message: 'Reset.', address: checked.address, password };
 }
 
@@ -221,5 +235,12 @@ export async function removeMailbox(input: {
   if (!gone.ok) return { ok: false, message: problemSentence(gone) };
   await recount(input.serviceId, -1);
   await audit(input.staff, input.serviceId, 'mailbox.removed', checked.address);
+  await tellMainContact({
+    clientId: account.clientId,
+    serviceId: input.serviceId,
+    address: checked.address,
+    change: 'removed',
+    by: { side: 'staff', name: input.staff.name },
+  });
   return { ok: true, message: `${checked.address} and its mail are removed.` };
 }

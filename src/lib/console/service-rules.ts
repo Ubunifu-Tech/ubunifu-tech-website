@@ -478,6 +478,98 @@ export function cleanNote(text: string): string {
   return text.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
 }
 
+// ── The portal ──────────────────────────────────────────────────────────────
+
+/**
+ * Whether a client's own people may remove a mailbox themselves, where the
+ * service is theirs to manage. The owner has not decided (plan, section 2,
+ * question 2), so it is off: the portal offers "Ask us to remove it", which
+ * raises a request with the address in it. On, the person types the address
+ * and gives their portal password again, as the plan describes.
+ */
+export const CLIENTS_MAY_REMOVE_MAILBOXES = false;
+
+/** How long a portal password given again counts for (rule 12). */
+export const REAUTH_MINUTES = 15;
+
+/** Whether a session proved its password recently enough to reset, remove or open cPanel. */
+export function recentlyConfirmed(reauthAt: Date | null | undefined, now: Date): boolean {
+  if (!reauthAt) return false;
+  const age = now.getTime() - reauthAt.getTime();
+  return age >= 0 && age < REAUTH_MINUTES * 60_000;
+}
+
+/**
+ * The limits on what one portal contact does to services (rule 16), counted
+ * per contact in RateLimitHit by a check that refuses when it cannot count.
+ */
+export const PORTAL_LIMITS = {
+  changes: { bucket: 'portal-service-change', limit: 20, windowMinutes: 60 },
+  removals: { bucket: 'portal-service-removal', limit: 5, windowMinutes: 24 * 60 },
+  cpanel: { bucket: 'portal-service-cpanel', limit: 10, windowMinutes: 60 },
+  password: { bucket: 'portal-service-password', limit: 5, windowMinutes: 15 },
+} as const;
+
+/** The states that put a service in front of the client: theirs to act on or ask about. */
+export const NEEDS_CLIENT: readonly ServiceStateKey[] = ['suspended', 'past_renewal', 'over_storage'];
+
+/**
+ * Who may manage a service in the portal: the main contact always, a
+ * colleague when the main contact has given them the switch.
+ */
+export function contactMayManage(contact: { isPrimary: boolean; canManageServices: boolean }): boolean {
+  return contact.isPrimary || contact.canManageServices;
+}
+
+/**
+ * A plan's name as a client reads it: the server's "ubunifu_business" is
+ * "Business". The reseller's prefix is ours, not theirs, and so are the
+ * underscores.
+ */
+export function planWords(plan: string | null): string | null {
+  if (!plan) return null;
+  const words = plan.replace(/^[a-z0-9]+_(?=.)/i, '').replace(/[_-]+/g, ' ').trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : null;
+}
+
+/** Who looks after a service, as the Services table says it. */
+export function lookedAfterBy(selfService: boolean): string {
+  return selfService ? 'You and Ubunifu' : 'Ubunifu';
+}
+
+/**
+ * What a client is told when the server says no. The server's own sentence
+ * is passed on only where it is about what they typed (invalid, conflict);
+ * anything else is said in our words, since it is about the server or the
+ * token, which are ours to fix.
+ */
+/**
+ * Why a page could not read the server, for a client. Nothing was being
+ * changed, so it says nothing about changes or requests, and never the
+ * server's own words.
+ */
+export function clientReadSentence(problem: string): string {
+  return problem === 'unreachable'
+    ? 'The server that holds your email is not answering just now.'
+    : 'The server did not give us your account just now.';
+}
+
+export function clientProblemSentence(result: { problem: string; detail?: string }): string {
+  const said = result.detail?.trim();
+  switch (result.problem) {
+    case 'invalid':
+      return said ? `That was not accepted: ${/[.!?]$/.test(said) ? said : `${said}.`}` : 'That was not accepted. Check what you typed and try again.';
+    case 'conflict':
+      return said ? `That is already taken: ${/[.!?]$/.test(said) ? said : `${said}.`}` : 'That is already taken. Choose another.';
+    case 'unreachable':
+      return 'The server that holds your email is not answering just now. Nothing was changed. Try again in a few minutes.';
+    case 'not_found':
+      return 'The server could not find that. Reload the page to see how things stand now.';
+    default:
+      return 'This could not be done from here just now. Nothing was changed. Raise a request and we will do it for you.';
+  }
+}
+
 /**
  * One mailbox's state, in the same words as a service's: storage first,
  * then whether anyone can sign in to it.

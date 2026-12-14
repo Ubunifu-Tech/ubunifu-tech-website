@@ -60,7 +60,8 @@ export type Later = (task: () => Promise<void>) => void;
 
 // ── Reading ─────────────────────────────────────────────────────────────────
 
-const ROW = {
+/** What a service row is read with, here and in the portal's own reading of it. */
+export const ROW = {
   id: true,
   kind: true,
   label: true,
@@ -108,7 +109,7 @@ const ROW = {
   },
 } satisfies Prisma.ManagedServiceSelect;
 
-type Row = Numbers<Prisma.ManagedServiceGetPayload<{ select: typeof ROW }>>;
+export type Row = Numbers<Prisma.ManagedServiceGetPayload<{ select: typeof ROW }>>;
 
 /** The date a service renews: its fee's next date when a fee bills it, else its own. */
 export function renewsOn(row: Pick<Row, 'renewsAt' | 'lineItem'>): Date | null {
@@ -123,7 +124,7 @@ export function billed(row: Pick<Row, 'lineItem'>): boolean {
 }
 
 /** The one state a row shows, from what is stored: no server is asked. */
-function storedState(row: Row, now: Date): ServiceState {
+export function storedState(row: Row, now: Date): ServiceState {
   const account = row.hostingAccount;
   if (!row.isActive && (!account || account.status === 'removed')) {
     return { key: 'removed', word: 'Removed', tone: 'neutral' };
@@ -268,7 +269,7 @@ export type LiveRead =
       /** Whether Open cPanel can be offered: the token may open sessions. */
       sessions: boolean;
     }
-  | { ok: false; message: string };
+  | { ok: false; message: string; problem: ProviderProblem };
 
 export type ServiceDetail = {
   row: ServiceRow;
@@ -276,6 +277,59 @@ export type ServiceDetail = {
   live: LiveRead | null;
   state: ServiceState;
 };
+
+/**
+ * What the server says about an account now, in three calls at most, side by
+ * side: its summary, its mailboxes, and whether the token may open cPanel.
+ * What was read is kept as the cache the lists show. Used by the console's
+ * page for a service and by the portal's, so both read it the same way.
+ * The caller has already checked who may see it.
+ */
+export async function readAccountLive(current: {
+  id: string;
+  server: string;
+  username: string;
+  plan: string | null;
+}): Promise<{
+  live: LiveRead;
+  cache: {
+    plan: string | null;
+    diskUsedMb: number | null;
+    diskLimitMb: number | null;
+    mailboxCount: number;
+    mailboxLimit: number | null;
+    syncedAt: Date;
+  } | null;
+}> {
+  const provider = hostingProvider(current.server);
+  const [summary, mailboxes, capabilities] = await Promise.all([
+    provider.getAccount(current.username),
+    provider.listMailboxes(current.username),
+    provider.capabilities(),
+  ]);
+  if (!summary.ok) return { live: { ok: false, message: problemSentence(summary), problem: summary.problem }, cache: null };
+  if (!mailboxes.ok) return { live: { ok: false, message: problemSentence(mailboxes), problem: mailboxes.problem }, cache: null };
+  const at = new Date();
+  const cache = {
+    plan: summary.value.plan ?? current.plan,
+    diskUsedMb: summary.value.diskUsedMb === null ? null : Math.round(summary.value.diskUsedMb),
+    diskLimitMb: summary.value.diskLimitMb === null ? null : Math.round(summary.value.diskLimitMb),
+    mailboxCount: mailboxes.value.length,
+    mailboxLimit: summary.value.mailboxLimit,
+    syncedAt: at,
+  };
+  await db.hostingAccount.update({ where: { id: current.id }, data: cache });
+  return {
+    live: {
+      ok: true,
+      at,
+      account: summary.value,
+      mailboxes: mailboxes.value,
+      sessions: capabilities.ok && describePrivileges(capabilities.value.privileges).sessions,
+    },
+    cache,
+  };
+}
 
 /**
  * One service, for its page. An account that is in use is read from the
@@ -303,33 +357,9 @@ export async function serviceDetail(staff: StaffActor, serviceId: string, now = 
   const current = row.hostingAccount;
   let live: LiveRead | null = null;
   if (current && (current.status === 'active' || current.status === 'suspended') && !guarded(current.domain)) {
-    const provider = hostingProvider(current.server);
-    const [summary, mailboxes, capabilities] = await Promise.all([
-      provider.getAccount(current.username),
-      provider.listMailboxes(current.username),
-      provider.capabilities(),
-    ]);
-    if (!summary.ok) live = { ok: false, message: problemSentence(summary) };
-    else if (!mailboxes.ok) live = { ok: false, message: problemSentence(mailboxes) };
-    else {
-      live = {
-        ok: true,
-        at: new Date(),
-        account: summary.value,
-        mailboxes: mailboxes.value,
-        sessions: capabilities.ok && describePrivileges(capabilities.value.privileges).sessions,
-      };
-      const cache = {
-        plan: summary.value.plan ?? current.plan,
-        diskUsedMb: summary.value.diskUsedMb === null ? null : Math.round(summary.value.diskUsedMb),
-        diskLimitMb: summary.value.diskLimitMb === null ? null : Math.round(summary.value.diskLimitMb),
-        mailboxCount: mailboxes.value.length,
-        mailboxLimit: summary.value.mailboxLimit,
-        syncedAt: live.at,
-      };
-      await db.hostingAccount.update({ where: { id: current.id }, data: cache });
-      row = { ...row, hostingAccount: { ...current, ...cache } };
-    }
+    const read = await readAccountLive(current);
+    live = read.live;
+    if (read.cache) row = { ...row, hostingAccount: { ...current, ...read.cache } };
   }
 
   const listed = toListRow(row, now);

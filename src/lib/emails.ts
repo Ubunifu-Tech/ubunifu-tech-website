@@ -523,6 +523,58 @@ export function passwordChangedEmail(input: { name: string; when: Date }): strin
   return shell('The password for your Ubunifu portal was changed.', body);
 }
 
+/**
+ * To a client's main contact when one of their mailboxes has its password
+ * reset or is removed, by anyone, from either side. Resetting a password is
+ * the power to read that mailbox, so it is never done quietly. It says who
+ * and when, and never the password.
+ */
+export function mailboxChangedEmail(input: {
+  name: string;
+  address: string;
+  change: 'password_reset' | 'removed';
+  /** Who did it, as a person reads it: "Baraka Msuya", or "Asha Said at Ubunifu". */
+  who: string;
+  when: Date;
+  url: string;
+}): string {
+  const name = escapeHtml(input.name.split(' ')[0] ?? input.name);
+  const when = new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Africa/Dar_es_Salaam',
+    timeZoneName: 'short',
+  }).format(input.when);
+  const address = `<strong style="color:#1D1B22;">${escapeHtml(input.address)}</strong>`;
+  const what =
+    input.change === 'password_reset'
+      ? `The password for ${address} was reset by ${escapeHtml(input.who)} on ${escapeHtml(when)}. Whoever reads that mailbox needs the new password on every phone and computer they use it on.`
+      : `The mailbox ${address} was removed by ${escapeHtml(input.who)} on ${escapeHtml(when)}, with every message in it.`;
+
+  const body = `
+    <h1 style="margin:0 0 14px;font-size:22px;font-weight:800;letter-spacing:-0.02em;color:#1D1B22;">${
+      input.change === 'password_reset' ? 'A mailbox password was reset' : 'A mailbox was removed'
+    }</h1>
+    <p style="margin:0 0 18px;color:#4A4753;font-size:15px;line-height:1.7;">
+      Hello ${name}. ${what}
+    </p>
+    <p style="margin:0 0 18px;color:#4A4753;font-size:15px;line-height:1.7;">
+      You are told because you are the main contact. If you expected it, there is nothing to do.
+      If you did not, reply to this email straight away and we will look into it.
+    </p>
+    ${button(input.url, 'See your email')}`;
+
+  return shell(
+    input.change === 'password_reset'
+      ? `The password for ${input.address} was reset.`
+      : `${input.address} was removed.`,
+    body,
+  );
+}
+
 /** Sent to the old address when we change the address someone signs in with. */
 export function signInEmailChangedEmail(input: { name: string; newEmail: string }): string {
   const name = escapeHtml(input.name.split(' ')[0] ?? input.name);

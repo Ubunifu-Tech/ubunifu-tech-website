@@ -4,10 +4,11 @@ import { useActionState, useId, useState } from 'react';
 import Link from 'next/link';
 import type { ProjectStatus } from '@/generated/prisma/client';
 import { moveProject, type MoveState } from './actions';
-import { MenuItem, MenuList, MenuNote, RowMenu } from '@/components/console/RowMenu';
+import { MenuDivider, MenuItem, MenuLink, MenuList, MenuNote, RowMenu } from '@/components/console/RowMenu';
 import { RemoveProject } from './RemoveProject';
 import forms from '@/styles/forms.module.css';
 import styles from './StageActions.module.css';
+import page from '../../Admin.module.css';
 
 const INITIAL: MoveState = { status: 'idle' };
 
@@ -42,12 +43,13 @@ const HAND_OFF: Record<FixTab, string> = {
 };
 
 /**
- * The project's next move, in its header: one button for the move that takes
- * it on, a link for the next thing done elsewhere (such as sending the
- * agreement), Mark complete whenever it is on offer, and the rarer moves behind
- * the menu. The expected status travels
- * with the post, so a project someone else moved meanwhile is refused rather
- * than recorded with a history that never happened.
+ * The project's header with its next move: one main button for the step that
+ * takes it on (the move, else the next thing done elsewhere such as sending
+ * the agreement, else Mark complete, else Raise an invoice), and everything
+ * else behind the menu. What the main step warns of is said under the title,
+ * where it is read. The expected status travels with the post, so a project
+ * someone else moved meanwhile is refused rather than recorded with a history
+ * that never happened.
  */
 export function StageActions({
   projectId,
@@ -59,6 +61,8 @@ export function StageActions({
   link,
   canOpen,
   removal,
+  invoice,
+  children,
 }: {
   projectId: string;
   projectSlug: string;
@@ -71,6 +75,10 @@ export function StageActions({
   canOpen: Partial<Record<FixTab, boolean>>;
   /** Offer Remove project last in the menu, for someone who may. */
   removal?: { projectName: string } | null;
+  /** Where Raise an invoice goes, when there is something to bill. */
+  invoice: string | null;
+  /** The title and the facts under it. */
+  children: React.ReactNode;
 }) {
   const formId = useId();
   const [state, action, pending] = useActionState(moveProject, INITIAL);
@@ -100,34 +108,99 @@ export function StageActions({
   const confirming = state.status === 'confirm' && state.to;
   const confirmLabel = [primary, complete, ...others].find((move) => move?.to === state.to)?.label;
 
-  if (!primary && !complete && !link && others.length === 0 && !removal) return null;
+  // One main step; whatever else is on offer goes in the menu.
+  const main: 'primary' | 'link' | 'complete' | 'invoice' | null = primary
+    ? 'primary'
+    : link
+      ? 'link'
+      : complete
+        ? 'complete'
+        : invoice
+          ? 'invoice'
+          : null;
+  const menuLink = link && main !== 'link' ? link : null;
+  const menuComplete = complete && main !== 'complete' ? complete : null;
+  const menuInvoice = invoice && main !== 'invoice' ? invoice : null;
+  const hasMenu = Boolean(menuLink || menuComplete || menuInvoice || others.length > 0 || removal);
+  const moves = Boolean(primary || complete || others.length > 0);
 
   return (
-    <form id={formId} action={action} className={styles.actions}>
-      <input type="hidden" name="projectId" value={projectId} />
-      <input type="hidden" name="expectedFrom" value={status} />
-      {shown.map((value) => (
-        <input key={value} type="hidden" name="shown" value={value} />
-      ))}
+    <div className={page.projectTitleRow}>
+      <div className={page.headText}>
+        {children}
 
-      <div className={styles.buttons}>
-        {link && (
-          <Link href={link.href} className={`${forms.button} ${primary ? forms.quiet : ''}`}>
-            {link.label}
-          </Link>
-        )}
-        {complete && (
-          <button
-            type="submit"
-            name="to"
-            value={complete.to}
-            className={`${forms.button} ${forms.quiet}`}
-            disabled={pending}
-          >
-            {complete.label}
-          </button>
-        )}
-        {primary && (
+        <div className={styles.lines}>
+          {primary?.blocked && (
+            <p className={styles.line}>
+              {primary.blocked.message} {fix(primary.blocked.fix)}
+            </p>
+          )}
+          {primary &&
+            !confirming &&
+            primary.warnings.map((warning) => (
+              <p key={warning.message} className={styles.line}>
+                {warning.message} {fix(warning.fix)}
+              </p>
+            ))}
+
+          {confirming && (
+            <div className={styles.confirm} role="alert">
+              {state.guards?.map((guard) => (
+                <p key={guard.message} className={styles.line}>
+                  {guard.message}
+                </p>
+              ))}
+              <input type="hidden" name="acknowledged" value="on" form={formId} />
+              <button
+                type="submit"
+                name="to"
+                value={state.to}
+                form={formId}
+                className={forms.button}
+                disabled={pending}
+              >
+                {confirmLabel ? `${confirmLabel} anyway` : 'Move anyway'}
+              </button>
+            </div>
+          )}
+
+          {moves &&
+            (noting ? (
+              <textarea
+                name="note"
+                form={formId}
+                className={`${forms.control} ${forms.textarea} ${styles.note}`}
+                maxLength={2000}
+                placeholder="A note for the project history"
+                aria-label="Note for the project history"
+              />
+            ) : (
+              <button type="button" className={`${forms.link} ${styles.addNote}`} onClick={() => setNoting(true)}>
+                Add a note to the move
+              </button>
+            ))}
+
+          {state.status === 'error' && (
+            <p className={forms.error} role="alert">
+              {state.message}
+            </p>
+          )}
+          {state.status === 'done' && (
+            <p className={styles.done} role="status">
+              {state.message}
+            </p>
+          )}
+        </div>
+      </div>
+
+      <form id={formId} action={action} className={styles.buttons}>
+        <input type="hidden" name="projectId" value={projectId} />
+        <input type="hidden" name="expectedFrom" value={status} />
+        {shown.map((value) => (
+          <input key={value} type="hidden" name="shown" value={value} />
+        ))}
+
+        {main === 'primary' && primary && (
           <button
             type="submit"
             name="to"
@@ -138,7 +211,23 @@ export function StageActions({
             {pending ? 'Moving…' : primary.label}
           </button>
         )}
-        {(others.length > 0 || removal) && (
+        {main === 'link' && link && (
+          <Link href={link.href} className={forms.button}>
+            {link.label}
+          </Link>
+        )}
+        {main === 'complete' && complete && (
+          <button type="submit" name="to" value={complete.to} className={forms.button} disabled={pending}>
+            {pending ? 'Moving…' : complete.label}
+          </button>
+        )}
+        {main === 'invoice' && invoice && (
+          <Link href={invoice} className={forms.button}>
+            Raise an invoice
+          </Link>
+        )}
+
+        {hasMenu && (
           <RowMenu
             label="More moves"
             open={menuOpen}
@@ -157,21 +246,35 @@ export function StageActions({
               />
             ) : (
               <>
-                <MenuList>
-                  {others.map((move) => (
-                    <MenuItem
-                      key={move.to}
-                      type="submit"
-                      form={formId}
-                      name="to"
-                      value={move.to}
-                      danger={move.tone === 'danger'}
-                      disabled={pending || move.blocked !== null}
-                    >
-                      {move.label}
-                    </MenuItem>
-                  ))}
-                </MenuList>
+                {(menuLink || menuComplete || menuInvoice) && (
+                  <MenuList>
+                    {menuLink && <MenuLink href={menuLink.href}>{menuLink.label}</MenuLink>}
+                    {menuComplete && (
+                      <MenuItem type="submit" form={formId} name="to" value={menuComplete.to} disabled={pending}>
+                        {menuComplete.label}
+                      </MenuItem>
+                    )}
+                    {menuInvoice && <MenuLink href={menuInvoice}>Raise an invoice</MenuLink>}
+                  </MenuList>
+                )}
+                {(menuLink || menuComplete || menuInvoice) && others.length > 0 && <MenuDivider />}
+                {others.length > 0 && (
+                  <MenuList>
+                    {others.map((move) => (
+                      <MenuItem
+                        key={move.to}
+                        type="submit"
+                        form={formId}
+                        name="to"
+                        value={move.to}
+                        danger={move.tone === 'danger'}
+                        disabled={pending || move.blocked !== null}
+                      >
+                        {move.label}
+                      </MenuItem>
+                    ))}
+                  </MenuList>
+                )}
                 {others.some((move) => move.blocked || move.warnings.length > 0) && (
                   <MenuNote>
                     {others
@@ -183,70 +286,20 @@ export function StageActions({
                   </MenuNote>
                 )}
                 {removal && (
-                  <MenuList>
-                    <MenuItem danger onClick={() => setRemoving(true)}>
-                      Remove project
-                    </MenuItem>
-                  </MenuList>
+                  <>
+                    <MenuDivider />
+                    <MenuList>
+                      <MenuItem danger onClick={() => setRemoving(true)}>
+                        Remove project
+                      </MenuItem>
+                    </MenuList>
+                  </>
                 )}
               </>
             )}
           </RowMenu>
         )}
-      </div>
-
-      {primary?.blocked && (
-        <p className={styles.line}>
-          {primary.blocked.message} {fix(primary.blocked.fix)}
-        </p>
-      )}
-      {primary &&
-        !confirming &&
-        primary.warnings.map((warning) => (
-          <p key={warning.message} className={styles.line}>
-            {warning.message} {fix(warning.fix)}
-          </p>
-        ))}
-
-      {confirming && (
-        <div className={styles.confirm} role="alert">
-          {state.guards?.map((guard) => (
-            <p key={guard.message} className={styles.line}>
-              {guard.message}
-            </p>
-          ))}
-          <input type="hidden" name="acknowledged" value="on" />
-          <button type="submit" name="to" value={state.to} className={forms.button} disabled={pending}>
-            {confirmLabel ? `${confirmLabel} anyway` : 'Move anyway'}
-          </button>
-        </div>
-      )}
-
-      {(primary || complete || others.length > 0) &&
-        (noting ? (
-          <textarea
-            name="note"
-            className={`${forms.control} ${forms.textarea} ${styles.note}`}
-            maxLength={2000}
-            placeholder="A note for the project history"
-            aria-label="Note for the project history"
-          />
-        ) : (
-          <button type="button" className={`${forms.link} ${styles.addNote}`} onClick={() => setNoting(true)}>
-            Add a note
-          </button>
-        ))}
-
-      {state.status === 'error' && (
-        <p className={forms.error} role="alert">
-          {state.message}
-        </p>
-      )}
-      {state.status === 'done' && (
-        <p className={styles.done} role="status">
-          {state.message}
-        </p>
-      )}
-    </form>
+      </form>
+    </div>
   );
 }

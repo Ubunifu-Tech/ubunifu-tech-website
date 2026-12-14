@@ -589,55 +589,61 @@ export default async function ProjectPage({
   const percent =
     totalDeliverables > 0 ? Math.round((doneDeliverables / totalDeliverables) * 100) : 0;
 
+  const invoiceHref = mayMoney && toBill.length > 0 ? `/invoices/new?project=${project.slug}` : null;
+  const title = (
+    <>
+      <h1 className={styles.heading}>{project.name}</h1>
+      <p className={styles.projectMeta}>
+        <span className={forms.badge}>{STAGE_LABEL[STAGE_OF[project.status]]}</span>
+        <Link href={`/clients/${project.client.slug}`} className={styles.inlineLink}>
+          {project.client.name}
+        </Link>
+        <span>{project.reference}</span>
+        <span>{SERVICE_LABEL[project.serviceLine] ?? project.serviceLine}</span>
+      </p>
+    </>
+  );
+
   return (
     <main className={styles.page}>
       <div className={styles.projectTop}>
         <Link href="/projects" className={styles.backLink}>
           ← Projects
         </Link>
-        <div className={styles.projectTitleRow}>
-          <div className={styles.headText}>
-            <h1 className={styles.heading}>{project.name}</h1>
-            <p className={styles.projectMeta}>
-              <span className={forms.badge}>{STAGE_LABEL[STAGE_OF[project.status]]}</span>
-              <Link href={`/clients/${project.client.slug}`} className={styles.inlineLink}>
-                {project.client.name}
-              </Link>
-              <span>{project.reference}</span>
-              <span>{SERVICE_LABEL[project.serviceLine] ?? project.serviceLine}</span>
-            </p>
-          </div>
-          <div className={styles.headActions}>
-            {mayMoney && toBill.length > 0 && (
-              <Link
-                href={`/invoices/new?project=${project.slug}`}
-                className={`${forms.button} ${forms.quiet}`}
-              >
-                Raise an invoice
-              </Link>
-            )}
-            {mayRun && (
-              <StageActions
-                projectId={project.id}
-                projectSlug={project.slug}
-                status={project.status}
-                primary={primaryTransition ? toMove(primaryTransition) : null}
-                complete={completeTransition ? toMove(completeTransition) : null}
-                others={otherTransitions.map(toMove)}
-                link={stageLink}
-                removal={{ projectName: project.name }}
-                canOpen={{
-                  fees: mayFees,
-                  billing: mayMoney,
-                  documents: mayDocs,
-                  updates: mayRun,
-                  overview: mayRun,
-                  review: mayRun && REVIEWABLE.includes(project.status),
-                }}
-              />
+        {mayRun ? (
+          <StageActions
+            projectId={project.id}
+            projectSlug={project.slug}
+            status={project.status}
+            primary={primaryTransition ? toMove(primaryTransition) : null}
+            complete={completeTransition ? toMove(completeTransition) : null}
+            others={otherTransitions.map(toMove)}
+            link={stageLink}
+            removal={{ projectName: project.name }}
+            invoice={invoiceHref}
+            canOpen={{
+              fees: mayFees,
+              billing: mayMoney,
+              documents: mayDocs,
+              updates: mayRun,
+              overview: mayRun,
+              review: mayRun && REVIEWABLE.includes(project.status),
+            }}
+          >
+            {title}
+          </StageActions>
+        ) : (
+          <div className={styles.projectTitleRow}>
+            <div className={styles.headText}>{title}</div>
+            {invoiceHref && (
+              <div className={styles.headActions}>
+                <Link href={invoiceHref} className={forms.button}>
+                  Raise an invoice
+                </Link>
+              </div>
             )}
           </div>
-        </div>
+        )}
       </div>
 
 

@@ -10,7 +10,7 @@ export function SettingsTabs({
   current,
   staff,
 }: {
-  current: 'team' | 'billing' | 'documents' | 'products' | 'copilot';
+  current: 'team' | 'billing' | 'documents' | 'products' | 'copilot' | 'hosting';
   staff: StaffActor;
 }) {
   const tabs = [
@@ -26,6 +26,8 @@ export function SettingsTabs({
       : []),
     // Everyone can read what the agents are told; owners change it.
     { key: 'copilot', label: 'Copilot', href: '/settings/copilot' },
+    // The server connection, which only an owner sets up.
+    ...(staff.role === 'owner' ? [{ key: 'hosting', label: 'Hosting', href: '/settings/hosting' }] : []),
   ];
   return <Tabs tabs={tabs} current={current} />;
 }

@@ -1,0 +1,235 @@
+'use client';
+
+import { useActionState, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { SelectField, TextField } from '@/components/console/Fields';
+import { Callout } from '@/components/console/Callout';
+import { MenuDivider, MenuItem, MenuList, MenuNote, MenuTitle, RowMenu } from '@/components/console/RowMenu';
+import { typedMatches } from '@/lib/console/service-rules';
+import {
+  changePlan,
+  loadPlans,
+  removeWholeService,
+  retryAccount,
+  setClientMayManage,
+  type FormState,
+} from '../actions';
+import forms from '@/styles/forms.module.css';
+
+const IDLE: FormState = { status: 'idle' };
+
+/**
+ * The service's own actions, from the "…" at the top of its page: Change
+ * plan, whether the client's people may manage it, and for an owner Remove,
+ * which asks for the domain to be typed. Each is checked again on the server.
+ */
+export function ServiceMenu({
+  serviceId,
+  name,
+  plan,
+  canChangePlan,
+  selfService,
+  canSelfService,
+  removal,
+}: {
+  serviceId: string;
+  /** The domain, typed to confirm a removal. */
+  name: string;
+  plan: string | null;
+  /** Why the plan cannot be changed now, or null when it can. */
+  canChangePlan: string | null;
+  selfService: boolean;
+  canSelfService: boolean;
+  /** For an owner: what removing takes with it, and why it cannot be done yet. Null for anyone else. */
+  removal: { consequences: string[]; blocked: string | null } | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<'menu' | 'plan' | 'remove'>('menu');
+  const [planState, planAction, changing] = useActionState(changePlan, IDLE);
+  const [selfState, selfAction, switching] = useActionState(setClientMayManage, IDLE);
+  const [removeState, removeAction, removing] = useActionState(removeWholeService, IDLE);
+  const [plans, setPlans] = useState<{ name: string; detail: string }[] | null>(null);
+  const [plansProblem, setPlansProblem] = useState<string | null>(null);
+  const [chosen, setChosen] = useState('');
+  const [typed, setTyped] = useState('');
+  const last = [planState, selfState].find((state) => state.status !== 'idle' && state.message);
+
+  useEffect(() => {
+    if (mode !== 'plan' || plans) return;
+    let current = true;
+    loadPlans().then((result) => {
+      if (!current) return;
+      if (result.ok) setPlans(result.plans);
+      else setPlansProblem(result.message);
+    });
+    return () => {
+      current = false;
+    };
+  }, [mode, plans]);
+
+  const change = (next: boolean) => {
+    setOpen(next);
+    if (!next) {
+      setMode('menu');
+      setTyped('');
+    }
+  };
+
+  return (
+    <RowMenu label="Actions for this service" open={open} onOpenChange={change} wide={mode !== 'menu'}>
+      {mode === 'menu' && (
+        <>
+          <MenuList>
+            {plan !== null && (
+              <MenuItem onClick={() => setMode('plan')} disabled={canChangePlan !== null} title={canChangePlan ?? undefined}>
+                Change plan
+              </MenuItem>
+            )}
+            {canSelfService && (
+              <form action={selfAction}>
+                <input type="hidden" name="serviceId" value={serviceId} />
+                <input type="hidden" name="on" value={selfService ? '0' : '1'} />
+                <MenuItem type="submit" disabled={switching}>
+                  {selfService ? 'Manage it for them' : 'Let their people manage it'}
+                </MenuItem>
+              </form>
+            )}
+            {removal && (
+              <>
+                <MenuDivider />
+                <MenuItem danger onClick={() => setMode('remove')}>
+                  Remove
+                </MenuItem>
+              </>
+            )}
+          </MenuList>
+          {canChangePlan && plan !== null && <MenuNote>{canChangePlan}</MenuNote>}
+          {last?.message && <MenuNote tone={last.status === 'error' ? 'bad' : 'quiet'}>{last.message}</MenuNote>}
+        </>
+      )}
+
+      {mode === 'plan' && (
+        <form action={planAction} className={forms.form}>
+          <MenuTitle>Change plan</MenuTitle>
+          <input type="hidden" name="serviceId" value={serviceId} />
+          {plansProblem ? (
+            <p className={forms.error}>{plansProblem}</p>
+          ) : !plans ? (
+            <p className={forms.hint} role="status">
+              Asking the server for its plans…
+            </p>
+          ) : (
+            <SelectField
+              name="plan"
+              label="Plan"
+              value={chosen || plan || plans[0]?.name || ''}
+              onChange={setChosen}
+              hint={plan ? `It is on ${plan} now.` : undefined}
+              disabled={changing}
+            >
+              {plans.map((option) => (
+                <option key={option.name} value={option.name}>
+                  {`${option.name}: ${option.detail}`}
+                </option>
+              ))}
+            </SelectField>
+          )}
+          <div className={forms.actions}>
+            <button type="submit" className={forms.button} disabled={changing || !plans}>
+              {changing ? 'Asking the server…' : 'Move to this plan'}
+            </button>
+            <button type="button" className={`${forms.button} ${forms.quiet}`} onClick={() => setMode('menu')} disabled={changing}>
+              Back
+            </button>
+          </div>
+          {planState.status !== 'idle' && planState.message && (
+            <p className={planState.status === 'error' ? forms.error : forms.hint} role="status">
+              {planState.message}
+            </p>
+          )}
+        </form>
+      )}
+
+      {mode === 'remove' && removal && (
+        <form action={removeAction} className={forms.form}>
+          <MenuTitle>Remove {name}?</MenuTitle>
+          <input type="hidden" name="serviceId" value={serviceId} />
+          {removal.blocked ? (
+            <>
+              <Callout kind="warn">{removal.blocked}</Callout>
+              <div className={forms.actions}>
+                <button type="button" className={`${forms.button} ${forms.quiet}`} onClick={() => setMode('menu')}>
+                  Keep
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <Callout kind="warn" items={removal.consequences} />
+              <TextField
+                name="confirmName"
+                label={`Type ${name} to confirm`}
+                value={typed}
+                onChange={(event) => setTyped(event.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={253}
+                disabled={removing}
+                required
+              />
+              <div className={forms.actions}>
+                <button
+                  type="submit"
+                  className={`${forms.button} ${forms.danger}`}
+                  disabled={removing || !typedMatches(typed, name)}
+                >
+                  {removing ? 'Removing…' : 'Remove'}
+                </button>
+                <button type="button" className={`${forms.button} ${forms.quiet}`} onClick={() => setMode('menu')} disabled={removing}>
+                  Keep
+                </button>
+              </div>
+              {removeState.status === 'error' && removeState.message && (
+                <p className={forms.error} role="alert">
+                  {removeState.message}
+                </p>
+              )}
+            </>
+          )}
+        </form>
+      )}
+    </RowMenu>
+  );
+}
+
+/** Retry, for an account that could not be set up. */
+export function RetryButton({ serviceId }: { serviceId: string }) {
+  const [state, action, pending] = useActionState(retryAccount, IDLE);
+  return (
+    <form action={action}>
+      <input type="hidden" name="serviceId" value={serviceId} />
+      <button type="submit" className={forms.button} disabled={pending}>
+        {pending ? 'Asking the server…' : 'Retry'}
+      </button>
+      {state.status === 'error' && state.message && (
+        <p className={forms.error} role="alert">
+          {state.message}
+        </p>
+      )}
+    </form>
+  );
+}
+
+/**
+ * While an account is being set up, the page reads itself again every few
+ * seconds, so "Being set up" turns into Active or "Could not be set up"
+ * without anyone pressing reload. It stops once the state changes.
+ */
+export function WhileSettingUp() {
+  const router = useRouter();
+  useEffect(() => {
+    const timer = window.setInterval(() => router.refresh(), 3000);
+    return () => window.clearInterval(timer);
+  }, [router]);
+  return null;
+}

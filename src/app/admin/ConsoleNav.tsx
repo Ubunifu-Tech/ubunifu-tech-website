@@ -15,6 +15,7 @@ import {
   Newspaper,
   PanelLeftClose,
   PanelLeftOpen,
+  Server,
   Settings,
   Wallet,
 } from 'lucide-react';
@@ -36,6 +37,8 @@ export type NavCounts = {
   money: number;
   documents: number;
   requests: number;
+  /** Services that could not be set up, are suspended, past renewal or out of storage. */
+  services: number;
 };
 
 const ICONS = {
@@ -43,6 +46,7 @@ const ICONS = {
   enquiries: Inbox,
   clients: Building2,
   projects: Briefcase,
+  services: Server,
   money: Wallet,
   documents: FileText,
   requests: LifeBuoy,
@@ -78,6 +82,7 @@ function items(permissions: readonly Permission[]): { main: Item[]; record: Item
       { href: '/enquiries', label: 'Enquiries', icon: 'enquiries', count: 'enquiries', need: ['enquiries'] },
       { href: '/clients', label: 'Clients', icon: 'clients' },
       { href: '/projects', label: 'Projects', icon: 'projects' },
+      { href: '/services', label: 'Services', icon: 'services', count: 'services', need: ['services'] },
       {
         href: moneyHref,
         label: 'Money',

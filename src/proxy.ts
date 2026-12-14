@@ -153,9 +153,13 @@ function isWebsitePage(pathname: string): boolean {
   return WEBSITE_PAGES.includes(pathname) || WEBSITE_SECTIONS.some((prefix) => pathname.startsWith(prefix));
 }
 
-function harden(response: NextResponse, privateHost: boolean): NextResponse {
+function harden(
+  response: NextResponse,
+  privateHost: boolean,
+  referrer: 'strict-origin-when-cross-origin' | 'no-referrer' = 'strict-origin-when-cross-origin',
+): NextResponse {
   response.headers.set('X-Content-Type-Options', 'nosniff');
-  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  response.headers.set('Referrer-Policy', referrer);
   response.headers.set('X-Frame-Options', 'DENY');
 
   if (privateHost) {
@@ -209,7 +213,10 @@ export function proxy(request: NextRequest) {
     const query = new URLSearchParams(search);
     query.delete('_rsc');
     headers.set('x-console-path', pathname + (query.size ? `?${query}` : ''));
-    return harden(NextResponse.rewrite(url, { request: { headers } }), true);
+    // Open cPanel redirects to an address that signs whoever follows it in:
+    // the page it leads to is told nothing about where it came from.
+    const opensCpanel = /^\/services\/[^/]+\/cpanel$/.test(pathname);
+    return harden(NextResponse.rewrite(url, { request: { headers } }), true, opensCpanel ? 'no-referrer' : undefined);
   }
 
   const reading = request.method === 'GET' || request.method === 'HEAD';

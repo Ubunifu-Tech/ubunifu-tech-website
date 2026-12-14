@@ -99,38 +99,45 @@ model Client {
   conversations   Conversation[]
   costs           Cost[]
   regularCosts    RegularCost[]
+  hostingAccounts HostingAccount[]
 
   @@index([deletedAt])
 }
 
 model ClientContact {
-  id            String    @id @default(cuid())
-  clientId      String
-  client        Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  id                String    @id @default(cuid())
+  clientId          String
+  client            Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
   /// Empty until the person fills it in themselves, from a link sent to them
   /// another way (WhatsApp, say) when their address is not known yet.
-  email         String?
-  name          String
-  role          String?
-  phone         String?
+  email             String?
+  name              String
+  role              String?
+  phone             String?
   /// The contact who signs and receives billing by default.
-  isPrimary     Boolean   @default(false)
+  isPrimary         Boolean   @default(false)
   /// Portal access can be revoked without deleting the person's history.
-  canSignIn     Boolean   @default(true)
+  canSignIn         Boolean   @default(true)
   /// Set when the contact completes account creation from their first magic
   /// link. Until then they can follow secure links but have no password.
-  activatedAt   DateTime?
+  activatedAt       DateTime?
   /// scrypt, salt embedded. Null means the account is invite-only so far.
-  passwordHash  String?
-  passwordSetAt DateTime?
+  passwordHash      String?
+  passwordSetAt     DateTime?
   /// Throttles credential stuffing without locking anyone out permanently;
   /// the magic-link route stays open as the recovery path.
-  failedSignIns Int       @default(0)
-  lockedUntil   DateTime?
-  lastSeenAt    DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  deletedAt     DateTime?
+  failedSignIns     Int       @default(0)
+  lockedUntil       DateTime?
+  lastSeenAt        DateTime?
+  /// Whether this person may manage the client's services in the portal:
+  /// add a mailbox, reset a password, open cPanel. The main contact always
+  /// may; they give it to a colleague on the Team page. Resetting a mailbox
+  /// password is the power to read a colleague's mail, so being in the portal
+  /// is not enough.
+  canManageServices Boolean   @default(false)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  deletedAt         DateTime?
 
   signatures          Signature[]
   ticketsOpened       Ticket[]
@@ -167,6 +174,10 @@ model Session {
   revokedAt  DateTime?
   createdAt  DateTime  @default(now())
   lastUsedAt DateTime?
+  /// When this session last proved its password. Resetting a mailbox
+  /// password, removing a mailbox and opening cPanel from the portal need it
+  /// within the last 15 minutes, so a stolen 30-day session is not enough.
+  reauthAt   DateTime?
 
   @@index([actorType, actorId])
   @@index([expiresAt])
@@ -871,28 +882,80 @@ enum ManagedServiceKind {
 }
 
 model ManagedService {
-  id         String             @id @default(cuid())
-  clientId   String
-  client     Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  projectId  String?
-  project    Project?           @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  id          String             @id @default(cuid())
+  clientId    String
+  client      Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  projectId   String?
+  project     Project?           @relation(fields: [projectId], references: [id], onDelete: SetNull)
   /// The line that bills this renewal, when there is one.
-  lineItemId String?            @unique
-  lineItem   LineItem?          @relation(fields: [lineItemId], references: [id], onDelete: SetNull)
-  kind       ManagedServiceKind
-  label      String
+  lineItemId  String?            @unique
+  lineItem    LineItem?          @relation(fields: [lineItemId], references: [id], onDelete: SetNull)
+  kind        ManagedServiceKind
+  label       String
   /// Domain name, hostname or mailbox, depending on kind.
-  identifier String?
-  provider   String?
-  isActive   Boolean            @default(true)
-  autoRenew  Boolean            @default(false)
-  startsAt   DateTime?
-  renewsAt   DateTime?
-  createdAt  DateTime           @default(now())
-  updatedAt  DateTime           @updatedAt
+  identifier  String?
+  provider    String?
+  isActive    Boolean            @default(true)
+  autoRenew   Boolean            @default(false)
+  startsAt    DateTime?
+  renewsAt    DateTime?
+  /// Whether the client's own people may manage it in the portal. Off until
+  /// someone switches it on: we look after it unless we say otherwise.
+  selfService Boolean            @default(false)
+  /// For a domain, whose name it is registered in.
+  registrant  String?
+  /// Anything staff need to remember about it.
+  notes       String?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  hostingAccount HostingAccount?
 
   @@index([clientId])
   @@index([renewsAt])
+}
+
+enum HostingAccountStatus {
+  provisioning // written before the server is asked, so a timeout is not a mystery
+  active
+  suspended
+  failed // the server said no; lastError says why; Retry is offered
+  removed
+}
+
+/// One cPanel account on a server we resell. The commercial side (what it is
+/// called, what bills it, when it renews) is its ManagedService. Mailboxes are
+/// not kept here: the server is the truth, and the counts below are a cache
+/// with the time they were read.
+model HostingAccount {
+  id               String               @id @default(cuid())
+  clientId         String
+  client           Client               @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  managedServiceId String               @unique
+  managedService   ManagedService       @relation(fields: [managedServiceId], references: [id], onDelete: Restrict)
+  /// Which server it is on. One today; a column so a second is not a migration.
+  server           String               @default("primary")
+  /// The cPanel user. Never taken from a request: always read from this row.
+  username         String
+  domain           String
+  plan             String?
+  status           HostingAccountStatus @default(provisioning)
+  suspendedAt      DateTime?
+  suspendedReason  String?
+  lastError        String?
+  /// What the server said when last asked. A cache, shown with syncedAt.
+  diskUsedMb       Int?
+  diskLimitMb      Int?
+  mailboxCount     Int?
+  mailboxLimit     Int?
+  syncedAt         DateTime?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  removedAt        DateTime?
+
+  @@unique([server, username])
+  @@index([clientId])
+  @@index([status])
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1432,6 +1495,12 @@ model OrgSettings {
   /// Owners can always do everything, so the team can never be locked out.
   /// Null means the defaults in src/lib/console/permissions.ts.
   rolePermissions Json?
+
+  /// What our plan with the hosting company allows, typed in by an owner on
+  /// Settings, Hosting. The server does not tell a reseller its own limits.
+  /// Null means not entered.
+  hostingAccountLimit Int?
+  hostingDiskLimitMb  Int?
 
   updatedAt DateTime @updatedAt
 }

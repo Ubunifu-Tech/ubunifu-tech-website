@@ -16,6 +16,7 @@ import {
   PERMISSIONS,
   PERMISSION_KEYS,
   readRolePermissions,
+  storedRolePermissions,
   type RolePermissions,
 } from '@/lib/console/permissions';
 import { staffInviteEmail } from '@/lib/emails';
@@ -354,8 +355,8 @@ export async function savePermissions(_previous: TeamState, formData: FormData):
 
   await db.orgSettings.upsert({
     where: { id: 'default' },
-    update: { rolePermissions: next },
-    create: { id: 'default', rolePermissions: next },
+    update: { rolePermissions: storedRolePermissions(next) },
+    create: { id: 'default', rolePermissions: storedRolePermissions(next) },
   });
   await recordAudit({
     actorType: 'staff',

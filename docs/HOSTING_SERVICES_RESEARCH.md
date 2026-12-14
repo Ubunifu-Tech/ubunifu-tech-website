@@ -23,6 +23,11 @@ and how far to trust it.
   listed apart.
 - **The design notes (section 6)** come from documentation, changelogs and
   design-system guidance, read as text. No screenshots were seen.
+- **Vercel and Railway (section 9) is first-hand reading** of each
+  company's documentation and terms, as published on 14 December 2026, with
+  the page named for each statement. Nothing in it was run against either
+  platform, and prices and terms change: read them again before relying on
+  them.
 
 ---
 
@@ -580,3 +585,181 @@ streamed through session-checked routes; hashed link tokens used once on
 `numbers()`; rate limits kept in the database; add-only migrations; the
 plan-and-confirm design; `proxy.ts` as routing with the decisions in
 `auth.ts`.
+
+---
+
+## 9. Vercel and Railway for client websites and apps
+
+Read on 14 December 2026 from each company's own documentation and terms,
+for section 12 of the plan. Every statement names the page it is from; where
+the pages are silent it says so. Nothing here has been tried against either
+platform.
+
+### 9.1 What the terms say about hosting other people's work
+
+This is the first thing to settle, and it is not settled.
+
+- **Vercel**, Terms of Service (vercel.com/legal/terms): the licence is "to
+  use the Services for your internal business or personal purposes". You
+  will not "sublicense, resell, rent, lease, transfer, assign, or otherwise
+  commercially exploit or make the Services available to any third party",
+  nor "use the Services for timesharing or service bureau purposes or
+  otherwise for the benefit of a third-party". The Hobby plan is "for your
+  personal or non-commercial use".
+- **Railway**, Terms of Service (railway.com/legal/terms): "You will only use
+  the Services for your own internal, personal, and/or business use, and not
+  on behalf of or for the benefit of any third party". Fair Use
+  (railway.com/legal/fair-use) forbids "reselling compute resources" and
+  ends "If you are unsure whether your use case is allowed, ask us before
+  deploying."
+- **Against that**, both publish guidance for exactly this. Vercel's
+  Platforms documentation (vercel.com/docs/platforms) describes one project
+  per customer in your own team. Railway's pricing questions
+  (docs.railway.com/pricing/faqs) answer "I am a freelancer or represent an
+  agency" with: create a Pro plan and add the client to the workspace, and
+  talk to them when it is time to hand the work over.
+- Neither names a partner, agency or reseller programme.
+
+So: common practice and the companies' own guides point one way and the
+letter of the terms the other. Ask each in writing, describing what we do:
+we build and run a client's app, the client pays us one fee, and the
+project sits in our team or workspace.
+
+### 9.2 Vercel: how client projects can be arranged
+
+- **One project per client in our own team** is the arrangement open to us.
+  Tenants then share "one team's members, settings, budget, and rate limits"
+  (docs/platforms/multi-project-platforms/team-per-tenant).
+- **A team per client under an Organization** is not: "Organizations are
+  available in Private Beta to Enterprise plans with Flexible Commitment
+  (Flex) billing" (same page).
+- **Pro plan limits** (docs/limits): projects unlimited; 6,000 deployments a
+  day, 450 an hour; 100 domain changes a minute per project; up to 150
+  projects for one Git repository. Each extra paid seat is $20 a month
+  (docs/pricing).
+- **A new project's protection** follows the team's default, and "a new
+  project can show a Vercel login page on its *.vercel.app URLs"
+  (multi-project-platforms/quickstart). Setting `ssoProtection: null` "also
+  makes every preview and older deployment URL of the project public".
+
+### 9.3 Vercel: pausing, rolling back and what they cost
+
+- **Paused** (docs/projects/managing-projects): visitors "will see a 503
+  DEPLOYMENT_PAUSED error". "Vercel blocks every new deployment to it, both
+  production and preview, including the ones that Git pushes create", and
+  "Deployments blocked while the project was paused don't build when you
+  resume it." Previews that already exist keep serving and are still billed,
+  as is storage. After a resume "Your production deployment will resume
+  service within a few minutes. You do not need to redeploy it."
+- **Rolling back** (docs/instant-rollback): afterwards "Vercel turns off
+  auto-assignment of production domains", so pushes do not go live until a
+  deployment is promoted. One roll-back or promote runs per project at a
+  time; a second answers 409. It does not apply environment variables
+  changed since.
+- **Spend Management** (docs/spend-management), on Pro and Enterprise: "A
+  team budget pauses every project on the team, and a project budget pauses
+  only that project." "Setting a budget does not stop usage on its own":
+  pausing has to be turned on, runs "every few minutes", and "Projects won't
+  automatically unpause if you increase the budget amount."
+- **Cost per project** (docs/rest-api/billing/list-focus-billing-charges):
+  `GET /v1/billing/charges` returns one line per charge per day, up to a
+  year, and each line's `Tags` are "Charge metadata including the Vercel
+  ProjectId and ProjectName information".
+
+### 9.4 Vercel: the calls
+
+From the REST reference (docs/rest-api/...), the page for each:
+
+| What | Call |
+|---|---|
+| Create a project | `POST /v11/projects`, `name`, `gitRepository: { type, repo }`; a taken name is 409 |
+| List, find | `GET /v10/projects` (20 a page, `until`), `GET /v9/projects/{idOrName}` |
+| Pause, resume | `POST /v1/projects/{projectId}/pause`, `.../unpause` |
+| List deployments | `GET /v7/deployments` with `projectId`, `target`, `state`, `rollbackCandidate`, `limit` |
+| One deployment | `GET /v13/deployments/{id}`: `readyState` is `QUEUED`, `INITIALIZING`, `BUILDING`, `READY`, `ERROR`, `CANCELED` or `BLOCKED`; "READY does not show that production serves the deployment", wait for `readySubstate` `PROMOTED` |
+| Deploy again | `POST /v13/deployments` with `deploymentId`: "All project settings and environment variables are inherited from the original" |
+| Roll back, promote | `POST /v1/projects/{projectId}/rollback/{deploymentId}`, `POST /v10/projects/{projectId}/promote/{deploymentId}` |
+| Cancel | `PATCH /v12/deployments/{id}/cancel` |
+| Domains | `POST /v10/projects/{idOrName}/domains`, `GET /v9/projects/{idOrName}/domains`, `POST /v9/projects/{idOrName}/domains/{domain}/verify`, `GET /v6/domains/{domain}/config` |
+| Build log | `GET /v3/deployments/{idOrUrl}/events` (not used: plan 12.1) |
+| Webhooks | `POST /v1/webhooks`; Pro and Enterprise, 20 a team; signed with `x-vercel-signature`, an HMAC-SHA1 of the raw body; retried for up to 24 hours (docs/webhooks) |
+
+Rate limits answer 429 with `Retry-After` (docs/limits). The reference also
+has calls to delete a project and to retrieve "the decrypted value of an
+environment variable": the token can do both, which is why the plan's rule 2
+exists.
+
+### 9.5 Railway
+
+- **The API** (docs.railway.com/integrations/api): GraphQL at
+  `https://backboard.railway.com/graphql/v2`, "the same API that powers the
+  Railway dashboard", open to introspection. 1,000 requests an hour on
+  Hobby, 10,000 on Pro; 429 with `Retry-After`. A refused token answers
+  HTTP 200 with an `errors` list: "Always inspect the errors array."
+  Mutations: "If you received a 200, the mutation ran — retrying may
+  duplicate it."
+- **Tokens** (same page): an account token reaches "All your resources and
+  workspaces"; a workspace token "cannot be used to access your personal
+  resources or other workspaces"; a project token is "scoped to a specific
+  environment within a project" and uses the `Project-Access-Token` header.
+- **Workspaces** (docs/projects/workspaces, docs/pricing/plans): "new ones
+  can be created via the Pro or Enterprise plans". Pro is $20 a month and
+  includes $20 of usage; members cost nothing extra. Roles are Admin, Member
+  and Deployer. Hobby is for "personal projects".
+- **Names of the calls** (docs/integrations/api/manage-projects, -services,
+  -deployments, -domains): `projects`, `project`, `projectCreate`,
+  `serviceCreate` (from `source: { repo }` or `{ image }`),
+  `serviceInstanceDeployV2`, `serviceInstanceRedeploy` ("does not check the
+  connected GitHub repo for new commits"), `deployments`, `deployment`,
+  `deploymentStop`, `deploymentRemove`, `deploymentRollback` (where
+  `canRollback` is true), `deploymentRestart`, `customDomainCreate`,
+  `customDomain`, `domains`. Also `projectDelete`, `serviceDelete`,
+  `volumeDelete` and the variable calls, which the plan never sends.
+- **Deployment states**: `QUEUED`, `WAITING`, `BUILDING`, `DEPLOYING`,
+  `SUCCESS`, `FAILED`, `CRASHED`, `REMOVED`, `SLEEPING`, `SKIPPED`.
+- **Stopping without deleting** is thinly documented. Removing a deployment
+  "will remove the deployment and stop any further project usage"
+  (docs/deployments/deployment-actions), and a roll-back restores "the
+  previous image, settings, and all variables" only while the image is kept
+  (120 hours on Pro). `deploymentStop` is described as "Stop a running
+  deployment" and nothing more. What a visitor sees, and whether a redeploy
+  brings everything back, is not stated. A volume stays and is billed.
+  This is why the plan proves stopping on a throwaway project first.
+- **Custom domains** (docs/integrations/api/manage-domains): a routing
+  record and a TXT record, "Both are required". For a bare domain,
+  "CNAME-flattened, ALIAS, or ANAME"; "Railway does not publish a static IP,
+  so A records are not supported."
+- **Limits on spending** (docs/pricing/cost-control): set for the workspace,
+  with emails at 75%, 90% and 100%. At the hard limit "all your workloads
+  will be taken offline". No limit per project or per service is described.
+  A CPU and memory limit per replica can be set in a service's settings.
+- **Usage per project**: on the workspace's Usage page and from the command
+  line (`railway usage projects --project <name>`), with a breakdown by
+  service. No API query for it is documented.
+- **Webhooks** (docs/observability/webhooks): per project, for deployment
+  changes and alerts. "Webhook payloads are not cryptographically signed";
+  delivery "is not guaranteed and events are not ordered".
+
+### 9.6 Tokens: what could not be confirmed
+
+Neither platform's pages describe a token limited to named actions. Vercel's
+are for a team or the whole account (multi-project-platforms/quickstart);
+whether one can be given an expiry or tied to a project is not on the pages
+read. Railway's project token is narrower but is for one environment of one
+project, so it cannot create or list. Confirm both when the tokens are made.
+
+### 9.7 What this means for the design
+
+1. One project per client in our own Vercel team, on Pro.
+2. A Railway workspace only for client apps, with a workspace token, so that
+   it cannot reach the workspace our own database is in.
+3. Roll-back is for staff: it holds later pushes back, and a client would
+   not know.
+4. After a resume on Vercel, anything pushed while paused has to be
+   published by hand.
+5. The public site belongs on Vercel and the API on a subdomain at Railway,
+   because a bare domain cannot always point at Railway.
+6. Railway's spending limit cannot protect one client from another. Watching
+   each project's usage is ours to do.
+7. Vercel can report cost per project through its API. For Railway the query
+   has to be found at the first connection.

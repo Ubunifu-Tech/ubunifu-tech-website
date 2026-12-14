@@ -3,7 +3,8 @@
 Written 14 December 2026. This is the plan for selling hosting, business email
 and domains to clients and letting them see and manage those services in the
 portal, with staff running everything from the console. It is written to be
-implemented phase by phase, one pull request per phase.
+implemented phase by phase, one pull request per phase. Section 12, added the
+same day, extends it to websites and apps deployed on Vercel and Railway.
 
 Read this with [`README.md`](../README.md), which owns the conventions the code
 already follows, and [`HOSTING_SERVICES_RESEARCH.md`](HOSTING_SERVICES_RESEARCH.md),
@@ -43,7 +44,9 @@ recorded nowhere but the fee that bills it. After this:
   client rarely touches stay in cPanel, one button away.
 - **Nothing for sites we host on Vercel.** The Hosting section on a project
   (`services/hosting.ts`) is untouched. cPanel is for email and for PHP or
-  WordPress sites; the Next.js sites we build stay on Vercel.
+  WordPress sites; the Next.js sites we build stay on Vercel. (True of
+  phases 1 to 5. Section 12, added afterwards, brings those sites and apps
+  on Railway into the same list.)
 
 ---
 
@@ -1153,3 +1156,646 @@ In the order they are likely to be worth doing:
 5. **Ordering a service in the portal**, once payment exists.
 6. **File storage** as its own product. It is not website hosting and should
    not live on the hosting server.
+
+---
+
+## 12. Websites and apps on Vercel and Railway
+
+Added 14 December 2026, after phases 1 to 5. The owner asked for the console
+to deploy and run client websites and apps on Vercel and Railway through
+their APIs, so that with cPanel beside them almost any kind of app can be
+sold and looked after from one place. Two instructions came with it and
+govern everything below:
+
+- **Fix the shape now.** Where the code as it stands would make this a third
+  thing bolted on, reshape it first, backend included, instead of carrying
+  the debt.
+- **The client never meets the backend.** A client has a website, an app,
+  email and a domain. They are never asked to know which company's servers
+  those run on, and nothing in the portal says Vercel, Railway, cPanel or
+  WHM. They see how their thing is doing and the few things they can do
+  about it. Staff see where it runs.
+
+The facts this rests on are in the research, section 9, each with its source.
+
+### 12.1 What this builds, and what it does not
+
+1. **One list of everything we run for a client**, whatever it runs on. A
+   website on Vercel, an API and database on Railway and a mail account on
+   the hosting server are all services, with one state, one fee, one place to
+   stop them for an unpaid invoice and one page each.
+2. **Staff create and link** a Vercel project or a Railway project from the
+   console, see its deployments, publish the latest version again, go back
+   to an earlier one, and add a domain with the records to set.
+3. **Clients see** their website or app as live, being updated, needing
+   attention or stopped, when it was last updated, its address, and the
+   domains on it with what is still to be set. With self-service on, a
+   client who may manage services can add a domain. Everything else is
+   "Ask us".
+4. **Usage is read every day**, the team is warned before a client's app
+   costs more than was allowed for, and the client sees their usage against
+   their plan in plain words.
+
+Not built here:
+
+- **Writing or pushing code.** A deployment starts from a push to the Git
+  repository, as it does today. The console can publish again what is
+  already there; it does not hold code.
+- **Environment variables and secrets.** Set at Vercel or Railway by a
+  person. The console never reads a value and, in this build, never writes
+  one. See 12.5, rule 3.
+- **Build and runtime logs in the portal.** Logs can hold secrets and are
+  written for developers. Staff get a link to the platform's own page.
+- **Deleting anything at the platform.** Removing a service here unlinks it.
+  The project and its data are deleted at Vercel or Railway by a person.
+- **A client's own developers pushing code or holding platform access.**
+  When a client has developers, they get the Git repository. That is section
+  12.9.
+
+### 12.2 Decisions
+
+Decided by the owner, 14 December 2026:
+
+1. **Staff deploy, clients watch.** The portal starts with seeing, and with
+   adding a domain behind self-service.
+2. **The backend is hidden from clients.** See above. This also changes one
+   thing already built: the portal's "Open cPanel" becomes "Open the control
+   panel". The console keeps the product's name, because staff need it.
+3. **Reshape first.** Phase 6 changes how things are stored and adds no new
+   power.
+
+Recommended here, and the owner's to confirm before the phase named:
+
+4. **Client work runs apart from our own** (before phase 8). The console's
+   database is on Railway and the console itself is on Vercel. A token that
+   can stop a client's app must not be able to reach either. On Railway that
+   means a separate workspace for client apps, with the token made there. On
+   Vercel the console's own project is already refused by id; a separate
+   team for client sites is safer and costs a second plan. The research has
+   the prices.
+5. **What can be stopped for which invoice** (before phase 6 ships). Today a
+   site on Vercel can be paused for any overdue invoice on its project,
+   which includes the invoice for building it, while a hosting or email
+   account can be suspended only for an invoice that bills its own fee. This
+   plan keeps both as they are: a website or app follows the first rule, an
+   account the second. Mail is not stopped over a design invoice.
+6. **Databases are never stopped by the console** (phase 8). Stopping for
+   non-payment stops what the public reaches. The data stays up and stays
+   backed up, so resuming is one press and nothing is lost.
+7. **How usage is charged** (before phase 9). The recommendation is plans
+   with an allowance: a fixed monthly fee that covers usage up to an amount,
+   a warning to us at 80% of it, and a conversation with the client past it.
+   Passing the platform's bill through line by line is more exact and harder
+   for a client to read.
+8. **Each platform's say on hosting client work** (before the first sale).
+   Vercel's terms forbid making the service "available to any third party"
+   and using it "for the benefit of a third-party". Railway's say it is used
+   "not on behalf of or for the benefit of any third party", and its fair
+   use policy names "reselling compute resources". Both also publish
+   guidance for agencies and for platforms with one project per customer,
+   and agencies host client sites on both every day. The terms are what
+   binds, so ask each in writing before a client pays for this. What we
+   sell is our building and looking after the client's app, with the
+   platform's cost inside our fee, and that is how to put the question.
+   The fallback is in 12.12.
+
+### 12.3 What is wrong with the shape today
+
+Four things would each get worse with a third platform.
+
+1. **Two ways to stop a service for non-payment.** A Vercel site is three
+   columns on `Project` (`vercelProjectId`, `vercelProjectName`,
+   `hostingPausedAt`), paused by `services/hosting.ts`, recorded as
+   `project.hosting_paused`. A cPanel account is a `HostingAccount` row,
+   suspended by `services/hosting-suspension.ts`, recorded as
+   `hosting_account.suspended`. They share the rule (`pauseStanding`) and
+   nothing else: different tables, different invoices looked at, different
+   pages, different emails, and `overdue-reminders.ts` has to know both.
+2. **A site on Vercel is not a service.** It is not in the Services list, in
+   Renewals, on the client's Services tab or in the portal. A client whose
+   only thing with us is a website sees an empty Services page.
+3. **The Vercel code is outside `integrations/`** (`src/lib/console/hosting.ts`),
+   has no stand-in, and its failures have their own type. Its service is
+   gated on `isOwner` for linking as well as pausing.
+4. **Two files hold too much.** `services/managed-services.ts` (1,135 lines)
+   is the list, the detail page, cPanel provisioning, domains, plans, removal
+   and the control panel. `services/client-services.ts` (844 lines) is the
+   same for the portal. A second kind of thing behind a service would double
+   both.
+
+### 12.4 The shape after phase 6
+
+**One service, one or more things behind it.** `ManagedService` stays what it
+is: the thing the client has, with its client, its fee, its renewal date and
+whether the client may manage it. What changes is what can sit behind it.
+
+| Behind a service | Table | Platform |
+|---|---|---|
+| A hosting or email account | `HostingAccount` (unchanged) | the hosting server |
+| A part of a website or app | `HostedApp` (new), one or more per service | Vercel or Railway |
+| Nothing | none | a domain, a certificate, anything we only track |
+
+A service can have several parts because that is how the apps we build are
+made: the pages on Vercel, the API and the database on Railway. The client
+has one app, one state and one fee. Staff see its parts.
+
+```prisma
+enum ManagedServiceKind {
+  // existing: domain, hosting, email, ssl, maintenance, other
+  website // new: pages and nothing else
+  app     // new: anything with a server or a database of its own
+}
+
+enum AppPlatform {
+  vercel
+  railway
+}
+
+enum HostedAppStatus {
+  provisioning // written before the platform is asked
+  active
+  stopped      // by us, for an unpaid invoice
+  failed       // the platform said no; lastError says why
+  removed
+}
+
+enum AppPartRole {
+  site     // what the public opens
+  server   // an API, a worker
+  database // never stopped by the console
+}
+
+model HostedApp {
+  id               String          @id @default(cuid())
+  clientId         String
+  client           Client          @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  managedServiceId String
+  managedService   ManagedService  @relation(fields: [managedServiceId], references: [id], onDelete: Restrict)
+  platform         AppPlatform
+  /// Which team or workspace it is in. One each today; a column so a second is not a migration.
+  account          String          @default("primary")
+  /// The platform's own id for the project. Never taken from a request: always read from this row.
+  externalId       String
+  /// Railway only: the environment that is production.
+  environmentId    String?
+  /// The platform's name for it. Staff only.
+  name             String
+  role             AppPartRole     @default(site)
+  status           HostedAppStatus @default(provisioning)
+  stoppedAt        DateTime?
+  stoppedReason    String?
+  lastError        String?
+  /// What the platform said when last asked. A cache, shown with syncedAt.
+  address          String?
+  lastDeployState  String?
+  lastDeployAt     DateTime?
+  syncedAt         DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  removedAt        DateTime?
+
+  usage AppUsage[]
+
+  @@unique([platform, account, externalId])
+  @@index([clientId])
+  @@index([managedServiceId])
+  @@index([status])
+}
+
+/// What one part cost at the platform in one month, as the daily run last read it. Phase 9.
+model AppUsage {
+  id          String    @id @default(cuid())
+  hostedAppId String
+  hostedApp   HostedApp @relation(fields: [hostedAppId], references: [id], onDelete: Cascade)
+  /// The first day of the month, at noon UTC like a typed date.
+  period      DateTime
+  /// In the platform's billing currency, US cents.
+  costMinor   BigInt
+  readAt      DateTime
+
+  @@unique([hostedAppId, period])
+}
+```
+
+`ManagedService` gains `usageAllowanceMinor BigInt?` in phase 9: what the
+plan covers each month.
+
+**Moving what exists.** The same migration writes, for every project with a
+`vercelProjectId`, one `ManagedService` (kind `website`, the project's name,
+client and project) and one `HostedApp` (`vercel`, the id and name, `stopped`
+with `stoppedAt` where `hostingPausedAt` is set, else `active`). The three
+columns on `Project` stay, because migrations only add, and are no longer
+read or written; a comment on them says so and a check fails if code reads
+them. Old Activity lines keep their action names and their labels.
+
+**One way to stop and resume.** `services/service-stop.ts` replaces
+`pauseHosting`, `resumeHosting`, `suspendHostingAccount` and
+`resumeHostingAccount`:
+
+- `stopFacts(serviceId)` reads the service, what is behind it, and the
+  invoices that count for it (decision 5), and asks the rule, which does not
+  change.
+- `stopService` and `resumeService` are owner-only, claim the rows first,
+  ask each platform, put back what was claimed if any answer is no, write
+  one Activity line (`service.stopped`, `service.resumed`,
+  `service.stop_failed`) and email the main contact once.
+- What "stop" means is each kind's own business, in one small function per
+  kind: suspend the account; pause the Vercel project; on Railway, what
+  research section 9 says keeps the data and stops the public part.
+  A part whose role is `database` is skipped.
+- `overdue-reminders.ts`, the invoice page, the receipt and Home ask this one
+  module what an invoice could stop and what it has stopped.
+
+**One interface per kind of platform.** `integrations/types.ts` keeps
+`HostingProvider` for the hosting server and gains `AppPlatformClient` for
+Vercel and Railway. They share `ProviderResult` and `ProviderProblem`, so the
+sentences for "not connected", "turned away" and "did not answer" are written
+once.
+
+```ts
+export interface AppPlatformClient {
+  /** Which team or workspace the token is for, and whether it works. For the settings page. */
+  whoAmI(): Promise<ProviderResult<{ account: string; name: string }>>;
+  listProjects(): Promise<ProviderResult<PlatformProject[]>>;
+  getProject(id: string): Promise<ProviderResult<PlatformProject>>;
+  createProject(input: { name: string; repository: string | null }): Promise<ProviderResult<PlatformProject>>;
+  setStopped(id: string, stopped: boolean): Promise<ProviderResult<{ stopped: boolean }>>;
+
+  listDeployments(id: string, limit: number): Promise<ProviderResult<PlatformDeployment[]>>;
+  /** Publishes again what production already runs. */
+  redeploy(id: string): Promise<ProviderResult<PlatformDeployment>>;
+  /** Makes an earlier deployment production again. */
+  rollBack(id: string, deploymentId: string): Promise<ProviderResult<PlatformDeployment>>;
+
+  listDomains(id: string): Promise<ProviderResult<PlatformDomain[]>>;
+  addDomain(id: string, name: string): Promise<ProviderResult<PlatformDomain>>;
+  checkDomain(id: string, name: string): Promise<ProviderResult<PlatformDomain>>;
+
+  /** What the project has cost so far in the month that holds `day`. */
+  usage(id: string, day: Date): Promise<ProviderResult<{ costMinor: number }>>;
+}
+```
+
+There is no call that deletes, none that reads or writes an environment
+variable, and none that returns a log. A capability a platform does not have
+answers `not_allowed` with a sentence, and the screen hides the button.
+
+| Layer | File |
+|---|---|
+| Transport | `integrations/vercel.ts` (moved from `hosting.ts`), `integrations/railway.ts`, with `fake-vercel.ts` and `fake-railway.ts`: stand-ins for `fetch` with their state in a file and the same faults as `fake-whm.ts`, chosen by setting the token to `fake` and refused in production |
+| Rules | `app-rules.ts`: a deployment's state in our words, a service's one state from its parts, which domain records are still to be set, usage against an allowance. `hosting-rules.ts` keeps the stop rule |
+| Services | `services/apps.ts` (create, link, deployments, domains), `services/service-stop.ts`, `services/app-sync.ts` (the daily read), `services/client-apps.ts` (the portal's side, by session, never by id alone) |
+| Checks | `scripts/check-apps.mts`, in `npm run check`; `check-hosting.mts` keeps every case it has |
+
+**The two large files are split by what they do, with nothing rewritten.**
+`managed-services.ts` keeps the list, the detail and the state.
+Provisioning, linking, plans and removal of a hosting account move to
+`services/accounts.ts`; domains to `services/domains.ts`. The portal's
+mailbox calls move from `client-services.ts` to `services/client-mailboxes.ts`.
+Each move is cut and paste with the imports fixed, in its own commit, with
+`check:services` passing unchanged before and after. If a move needs a
+change to pass, stop and say so.
+
+**One state, from the parts.** `serviceState` already gives one word from a
+fixed list. It gains what a website or app can be:
+
+| State | Word (portal) | Tone | Shown when |
+|---|---|---|---|
+| updating | Being updated | live | a deployment is building or queued |
+| update failed | Last update did not go out | warn | the newest deployment failed and an older one is still serving |
+| down | Not working | bad | production has no deployment that is serving |
+| stopped | Stopped | bad | stopped by us for an unpaid invoice (the word "Suspended" stays for an account) |
+| over allowance | Over its plan | warn | phase 9 |
+
+A service with several parts shows the most urgent of its parts' states.
+"Update failed" is a warning and not an alarm for the client: their site is
+still up on the previous version, and the sentence says so.
+
+### 12.5 Security rules
+
+These add to section 5 and are checked the same way: in the service layer,
+on the server, whatever a page showed.
+
+**The tokens**
+
+1. `VERCEL_ACCESS_TOKEN` is read only in `integrations/vercel.ts` and
+   `RAILWAY_API_TOKEN` only in `integrations/railway.ts`. Neither reaches a
+   client component, a log line, an error message or Activity. The check
+   that proves this for `WHM_API_TOKEN` is extended to both.
+2. **These tokens can do far more than the console does.** A Vercel team
+   token can delete a project and read the decrypted value of an environment
+   variable; a Railway workspace token can delete a project, a service and a
+   volume. Neither platform offers a narrower token for what is needed here
+   (research 9.6). So the limit is in the code: the interface in 12.4 is the
+   whole of what can be sent, a check fails if any file but the two
+   transports calls `api.vercel.com` or `backboard.railway.com`, and a check
+   fails if either transport contains a delete, an environment-variable or a
+   log call.
+3. **No environment variable is ever read or written.** Not by staff, not by
+   the daily run. A value read once is a value that can leak into a log.
+4. **Nothing is retried by itself after it was sent.** Railway says a
+   mutation that answered ran, and "retrying may duplicate it". The row is
+   claimed first, the call is made once, and a timeout says "check whether it
+   went through before trying again", as it does for the hosting server.
+5. **Railway answers a refused token with HTTP 200** and an `errors` list.
+   The transport reads `errors` before anything else and never treats 200 as
+   success.
+
+**What is out of bounds**
+
+6. **Our own.** The Vercel project the console runs on (`VERCEL_PROJECT_ID`,
+   already refused) and the Railway project that holds its database
+   (`RAILWAY_PROTECTED_PROJECTS`, new) cannot be linked, stopped, redeployed
+   or given a domain. Refused in the service, and the list that offers
+   projects for linking leaves them out. On Railway the stronger control is
+   decision 4: a workspace token cannot reach another workspace at all.
+7. **A database is never stopped**, redeployed or rolled back from the
+   console (decision 6).
+8. **Only what we linked.** Every call takes the platform's id from a
+   `HostedApp` row found by service id, never from a request. A project at
+   the platform that no row points at can be seen in one place, the list for
+   linking, by staff with the services permission.
+
+**Who may do what**
+
+| Action | Console | Portal |
+|---|---|---|
+| See state, address, updates, domains | services permission | any contact of that client |
+| Create or link a project | services permission | never |
+| Publish again, go back to an earlier version, publish the newest again | services permission; asks first | never in this build |
+| Add a domain, check it again | services permission | may manage services, self-service on |
+| Stop, resume | owner | never |
+| See which platform, its ids, a link to its dashboard | services permission | never |
+
+9. **Going back a version stays with staff.** On Vercel, after a roll-back
+   new pushes stop going live until someone publishes the newest again. A
+   client who pressed it would freeze their own site without knowing.
+10. **The portal's answers carry nothing of the platform.** No platform
+    name, project id, team, deployment URL on the platform's own domain,
+    commit hash or author. A check reads every answer `client-apps.ts` gives
+    and fails on any of them.
+11. **Every portal call starts from the session's client.** As rule 7 of
+    section 5: a service id from another client answers "not found", and the
+    check tries it for every new call.
+12. **The assistants cannot reach any of it.** The import ban in
+    `check-services.mts` gains the new files.
+
+**What is recorded**
+
+13. Activity gets a line for every create, link, publish, roll-back, domain
+    added, stop and resume, with who did it. Never a token, never a
+    deployment's logs, never an environment variable's name or value.
+14. Webhooks, when they come (12.9), are verified before they are read:
+    Vercel signs with `x-vercel-signature`; Railway does not sign, so the
+    address carries a secret header and what arrives is only a hint to read
+    the platform again.
+
+### 12.6 Screens
+
+The design rules in section 6 apply unchanged. What follows is what they
+mean here.
+
+**Words.** The portal says website, app, address, update, domain, plan. It
+never says deployment, build, project, environment, repository, commit,
+production, DNS without saying what to do, or the name of a platform. The
+console may say all of them.
+
+**Console**
+
+- **Services** gains a view, "Websites and apps", and one column for
+  everyone: "Runs on". The row's state is the service's one state.
+- **A website or app's page**, top to bottom: the state with its sentence;
+  **Parts**, a table (Part, Runs on, State, Address, Last update) with a
+  link out to each platform's page for it; **Updates**, a table (When, What
+  changed, State, Who) where the row menu has Publish again and Go back to
+  this version, and a line above it when publishing is held after a
+  roll-back, with "Publish the newest again"; **Domains**, a table (Domain,
+  State, What is still to set) with Add a domain and Check again;
+  **Billing**, as on every service, with usage against the allowance in
+  phase 9; **Activity**.
+- **Add a service** asks one question first: a website or app, hosting and
+  email, a domain, or something we only keep track of. For a website or app
+  it then asks whether we already run it (pick from the projects no service
+  points at, as for accounts) or it is new (a name, the repository, and
+  where each part runs).
+- **A project's page** loses its Hosting box. In its place is one line per
+  service the project has, with its state, linking to the service. Pause and
+  Resume live on the service's page, where Suspend and Resume already are.
+- **An invoice's page, the receipt and Home** say "stopped" for whatever was
+  stopped and offer Resume in one way.
+- **Settings, Hosting** becomes **Settings, Platforms**: one section each for
+  the hosting server, Vercel and Railway, each saying whether it is
+  connected, as whom, and what is protected. The notice settings stay where
+  they are on that page.
+
+**Portal**
+
+- **Services** lists a website or app like anything else: its name, what it
+  is, its state. A client with only a website no longer sees an empty page.
+- **A website or app's page**: its state and sentence; its address, as a
+  button that opens it; "Last updated" with the day; **Updates**, a short
+  table (When, State) with no technical text; **Domains** (Domain, State)
+  where a domain that is not yet working opens the records to set, written
+  as "At the company where you bought the domain, add this", each with a
+  copy button, and Check again; "Ask us about this" as on every service.
+- **Stopped for an unpaid invoice** reads as the suspended account does
+  today: what is stopped, the invoice, what paying does. Nothing is deleted,
+  and it says so.
+- **Home** counts websites and apps with everything else.
+- **"Open cPanel" becomes "Open the control panel"** (decision 2).
+
+Sentences for the new states, portal side:
+
+| State | Sentence |
+|---|---|
+| Being updated | "A new version is going out. This usually takes a few minutes. Your site stays up while it does." |
+| Last update did not go out | "The latest update did not finish, so your site is still on the version before it. We have been told." |
+| Not working | "Your site is not answering. We have been told and are looking at it." |
+| Stopped | "Stopped on 3 Dec 2026 because invoice INV-2026-014 is unpaid. Nothing has been deleted. It comes back once the payment is recorded." |
+
+"We have been told" must be true: both states alert the team through
+`tellOnce`.
+
+### 12.7 The platforms' contracts
+
+What each transport may send. Every line is from the research, section 9,
+which names the page it was read on. Nothing here has been sent to either
+platform yet; 12.10 is what the first real connection has to prove.
+
+**Vercel** (`https://api.vercel.com`, `Authorization: Bearer`, `teamId` on
+every call)
+
+| Call | Sent |
+|---|---|
+| `whoAmI`, `listProjects`, `getProject` | `GET /v10/projects` (20 a page, `until` for the next), `GET /v9/projects/{id}` |
+| `createProject` | `POST /v11/projects` with `name` and `gitRepository: { type: "github", repo }`. 409 is `conflict` |
+| `setStopped` | `POST /v1/projects/{id}/pause`, `POST /v1/projects/{id}/unpause` (as today) |
+| `listDeployments` | `GET /v7/deployments?projectId=&target=production` |
+| `redeploy` | `POST /v13/deployments` with `deploymentId` of what production runs |
+| `rollBack` | `POST /v1/projects/{id}/rollback/{deploymentId}`; the newest again is `POST /v10/projects/{id}/promote/{deploymentId}` |
+| `listDomains`, `addDomain`, `checkDomain` | `GET /v9/projects/{id}/domains`, `POST /v10/projects/{id}/domains`, `POST /v9/projects/{id}/domains/{domain}/verify`, `GET /v6/domains/{domain}/config` |
+| `usage` | `GET /v1/billing/charges?from=&to=`, one line a day per charge, whose `Tags` carry the project |
+
+- A deployment is `QUEUED`, `INITIALIZING`, `BUILDING`, `READY`, `ERROR`,
+  `CANCELED` or `BLOCKED`. `READY` is not yet serving: wait for
+  `readySubstate: PROMOTED`.
+- A paused project answers visitors with 503, refuses every new deployment
+  until resumed, and does not build afterwards what was pushed meanwhile:
+  after Resume, say so and offer Publish again.
+- A new project follows the team's protection setting. Leave it: previews
+  stay behind a login, the domain is public.
+- Limits on the Pro plan are far above anything here (6,000 deployments a
+  day, 100 domain changes a minute). A 429 carries `Retry-After` and is
+  `unreachable` with that time in its sentence.
+
+**Railway** (`https://backboard.railway.com/graphql/v2`, `Authorization:
+Bearer` with a workspace token, GraphQL)
+
+| Call | Sent |
+|---|---|
+| `listProjects`, `getProject` | `projects(workspaceId)`, `project(id)` with its services and environments |
+| `createProject` | `projectCreate(input: { name, workspaceId })`, then `serviceCreate(input: { projectId, name, source: { repo } })`. Without `workspaceId` it lands in the personal account: always send it |
+| `setStopped` | stop: `deploymentStop(id)` on the serving deployment of each part that is not a database. Resume: `serviceInstanceRedeploy(serviceId, environmentId)`. To be proved first, see 12.10 |
+| `listDeployments` | `deployments(input: { projectId, serviceId, environmentId }, first)` |
+| `redeploy` | `serviceInstanceRedeploy(serviceId, environmentId)` |
+| `rollBack` | `deploymentRollback(id)`, only where `canRollback` is true |
+| `listDomains`, `addDomain`, `checkDomain` | `domains(...)`, `customDomainCreate(input: { projectId, environmentId, serviceId, domain })`, `customDomain(id, projectId)` for `status.dnsRecords` and `status.verificationToken` |
+| `usage` | not documented as a query. The command line reads it per project and uses the same API; find the query by introspection at the first connection. Until then Railway usage is read by a person |
+
+- A deployment is `QUEUED`, `WAITING`, `BUILDING`, `DEPLOYING`, `SUCCESS`,
+  `FAILED`, `CRASHED`, `REMOVED`, `SLEEPING` or `SKIPPED`.
+- A custom domain needs two records, a CNAME and a TXT. Railway publishes no
+  address for an A record, so a bare domain (`example.co.tz`) works only at
+  a DNS company that offers ALIAS or flattening. The rule of thumb for what
+  we build: the public site on Vercel, the API on a subdomain at Railway.
+- The spending limit is the workspace's, and reaching it takes every
+  workload in the workspace offline. There is no limit per project. Phase 9
+  watches each project so that we act long before Railway does.
+- 1,000 requests an hour on Hobby and 10,000 on Pro. The daily read spaces
+  its calls and stops for the day on 429.
+
+### 12.8 Phases
+
+Section 7's "How to work" applies. Each phase is its own set of commits
+that leaves the branch deployable, ends with `npm run check` passing and
+`check-apps.mts` extended, the README written, and every new or changed
+screen looked at in a browser at 1440 and 390 wide. Nothing in any phase
+contacts a real platform: the tokens are `fake`.
+
+**Phase 6: one shape.** No new power; the same things work, stored one way.
+
+- The migration in 12.4, with the move of existing Vercel links. Proved on a
+  copy of a database that has a linked project, one of them paused.
+- `integrations/vercel.ts` behind `AppPlatformClient` (only the calls that
+  exist today: get, list, stop), with `fake-vercel.ts`.
+- `services/service-stop.ts` replaces the four functions; both old services
+  go. `overdue-reminders.ts`, the invoice page, the receipt, Home, Renewals
+  and the project page read it.
+- A website is a service: in Services, on the client's tab, in the portal,
+  with the stopped state and its sentence. Linking and unlinking move to the
+  service and take the services permission; stopping stays with the owner.
+- The splits of the two large files, each in its own commit.
+- The portal's wording: no platform or product named. "Open the control
+  panel".
+- Checks: every case in `check-hosting.mts` still passes against the new
+  service, with the same refusals in the same words; the move is checked
+  both ways (a linked project becomes a service; a paused one is stopped and
+  can be resumed); a member cannot link; another client's service is not
+  found; no code reads the three old columns.
+
+**Phase 7: Vercel.** Create, deployments, publish again, roll back, domains.
+
+- The rest of the Vercel contract in 12.7, in the transport and the
+  stand-in, with faults for each call.
+- Add a service for a website (new or linked), the service page's Updates
+  and Domains, the held-after-roll-back line.
+- Portal: Updates, Domains with records to set and Check again.
+- The daily run reads each website: state, last deployment, domains. It
+  tells the team once about a production deployment that failed, a site
+  that is down, a domain that stopped verifying, and a project Vercel has
+  that no service points at.
+- Checks: each call's refusal and each fault; claim-first on create; two
+  presses publish once; a roll-back holds publishing and says so; the
+  portal's answers hold nothing of the platform (rule 10); a client without
+  self-service cannot add a domain; nothing is retried.
+
+**Phase 8: Railway.** The same for apps with a server or a database.
+
+- Not started until decision 4 is made and 12.10 has been run against a
+  throwaway Railway project.
+- `integrations/railway.ts` and `fake-railway.ts`; parts and their roles; a
+  service with a Vercel part and Railway parts shows one state.
+- Link first. Creating a Railway project from the console comes after
+  linking has run for real for a month.
+- Stop skips databases. Protected projects are refused everywhere.
+- Checks: as phase 7, and: a refused token on a 200 is read as refused; a
+  database part is never sent a stop, a redeploy or a roll-back; a protected
+  project cannot be linked; a stop that fails half way puts every part back.
+
+**Phase 9: usage and plans.**
+
+- Not started until decision 7 is made.
+- The daily run reads each part's cost for the month into `AppUsage`.
+  `usageAllowanceMinor` on the service. The team is told at 80% and at 100%
+  of the allowance, once each a month.
+- Console: usage against allowance on the service and in the list. Portal:
+  "This month: about two thirds of your plan", a bar and the day it resets,
+  no money unless decision 7 says so.
+- Per-project budgets at Vercel are worth setting by hand as a backstop:
+  a project budget can pause only that project.
+
+### 12.9 Later
+
+1. **Webhooks** from both platforms, so a state changes in seconds instead
+   of at the next page load. Verified as rule 14 says.
+2. **Environment variables**, if staff ask for it: write-only, never read
+   back, owner only.
+3. **Creating a Railway project** from a template: a web service and a
+   Postgres database with a backup schedule.
+4. **A client's own developers.** They get the Git repository. Railway
+   skips its approval step for a change only "when the author has a Deployer
+   role (or higher) and their GitHub account is connected", so their pushes
+   may wait for one of us.
+5. **A database's page**: size, last backup, restore asked for through us.
+6. **Dropping the three old columns on `Project`**, once production has run
+   on the new shape for a release.
+
+### 12.10 Before the first real connection
+
+As section 8, for each platform, with a project made for the purpose and
+never a client's:
+
+1. Vercel: create with a repository, publish again, roll back, see that
+   publishing is held, publish the newest again, pause, see the 503, resume,
+   add a domain and read its records, read a month of charges and find the
+   project in `Tags`. Confirm what scope and expiry the token page offers.
+2. Railway: make a workspace token and confirm it cannot see another
+   workspace. Stop a deployment and write down what a visitor gets, what is
+   still billed, and whether `serviceInstanceRedeploy` brings it back with
+   the same variables and volume. If it does not, stopping on Railway is not
+   offered and the plan says so. Find the usage query. Add a custom domain.
+3. Both: send each call with a wrong token and write down the answer, so
+   the stand-ins say the same.
+
+### 12.11 What the owner needs to arrange
+
+| What | Needed for | Notes |
+|---|---|---|
+| **Each platform's answer, in writing, on hosting client work** | Before the first sale | Both sets of terms, read plainly, do not allow it without their say (research 9.1). Agencies do this every day and both platforms publish guidance for it, but the terms are what binds. Ask. |
+| A Vercel team on the Pro plan for client sites | Phase 7 in production | The Hobby plan is for non-commercial use only. |
+| A Railway workspace for client apps, apart from our own | Phase 8 | A new workspace needs the Pro plan. Its token goes in `RAILWAY_API_TOKEN`. |
+| The GitHub organisation the repositories live in, with each platform's app installed | Creating from the console | |
+| A decision on plans and allowances | Phase 9 | Decision 7. |
+| Words in the hosting terms for apps | Before the first sale | What is covered, what happens past the allowance and on non-payment, and how a client leaves with their code and data. |
+
+### 12.12 Risks
+
+| Risk | What limits it |
+|---|---|
+| A platform says no to hosting client work, or ends an account for it | Ask first (12.11). Each client's repository and data are theirs to take; a project can be transferred to a team or workspace the client owns. |
+| A token is stolen and something is deleted | Rule 2 limits what the console sends, not what the token can do. Separate team and workspace (decision 4), rotation written down, and backups of every database that do not live in the same workspace. |
+| One client's traffic takes every Railway app offline | The workspace limit is set well above normal use; phase 9 warns per project at 80%; a noisy client is moved to a workspace of their own. |
+| A client's usage costs more than they pay | Phase 9, and a Vercel budget on the project. |
+| The move of existing Vercel links goes wrong | Additive: the old columns stay. Proved on a copy first; the check compares before and after. |
+| The platforms change their APIs | Each is behind one file with a stand-in. Railway's is "the same API that powers the Railway dashboard", so it moves when they do: the daily read failing is the alarm. |
+| Stopping a Railway app loses something | Databases are never stopped; 12.10 point 2 before it is offered at all. |

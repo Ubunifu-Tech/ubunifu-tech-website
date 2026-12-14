@@ -898,6 +898,51 @@ permission can read and cannot act; a second client's contact gets "not
 found" for the first client's service id on every page and every action (a
 check script does this, not a person); the portal's bar does not wrap at 390.
 
+Built. Where it differs from the text above:
+
+- Item 6 needed a migration after all: `TicketKind` gains `email`, `hosting`
+  and `domain`, which phase 1 did not add. It adds values only, and with it
+  `Ticket.managedServiceId` (nullable), so a request can be about a service.
+- A colleague without the switch, on a self-service account, is told that
+  their main contact can let them manage email on the Team page, not "Ubunifu
+  looks after this for you", which would not be true. The managed-for-you
+  line is for self-service off.
+- Home's service lines are a suspended account (linked to the invoice that
+  bills it, or else the oldest overdue one), storage full, and a renewal
+  overdue (the nav counts those three). "A domain inside 30 days of expiry
+  where the client renews it themselves" is not there: nothing records who
+  renews a domain, only whether it renews automatically at the registrar.
+  The lines read what is stored, so Home does not wait on the server; "a
+  mailbox that is full" is the account's storage as last read, since mailbox
+  sizes are not stored.
+- The suspended `Callout` names the invoice that bills the service's fee; with
+  none unpaid, the oldest overdue one; with neither, a link to ask why.
+- Add a mailbox on Home goes to the first account the person may add to, with
+  the dialog open.
+- The email to the main contact goes even when the main contact did it: if it
+  was not them, that is how they find out.
+- The Requests form is its own page, `/requests/new`. Old links to
+  `/requests?kind=…` are sent there.
+- Item 1 is done in the shared pieces: a table with nothing in it drops its
+  headings and its box (`table.module.css`, `:has(.emptyCell)`), so every list
+  in the console and the portal changes at once; `EmptyList` is for pages
+  that show no table at all when empty.
+- Item 2: Remove is the last item of the menu that was already at the top
+  right (the client's "…", the project's "More moves"), and opens the same
+  two-step confirmation in place.
+- Item 7: each item is a row that opens (`<details>`); all start closed, the
+  ones still needed marked Needed, so the list is one screen.
+- The Team page's column and its sentence about services appear only for a
+  client with a hosting or email account.
+- The assistant reads services through its own query in `portal-brief.ts`,
+  counts and dates only, and the check proves it imports none of the
+  services code.
+- `CLIENTS_MAY_REMOVE_MAILBOXES` is `false`. `clientRemoveMailbox` takes an
+  optional `removalAllowed` that only the check passes, so both answers are
+  proved; the portal's action never sends it.
+- The rate limits use the console's session secret like every other limit;
+  with no secret they refuse, so the check sets a stand-in one.
+
 ### Phase 4: money
 
 - Suspend and Resume on the same rule as pausing hosting, on the service's

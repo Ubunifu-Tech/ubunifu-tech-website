@@ -368,6 +368,57 @@ first. It refuses a database that is not on this computer, and running it
 again starts the demo clients afresh. Judge a screen with it, and judge the
 empty states with the plain seed.
 
+**The portal's Services** (phase 3): a client sees their own services, and
+the people allowed to can manage their email themselves.
+
+- **Navigation** is Home, Projects, Services, Invoices, Documents, Requests,
+  on one row that scrolls sideways on a phone. Services is there only for a
+  client who has one, with a number for those that need them (suspended,
+  storage full, renewal overdue). Team is in the profile menu.
+- **Home** says how things stand in one sentence, lists what needs them
+  (service lines included), then a row of figures, the projects and the
+  first five services. New request, Add a mailbox and Pay sit under the
+  greeting. **Projects** has its own page, finished ones under a view.
+- **A service's page** reads the account from the server as it opens, and
+  says when it last could when it cannot. Add a mailbox, and from each
+  mailbox's menu Reset password, Change storage, Stop or Allow sign-in, and
+  Ask us to remove it. Open webmail is a plain link; Open cPanel is a form
+  `POST` to `/services/<id>/cpanel` on the portal host, same-origin,
+  `no-store` and `no-referrer`. **Set up a phone or computer** has the mail
+  app settings with Copy.
+- **Who may:** the main contact always; a colleague once the main contact
+  turns on Manages email for them on the Team page; nobody when Ubunifu looks
+  after the service (self-service off), when the account is not active, or on
+  a protected domain. Everyone at the client can read the page. The rules are
+  in `src/lib/console/services/client-services.ts`, which finds the account
+  through the service and the signed-in contact's own client, never through
+  anything the browser sent.
+- **Rule 12:** Reset password, Remove and Open cPanel ask for the portal
+  password, then not again for 15 minutes on that sign-in
+  (`Session.reauthAt`). A wrong one is in Activity.
+- **Limits, refused when they cannot be counted:** 20 changes an hour, 5
+  removals a day and 10 cPanel openings an hour for each person.
+- **Removing a mailbox** is asked of us, as a request naming the address,
+  while `CLIENTS_MAY_REMOVE_MAILBOXES` in `service-rules.ts` is `false`. Set
+  it to `true` and the menu offers Remove with the address typed and the
+  password.
+- **Rule 15:** every password reset and removal, from the portal or by
+  staff, emails the client's main contact what was done, to which address,
+  by whom and when. Never the password.
+- **Requests** lists first; New request opens `/requests/new`, which can be
+  about a project, a service, or both. Kinds now include Email, Hosting and
+  A domain name.
+- **The Help assistant** knows the client's services from its own reading of
+  the database (counts and dates, never mailbox addresses, usernames or
+  passwords) and can explain how things are done. It can do none of it.
+
+`npm run check:services` now also runs every portal action against two
+clients: each refusal (another client's service, self-service off, an
+account not active, a protected domain, a colleague without the switch) is
+proved with an id that is real but someone else's; the password step, the
+limits and both answers to `CLIENTS_MAY_REMOVE_MAILBOXES`; and every email
+sent is captured and searched for passwords and session addresses.
+
 ### Available scripts
 
 | Command | Purpose |

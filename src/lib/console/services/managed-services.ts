@@ -112,7 +112,10 @@ export const ROW = {
 export type Row = Numbers<Prisma.ManagedServiceGetPayload<{ select: typeof ROW }>>;
 
 /** The date a service renews: its fee's next date when a fee bills it, else its own. */
-export function renewsOn(row: Pick<Row, 'renewsAt' | 'lineItem'>): Date | null {
+export function renewsOn(row: {
+  renewsAt: Date | null;
+  lineItem: { status: string; nextDueAt: Date | null } | null;
+}): Date | null {
   const fee = row.lineItem;
   if (fee && ['planned', 'active'].includes(fee.status) && fee.nextDueAt) return fee.nextDueAt;
   return row.renewsAt;
@@ -290,13 +293,66 @@ export type ServiceDetail = {
 };
 
 /**
+ * How long a service's page waits for the server before it shows what was
+ * stored, with its time. Shorter than a call's own limit (15 seconds), so a
+ * slow server makes a page that says so rather than a page that hangs.
+ */
+export const LIVE_READ_TIMEOUT_MS = 5_000;
+
+/**
  * What the server says about an account now, in three calls at most, side by
  * side: its summary, its mailboxes, and whether the token may open cPanel.
  * What was read is kept as the cache the lists show. Used by the console's
  * page for a service and by the portal's, so both read it the same way.
- * The caller has already checked who may see it.
+ * The caller has already checked who may see it. After LIVE_READ_TIMEOUT_MS
+ * it stops waiting and answers that the server did not answer; the page then
+ * shows what was stored. A read that finishes later still updates the cache.
  */
-export async function readAccountLive(current: {
+export async function readAccountLive(
+  current: {
+    id: string;
+    server: string;
+    username: string;
+    plan: string | null;
+  },
+  timeoutMs = LIVE_READ_TIMEOUT_MS,
+): Promise<{
+  live: LiveRead;
+  cache: {
+    plan: string | null;
+    diskUsedMb: number | null;
+    diskLimitMb: number | null;
+    mailboxCount: number;
+    mailboxLimit: number | null;
+    syncedAt: Date;
+  } | null;
+}> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<Awaited<ReturnType<typeof readAccountNow>>>((resolve) => {
+    timer = setTimeout(
+      () =>
+        resolve({
+          live: {
+            ok: false,
+            message: `The hosting server did not answer within ${Math.round(timeoutMs / 1000)} seconds.`,
+            problem: 'unreachable',
+          },
+          cache: null,
+        }),
+      timeoutMs,
+    );
+  });
+  const reading = readAccountNow(current);
+  // A read that is abandoned still settles; its failure is not anyone's to see.
+  reading.catch(() => undefined);
+  try {
+    return await Promise.race([reading, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readAccountNow(current: {
   id: string;
   server: string;
   username: string;

@@ -95,7 +95,8 @@ export default async function PortalService({
     reset: clientResetPasswordAction,
     size: clientChangeSizeAction,
     signIn: clientSignInAction,
-    ...(detail.removeByRequest ? { askToRemove: clientAskToRemoveAction } : { remove: clientRemoveMailboxAction }),
+    remove: clientRemoveMailboxAction,
+    askToRemove: clientAskToRemoveAction,
   };
 
   const mailboxCount = answered ? live.mailboxes.length : (account?.mailboxCount ?? null);

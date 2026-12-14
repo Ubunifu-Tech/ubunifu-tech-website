@@ -3,7 +3,7 @@
 import { useActionState } from 'react';
 import { Callout } from '@/components/console/Callout';
 import { NumberField } from '@/components/console/Fields';
-import { saveLimits, testConnection, type LimitsState, type TestState } from './actions';
+import { saveLimits, saveNotice, testConnection, type LimitsState, type TestState } from './actions';
 import styles from '../../Admin.module.css';
 import forms from '@/styles/forms.module.css';
 import table from '@/styles/table.module.css';
@@ -163,6 +163,59 @@ export function LimitsForm({ accounts, diskGb }: { accounts: string; diskGb: str
           inputMode="decimal"
           disabled={pending}
           suffix="GB"
+        />
+      </div>
+      <div className={forms.actions}>
+        <button type="submit" className={forms.button} disabled={pending}>
+          {pending ? 'Saving…' : 'Save'}
+        </button>
+        {state.message && (
+          <p className={state.status === 'error' ? forms.error : forms.hint} role="status" aria-live="polite">
+            {state.message}
+          </p>
+        )}
+      </div>
+    </form>
+  );
+}
+
+/** How long a client has, and how many times they are told, before their account may be suspended. */
+export function NoticeForm({
+  days,
+  notices,
+  bounds,
+}: {
+  days: number;
+  notices: number;
+  bounds: { days: { min: number; max: number }; notices: { min: number; max: number } };
+}) {
+  const [state, action, pending] = useActionState(saveNotice, { status: 'idle' } as LimitsState);
+  return (
+    <form action={action} className={forms.form}>
+      <div className={forms.grid}>
+        <NumberField
+          name="days"
+          label="Notice period"
+          hint="Counted from the first notice given after the invoice fell due."
+          defaultValue={String(days)}
+          min={bounds.days.min}
+          max={bounds.days.max}
+          step={1}
+          required
+          disabled={pending}
+          suffix="days"
+        />
+        <NumberField
+          name="notices"
+          label="Notices to give"
+          hint="Each on a different day, recorded on the invoice."
+          defaultValue={String(notices)}
+          min={bounds.notices.min}
+          max={bounds.notices.max}
+          step={1}
+          required
+          disabled={pending}
+          suffix="notices"
         />
       </div>
       <div className={forms.actions}>

@@ -9,6 +9,7 @@ import { liveInvoice } from '@/lib/console/live';
 import { sendConsoleEmail } from '@/lib/console/mailer';
 import { formatMoney, formatShortDate, numbers } from '@/lib/console/money';
 import { isProtectedDomain, PROTECTED_DOMAIN } from '@/lib/console/service-rules';
+import { suspensionNotice } from './hosting-server';
 import { hostingSuspensionEmail } from '@/lib/emails';
 import { portalHref } from '@/lib/portal-path';
 
@@ -19,9 +20,9 @@ import { portalHref } from '@/lib/portal-path';
  *
  * It is the rule for pausing a project's hosting (hosting-rules.ts), read for
  * an account: an invoice that bills the service's own fee is overdue today,
- * the client was given notice about it after it fell due and at least
- * SUSPEND_NOTICE_DAYS ago, and an owner presses the button. Every part is
- * checked here each time, whatever a page showed. Never on a protected
+ * the client was given notice about it after it fell due, as many times and
+ * as long ago as the owner set on Settings, Hosting, and an owner presses the
+ * button. Every part is checked here each time, whatever a page showed. Never on a protected
  * domain, and never on an account that is not linked to a client here: the
  * account is always found through its service, never by a username from a
  * request.
@@ -96,16 +97,17 @@ export async function suspensionFacts(serviceId: string, now = new Date()) {
     notices: overdueNotices,
   }));
 
+  const notice = await suspensionNotice();
   let standing: PauseStanding;
   if (account?.status === 'suspended') {
-    standing = suspendStanding({ hasAccount: true, suspendedAt: account.suspendedAt ?? now, invoices, now });
+    standing = suspendStanding({ hasAccount: true, suspendedAt: account.suspendedAt ?? now, invoices, now, notice });
     if (!account.suspendedAt) standing = { allowed: false, reason: 'The account is suspended.' };
   } else if (account && account.status !== 'active') {
     standing = { allowed: false, reason: NOT_ACTIVE };
   } else if (account && !row.lineItemId) {
     standing = { allowed: false, reason: NO_FEE };
   } else {
-    standing = suspendStanding({ hasAccount: Boolean(account), suspendedAt: null, invoices, now });
+    standing = suspendStanding({ hasAccount: Boolean(account), suspendedAt: null, invoices, now, notice });
   }
 
   // A payment on an invoice for this service since the suspension is the
@@ -127,6 +129,7 @@ export async function suspensionFacts(serviceId: string, now = new Date()) {
     service: { id: row.id, label: row.label, clientId: row.clientId },
     account,
     standing,
+    notice,
     invoices,
     paidSince: paidSince ? { receivedAt: paidSince.receivedAt, invoiceNumber: paidSince.invoice.number } : null,
   };
@@ -154,7 +157,7 @@ async function askServer(
 /**
  * Suspends a client's hosting account. Refused unless an owner asks, an
  * invoice that bills the service is overdue today, and the client was given
- * an overdue notice for it at least SUSPEND_NOTICE_DAYS ago.
+ * the notices the owner's settings ask for, the first long enough ago.
  */
 export async function suspendHostingAccount(input: { staff: StaffActor; serviceId: string }): Promise<SuspensionResult> {
   if (!isOwner(input.staff)) return { ok: false, message: OWNERS_ONLY };

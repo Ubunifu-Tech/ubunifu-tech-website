@@ -13,7 +13,6 @@ import {
   cleanNote,
   clientProblemSentence,
   clientReadSentence,
-  CLIENTS_MAY_REMOVE_MAILBOXES,
   contactMayManage,
   formatMegabytes,
   generatePassword,
@@ -296,8 +295,6 @@ export type ClientServiceDetail = {
   manage: { may: true } | { may: false; code: ClientRefusal; why: string };
   /** Whether this session gave its password recently, so a dialog need not ask. */
   passwordFresh: boolean;
-  /** Removing a mailbox: done by the client, or asked of us. */
-  removeByRequest: boolean;
   /** The invoice to pay when the account is suspended, if one is unpaid. */
   invoice: { number: string } | null;
   /** The cPanel username, only for someone who may manage it, for signing in by hand. */
@@ -404,7 +401,6 @@ export async function clientServiceDetail(actor: PortalActor, serviceId: string,
     state,
     manage,
     passwordFresh: fresh,
-    removeByRequest: !CLIENTS_MAY_REMOVE_MAILBOXES,
     invoice,
     username: manage.may && current ? current.username : null,
     webmailUrl: current && !guarded(current.domain) ? mailNames().webmailUrl : null,
@@ -712,9 +708,10 @@ export async function clientSetMailboxSignIn(input: {
 }
 
 /**
- * Removes a mailbox and its mail: only when clients may remove mailboxes
- * (CLIENTS_MAY_REMOVE_MAILBOXES), with the address typed and the portal
- * password given recently. Otherwise the portal asks us instead.
+ * Removes a mailbox and its mail, for someone who may manage the service:
+ * with the address typed and the portal password given recently, at most
+ * five a day, and the main contact is told. Asking us to do it is still
+ * offered beside it (clientAskToRemoveMailbox).
  */
 export async function clientRemoveMailbox(input: {
   actor: PortalActor;
@@ -722,15 +719,7 @@ export async function clientRemoveMailbox(input: {
   address: string;
   typed: string;
   password: string | null;
-  /**
-   * The open decision, CLIENTS_MAY_REMOVE_MAILBOXES. Only the check passes
-   * this, to prove both answers; the portal's action never does.
-   */
-  removalAllowed?: boolean;
 }): Promise<ClientResult> {
-  if (!(input.removalAllowed ?? CLIENTS_MAY_REMOVE_MAILBOXES)) {
-    return refuse('managed', 'Removing a mailbox is done by Ubunifu. Choose Ask us to remove it.');
-  }
   if (!typedMatches(input.typed, input.address)) return refuse('invalid', `Type ${input.address.trim().toLowerCase()} to confirm.`);
   const account = await forChange(input.actor, input.serviceId, { limit: 'removals', password: { given: input.password } });
   if (!account.ok) return account;

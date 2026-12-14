@@ -198,7 +198,7 @@ expect('format: unlimited', rules.formatMegabytes(null), 'Unlimited');
 // answers and says them as an account.
 {
   const hostingRules = await import('../src/lib/console/hosting-rules');
-  const { SUSPEND_NOTICE_DAYS, NOTICE_DAYS, suspendStanding, pauseAllowedFrom, isOverdue } = hostingRules;
+  const { SUSPEND_DEFAULTS, SUSPEND_BOUNDS, NOTICE_DAYS, suspendStanding, suspendNotice, suspendNoticeWords, standingNotices, pauseAllowedFrom, isOverdue } = hostingRules;
   const day = (value: string) => new Date(`${value}T12:00:00Z`);
   const now = day('2026-11-23');
   const invoice = (over: Record<string, unknown> = {}) => ({
@@ -214,7 +214,7 @@ expect('format: unlimited', rules.formatMegabytes(null), 'Unlimited');
     suspendStanding({ hasAccount: true, suspendedAt: null, invoices, now, ...over });
   const given = (value: string) => ({ notices: [{ givenAt: day(value) }] });
 
-  expect('suspend: the wait is the pause wait until the owner decides otherwise', SUSPEND_NOTICE_DAYS, NOTICE_DAYS);
+  expect('suspend: until the owner sets it, the pause wait and one notice', SUSPEND_DEFAULTS, { days: NOTICE_DAYS, notices: 1 });
   expect('suspend: overdue is read the same way', isOverdue(invoice({ status: 'part_paid', paidMinor: 50_000 }), now), true);
   const none = standing([invoice(given('2026-11-15'))], { hasAccount: false });
   expect('suspend: no account', [none.allowed, !none.allowed && none.reason], [false, 'This service has no hosting account.']);
@@ -245,7 +245,7 @@ expect('format: unlimited', rules.formatMegabytes(null), 'Unlimited');
     true,
   );
   expect('suspend: a notice given today does not', standing([invoice({ notices: [{ givenAt: now }] })]).allowed, false);
-  expect('suspend: the first day allowed', pauseAllowedFrom(day('2026-11-17'), SUSPEND_NOTICE_DAYS).toISOString(), day('2026-11-24').toISOString());
+  expect('suspend: the first day allowed', pauseAllowedFrom(day('2026-11-17'), SUSPEND_DEFAULTS.days).toISOString(), day('2026-11-24').toISOString());
   const reminded = standing([invoice({ notices: [{ givenAt: day('2026-11-12') }, { givenAt: day('2026-11-22') }] })]);
   expect('suspend: a later reminder does not restart the wait', [reminded.allowed, reminded.allowed && reminded.notice.givenAt.toISOString()], [true, day('2026-11-12').toISOString()]);
   expect('suspend: counted from the first notice after the due date', standing([invoice({ notices: [{ givenAt: day('2026-11-01') }, { givenAt: day('2026-11-20') }] })]).allowed, false);
@@ -259,6 +259,41 @@ expect('format: unlimited', rules.formatMegabytes(null), 'Unlimited');
     invoice({ number: 'INV-2026-007', ...given('2026-11-19') }),
   ]);
   expect('suspend: with two waits running, names the one that ends first', !neither.allowed && neither.reason.includes('INV-2026-007') && neither.reason.includes('26 Nov 2026'), true);
+  // What the owner set: a longer wait, and more than one notice.
+  const longer = { notice: { days: 14, notices: 1 } };
+  expect('settings: a longer wait refuses what seven days allowed', [standing([invoice(given('2026-11-15'))]).allowed, standing([invoice(given('2026-11-15'))], longer).allowed], [true, false]);
+  const waiting14 = standing([invoice(given('2026-11-15'))], longer);
+  expect('settings: and says the day that wait ends', !waiting14.allowed && waiting14.reason.includes('The account can be suspended from 29 Nov 2026, 14 days after the notice'), true);
+  expect('settings: allowed once that wait is over', standing([invoice({ dueAt: day('2026-11-01'), ...given('2026-11-09') })], longer).allowed, true);
+  expect('settings: a shorter wait allows it sooner', standing([invoice(given('2026-11-20'))], { notice: { days: 3, notices: 1 } }).allowed, true);
+  const twice = { notice: { days: 7, notices: 2 } };
+  const once = standing([invoice(given('2026-11-12'))], twice);
+  expect('settings: two notices needed, one given, refused though the wait is over', once.allowed, false);
+  expect('settings: the refusal says how many were given and what to do', !once.allowed && once.reason.includes('1 of 2 notices about INV-2026-007') && once.reason.includes('Give one more, on a different day') && once.reason.includes('The account can be suspended after that'), true);
+  const sameDay = standing([invoice({ notices: [{ givenAt: day('2026-11-12') }, { givenAt: new Date('2026-11-12T15:00:00Z') }] })], twice);
+  expect('settings: two notices on the same day count once', sameDay.allowed, false);
+  expect('settings: a notice before the due date is not one of them', standing([invoice({ notices: [{ givenAt: day('2026-11-05') }, { givenAt: day('2026-11-12') }] })], twice).allowed, false);
+  const both = standing([invoice({ notices: [{ givenAt: day('2026-11-12') }, { givenAt: day('2026-11-20') }] })], twice);
+  expect('settings: two notices on different days, the first old enough, allowed', [both.allowed, both.allowed && both.notice.givenAt.toISOString()], [true, day('2026-11-12').toISOString()]);
+  const early = standing([invoice({ notices: [{ givenAt: day('2026-11-19') }, { givenAt: day('2026-11-20') }] })], twice);
+  expect('settings: both given but the wait not over, refused with the day', !early.allowed && early.reason.includes('The account can be suspended from 26 Nov 2026'), true);
+  const oneEarly = standing([invoice(given('2026-11-19'))], twice);
+  expect('settings: one of two given and the wait not over, both are said', !oneEarly.allowed && oneEarly.reason.includes('1 of 2 notices') && oneEarly.reason.includes('from 26 Nov 2026 once that is done'), true);
+  const noneOfTwo = standing([invoice()], twice);
+  expect('settings: none given, the refusal says how many are needed', !noneOfTwo.allowed && noneOfTwo.reason.includes('once 2 notices have been given on different days'), true);
+  expect('settings: the notices that count, one a day, after the due date', standingNotices(invoice({ notices: [{ givenAt: day('2026-11-20') }, { givenAt: day('2026-11-05') }, { givenAt: day('2026-11-12') }, { givenAt: new Date('2026-11-12T16:00:00Z') }] })).map((notice) => notice.givenAt.toISOString()), [day('2026-11-12').toISOString(), day('2026-11-20').toISOString()]);
+  expect('settings: what is stored is kept inside the bounds', [suspendNotice(null), suspendNotice({ days: 0, notices: 99 }), suspendNotice({ days: 500, notices: 0 }), suspendNotice({ days: 21, notices: 3 })], [
+    { days: 7, notices: 1 },
+    { days: SUSPEND_BOUNDS.days.min, notices: SUSPEND_BOUNDS.notices.max },
+    { days: SUSPEND_BOUNDS.days.max, notices: SUSPEND_BOUNDS.notices.min },
+    { days: 21, notices: 3 },
+  ]);
+  expect('settings: said in words', [suspendNoticeWords({ days: 7, notices: 1 }), suspendNoticeWords({ days: 14, notices: 3 }), suspendNoticeWords({ days: 1, notices: 1 })], [
+    '7 days after the client was given notice',
+    '14 days after the first of 3 notices',
+    '1 day after the client was given notice',
+  ]);
+
   // The same invoices give the same answer to a project's pause and to an account's suspension.
   const sets = [[invoice()], [invoice(given('2026-11-15'))], [invoice(given('2026-11-17'))], [invoice({ status: 'paid', paidMinor: 150_000, ...given('2026-11-15') })]];
   expect(
@@ -680,6 +715,8 @@ await (async () => {
   const realFetch = globalThis.fetch;
   // A live read abandoned at its timeout still finishes; cleaning up waits for it.
   let abandonedReadEnds = 0;
+  /** The owner's notice settings as this check found them, put back at the end. */
+  let noticeFound: { suspendNoticeDays: number; suspendNoticesNeeded: number } | null = null;
   try {
     const domain = `${tag}.check.example`;
     const base = { clientId: client.id, selfService: false, lineItemId: '' };
@@ -882,7 +919,7 @@ await (async () => {
         reset: (await clientSide.clientResetMailboxPassword({ actor: who, serviceId, address, password: portalPassword })).ok,
         size: (await clientSide.clientChangeMailboxSize({ actor: who, serviceId, address, sizeMb: 2048 })).ok,
         signIn: (await clientSide.clientSetMailboxSignIn({ actor: who, serviceId, address, allowed: false })).ok,
-        remove: (await clientSide.clientRemoveMailbox({ actor: who, serviceId, address, typed: address, password: portalPassword, removalAllowed: true })).ok,
+        remove: (await clientSide.clientRemoveMailbox({ actor: who, serviceId, address, typed: address, password: portalPassword })).ok,
         ask: (await clientSide.clientAskToRemoveMailbox({ actor: who, serviceId, address })).ok,
         cpanel: (await clientSide.openClientControlPanel({ actor: who, serviceId, password: portalPassword })).ok,
       };
@@ -970,18 +1007,16 @@ await (async () => {
     if (openedByClient.ok) sessions.push(openedByClient.url);
     expect('password: only the session that gave it is marked', (await db.session.findUnique({ where: { id: main.sessionId }, select: { reauthAt: true } }))?.reauthAt ?? null, null);
 
-    // Removing: both answers to the open decision.
-    expect('remove: while clients may not, removing is refused', await refusalOf(clientSide.clientRemoveMailbox({ actor: main, serviceId: ours, address: `sales@p.${domain}`, typed: `sales@p.${domain}`, password: portalPassword })), 'managed');
-    expect('remove: so the mailbox is still there', (await serverBoxes(oursUser) as string[]).includes(`sales@p.${domain}`), true);
+    // Removing: a client may ask us, or remove it themselves.
     const asked = await clientSide.clientAskToRemoveMailbox({ actor: main, serviceId: ours, address: `sales@p.${domain}` });
     expect('remove: asking raises a request with the address in it', asked.ok, true);
     const askedTicket = asked.ok ? await db.ticket.findFirst({ where: { reference: asked.reference }, select: { clientId: true, kind: true, subject: true, managedServiceId: true } }) : null;
     expect('remove: the request is this client’s, about this service', askedTicket, { clientId: client.id, kind: 'email', subject: `Remove the mailbox sales@p.${domain}`, managedServiceId: ours });
     expect('remove: and nothing changed on the server', (await serverBoxes(oursUser) as string[]).includes(`sales@p.${domain}`), true);
-    expect('remove: when clients may, it needs the address typed', await refusalOf(clientSide.clientRemoveMailbox({ actor: main, serviceId: ours, address: `sales@p.${domain}`, typed: 'sales', password: portalPassword, removalAllowed: true })), 'invalid');
+    expect('remove: removing it themselves needs the address typed', await refusalOf(clientSide.clientRemoveMailbox({ actor: main, serviceId: ours, address: `sales@p.${domain}`, typed: 'sales', password: portalPassword })), 'invalid');
     await db.session.update({ where: { id: main.sessionId }, data: { reauthAt: null } });
-    expect('remove: and the password', await refusalOf(clientSide.clientRemoveMailbox({ actor: main, serviceId: ours, address: `sales@p.${domain}`, typed: `sales@p.${domain}`, password: null, removalAllowed: true })), 'needs_password');
-    expect('remove: with both, it is removed', await refusalOf(clientSide.clientRemoveMailbox({ actor: main, serviceId: ours, address: `sales@p.${domain}`, typed: `SALES@p.${domain} `, password: portalPassword, removalAllowed: true })), 'done');
+    expect('remove: and the password', await refusalOf(clientSide.clientRemoveMailbox({ actor: main, serviceId: ours, address: `sales@p.${domain}`, typed: `sales@p.${domain}`, password: null })), 'needs_password');
+    expect('remove: with both, it is removed', await refusalOf(clientSide.clientRemoveMailbox({ actor: main, serviceId: ours, address: `sales@p.${domain}`, typed: `SALES@p.${domain} `, password: portalPassword })), 'done');
     expect('remove: gone from the server', await serverBoxes(oursUser), [officeAddress]);
 
     // Limits, which refuse once reached: 20 changes an hour, 5 removals a day, 10 cPanel an hour.
@@ -1001,7 +1036,7 @@ await (async () => {
       await server.createMailbox(oursUser, { address: `gone${index}@p.${domain}`, password: 'Gone-12345678901234', quotaMb: 1024 });
     }
     let removalIndex = 0;
-    const removals = await counted(6, () => clientSide.clientRemoveMailbox({ actor: main, serviceId: ours, address: `gone${removalIndex}@p.${domain}`, typed: `gone${removalIndex++}@p.${domain}`, password: portalPassword, removalAllowed: true }));
+    const removals = await counted(6, () => clientSide.clientRemoveMailbox({ actor: main, serviceId: ours, address: `gone${removalIndex}@p.${domain}`, typed: `gone${removalIndex++}@p.${domain}`, password: portalPassword }));
     expect('limit: five removals a day counting the one before, then refused', removals, ['done', 'done', 'done', 'done', 'limited', 'limited']);
     expect('limit: refused when it cannot count', await (await import('../src/lib/console/rate-limit')).allowOrRefuse('portal-service-change', null, { limit: 20, windowMinutes: 60 }), false);
 
@@ -1069,6 +1104,13 @@ await (async () => {
       return read.ok ? 'done' : read.message;
     };
 
+    // The cases below are written for seven days and one notice, whatever this database holds.
+    const hostingServer = await import('../src/lib/console/services/hosting-server');
+    noticeFound = await db.orgSettings.findUnique({ where: { id: 'default' }, select: { suspendNoticeDays: true, suspendNoticesNeeded: true } });
+    const setNotice = (days: number, notices: number) =>
+      db.orgSettings.upsert({ where: { id: 'default' }, update: { suspendNoticeDays: days, suspendNoticesNeeded: notices }, create: { id: 'default', suspendNoticeDays: days, suspendNoticesNeeded: notices } });
+    await setNotice(7, 1);
+
     expect('suspend: not by an admin', await said(suspension.suspendHostingAccount({ staff: admin, serviceId: billed })), 'Only an owner can do this.');
     expect('suspend: not by a member', (await suspension.suspendHostingAccount({ staff: member, serviceId: billed })).ok, false);
     expect('suspend: not without a notice on record', (await said(suspension.suspendHostingAccount({ staff: owner, serviceId: billed }))).includes(`${unpaid.number} is overdue, but no overdue notice is recorded`), true);
@@ -1076,6 +1118,22 @@ await (async () => {
     expect('suspend: not before the wait is over', (await said(suspension.suspendHostingAccount({ staff: owner, serviceId: billed }))).includes('The account can be suspended from'), true);
     expect('suspend: nothing was changed while refused', [await onServer(), (await stored())?.status], [false, 'active']);
     await db.overdueNotice.update({ where: { id: notice.id }, data: { givenAt: dayAgo(10) } });
+
+    // The owner's settings: saved by an owner only, inside the bounds, and read by the next press.
+    const saveNotice = (staff: typeof owner, days: string, notices: string) => hostingServer.saveSuspensionNotice({ staff, days, notices });
+    expect('settings: only an owner saves them', [(await saveNotice(admin, '14', '2')).ok, (await saveNotice(member, '14', '2')).ok, await hostingServer.suspensionNotice()], [false, false, { days: 7, notices: 1 }]);
+    expect('settings: refused outside the bounds, or not whole numbers', [(await saveNotice(owner, '0', '1')).ok, (await saveNotice(owner, '91', '1')).ok, (await saveNotice(owner, '7', '6')).ok, (await saveNotice(owner, '7.5', '1')).ok, (await saveNotice(owner, '', '1')).ok, (await saveNotice(owner, '2', '3')).ok], [false, false, false, false, false, false]);
+    expect('settings: and nothing was saved by those', await hostingServer.suspensionNotice(), { days: 7, notices: 1 });
+    expect('settings: an owner saves a longer wait and two notices', [(await saveNotice(owner, '14', '2')).message, await hostingServer.suspensionNotice()], ['Saved.', { days: 14, notices: 2 }]);
+    expect('settings: saved again unchanged, nothing changed', (await saveNotice(owner, '14', '2')).message, 'Nothing changed.');
+    const settingLines = await db.auditEvent.findMany({ where: { action: 'settings.hosting_saved', actorId: owner.id, createdAt: { gte: started } }, select: { summary: true } });
+    expect('settings: recorded once, with what it was', settingLines.map((line) => line.summary), ['Before suspending an account, 14 days after the first of 2 notices (was 7 days after the client was given notice)']);
+    expect('settings: the next press reads them: one notice of two, refused', (await said(suspension.suspendHostingAccount({ staff: owner, serviceId: billed }))).includes(`1 of 2 notices about ${unpaid.number}`), true);
+    const secondNotice = await db.overdueNotice.create({ data: { invoiceId: unpaid.id, givenAt: dayAgo(2), channel: 'whatsapp' }, select: { id: true } });
+    expect('settings: two notices, the first ten days ago, still inside fourteen days', (await said(suspension.suspendHostingAccount({ staff: owner, serviceId: billed }))).includes('The account can be suspended from'), true);
+    expect('settings: nothing was changed while refused', [await onServer(), (await stored())?.status], [false, 'active']);
+    await db.overdueNotice.delete({ where: { id: secondNotice.id } });
+    await setNotice(7, 1);
     expect('suspend: not a service no fee bills', await said(suspension.suspendHostingAccount({ staff: owner, serviceId: ours })), 'No fee bills this service, so there is no invoice to suspend it for.');
     expect('suspend: never on our own domain', await said(suspension.suspendHostingAccount({ staff: owner, serviceId: guardedClient.id })), rules.PROTECTED_DOMAIN);
     expect('suspend: never a service with no account', (await suspension.suspendHostingAccount({ staff: owner, serviceId: bare.ok ? bare.serviceId : '' })).ok, false);
@@ -1308,6 +1366,7 @@ await (async () => {
     });
     // The daily read's record of what it told, written by the runs above (some dated ahead).
     await db.auditEvent.deleteMany({ where: { action: 'service.team_alerted', createdAt: { gte: started }, OR: [{ entityId: { in: serviceIds } }, { entityType: 'HostingServer' }] } });
+    if (noticeFound) await db.orgSettings.update({ where: { id: 'default' }, data: noticeFound }).catch(() => undefined);
     await db.session.deleteMany({ where: { id: { in: sessionIds } } });
     await db.emailLog.deleteMany({ where: { OR: [{ toAddress: { endsWith: `${tag}@check.example` } }, { entityId: { in: serviceIds } }, { template: 'hosting_sync_alert', createdAt: { gte: started } }] } });
     await db.hostingAccount.deleteMany({ where: { clientId: { in: clientIds } } });

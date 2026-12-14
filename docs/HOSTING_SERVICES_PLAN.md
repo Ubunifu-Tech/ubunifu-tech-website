@@ -68,8 +68,8 @@ Still open, for the owner:
 1. **Which host.** Section 3 of the research names a shortlist and the three
    questions that decide it. Nothing in phases 1 to 4 depends on the answer.
 2. **Whether clients may delete a mailbox themselves** when self-service is on.
-   The plan says yes, behind a typed confirmation. The alternative is
-   staff-only removal.
+   **Decided, 14 December 2026: yes**, behind a typed confirmation and the
+   portal password, and they can still ask us to do it instead.
 3. **The second factor for staff** (phase 0) is planned as a code from an
    authenticator app. Passkeys are the alternative: better to use, more to
    build.
@@ -77,7 +77,9 @@ Still open, for the owner:
    account stops the site and the mail together. The plan reuses the existing
    rule (overdue, notice on record for seven days, an owner presses the
    button) and says so in the warning. The owner may prefer a longer notice
-   for email than for a website.
+   for email than for a website. **Decided, 14 December 2026: the owner sets
+   it.** Settings, Hosting holds the notice period in days and how many
+   notices the client must be given; seven days and one notice until changed.
 
 ---
 
@@ -937,9 +939,10 @@ Built. Where it differs from the text above:
 - The assistant reads services through its own query in `portal-brief.ts`,
   counts and dates only, and the check proves it imports none of the
   services code.
-- `CLIENTS_MAY_REMOVE_MAILBOXES` is `false`. `clientRemoveMailbox` takes an
-  optional `removalAllowed` that only the check passes, so both answers are
-  proved; the portal's action never sends it.
+- Removing a mailbox was built behind a constant that was off until the owner
+  decided. It is decided and the constant is gone: a mailbox's menu offers
+  Remove, with the address typed and the portal password, and Ask us to
+  remove it beside it.
 - The rate limits use the console's session secret like every other limit;
   with no secret they refuse, so the check sets a stand-in one.
 
@@ -957,11 +960,16 @@ invoice.
 
 Built. Where it differs from the text above:
 
-- Suspending reads the pause rule itself: `pauseStanding` takes its words and
-  its wait as arguments, and `suspendStanding` passes `SUSPEND_WORDS` and
-  `SUSPEND_NOTICE_DAYS`, which is `NOTICE_DAYS` until open decision 4 says
-  otherwise. `check:hosting` is unchanged; `check:services` repeats every
-  pause case for `suspendStanding`.
+- Suspending reads the pause rule itself: `pauseStanding` takes its words,
+  its wait and how many notices it needs as arguments, and `suspendStanding`
+  passes `SUSPEND_WORDS` and what the owner set on Settings, Hosting
+  (`OrgSettings.suspendNoticeDays` and `suspendNoticesNeeded`, one migration,
+  additions only; seven days and one notice by default, from 1 to 90 days
+  and 1 to 5 notices). Notices count one a day, given after the invoice fell
+  due; the wait is counted from the first. Pausing a site on Vercel keeps
+  `NOTICE_DAYS` and one notice. `check:hosting` is unchanged;
+  `check:services` repeats every pause case for `suspendStanding` and adds
+  the settings.
 - Only an invoice that bills the service's own fee counts, the narrower
   reading: a service no fee bills cannot be suspended, and says so. Any
   overdue invoice of the client's would let one unpaid project stop mail

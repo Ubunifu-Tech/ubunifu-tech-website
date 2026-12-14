@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { requireStaff } from '@/lib/console/auth';
 import { formText } from '@/lib/console/form';
 import { formatTime } from '@/lib/console/money';
-import { saveHostingLimits, testHostingConnection } from '@/lib/console/services/hosting-server';
+import { saveHostingLimits, saveSuspensionNotice, testHostingConnection } from '@/lib/console/services/hosting-server';
 
 export type TestState =
   | { status: 'idle' }
@@ -49,5 +49,19 @@ export async function saveLimits(_previous: LimitsState, formData: FormData): Pr
   });
   if (!result.ok) return { status: 'error', message: result.message };
   revalidatePath('/admin/settings/hosting');
+  return { status: 'done', message: result.message };
+}
+
+/** The notice before an account may be suspended. The service refuses anyone but an owner. */
+export async function saveNotice(_previous: LimitsState, formData: FormData): Promise<LimitsState> {
+  const staff = await requireStaff();
+  const result = await saveSuspensionNotice({
+    staff,
+    days: formText(formData, 'days'),
+    notices: formText(formData, 'notices'),
+  });
+  if (!result.ok) return { status: 'error', message: result.message };
+  revalidatePath('/admin/settings/hosting');
+  revalidatePath('/admin/services/[id]', 'page');
   return { status: 'done', message: result.message };
 }

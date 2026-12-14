@@ -4,12 +4,14 @@ import { recordAudit, type StaffActor } from '@/lib/console/auth';
 import { hostingProvider, problemSentence } from '@/lib/console/integrations';
 import type { Plan } from '@/lib/console/integrations/types';
 import { describePrivileges, formatMegabytes, type CapabilityReport } from '@/lib/console/service-rules';
+import { SUSPEND_BOUNDS, suspendNotice, suspendNoticeWords, type SuspendNotice } from '@/lib/console/hosting-rules';
 
 /**
  * The connection to the hosting server, as an owner sees it on Settings,
  * Hosting: what the token may do, the plans on the server, how much of our
  * own plan with the host is used, and the two limits of that plan, which the
- * server does not tell a reseller and an owner types in.
+ * server does not tell a reseller and an owner types in. Also the notice a
+ * client is given before their account may be suspended for an unpaid invoice.
  *
  * Owners only. Nothing here changes anything on the server.
  */
@@ -90,6 +92,63 @@ export async function testHostingConnection(staff: StaffActor): Promise<Connecti
 export async function serverPlans(): Promise<{ ok: true; plans: Plan[] } | { ok: false; message: string }> {
   const plans = await hostingProvider().listPlans();
   return plans.ok ? { ok: true, plans: plans.value } : { ok: false, message: problemSentence(plans) };
+}
+
+/** The wait and the number of notices before an account may be suspended, as the owner set them. */
+export async function suspensionNotice(): Promise<SuspendNotice> {
+  const settings = await db.orgSettings.findUnique({
+    where: { id: 'default' },
+    select: { suspendNoticeDays: true, suspendNoticesNeeded: true },
+  });
+  return suspendNotice({ days: settings?.suspendNoticeDays, notices: settings?.suspendNoticesNeeded });
+}
+
+/**
+ * Saves how long a client has after the first overdue notice, and how many
+ * notices they must be given, before their hosting account may be suspended.
+ * Owners only. It applies from the next time Suspend is pressed; nothing
+ * already suspended changes.
+ */
+export async function saveSuspensionNotice(input: {
+  staff: StaffActor;
+  days: string;
+  notices: string;
+}): Promise<{ ok: boolean; message: string }> {
+  if (input.staff.role !== 'owner') return { ok: false, message: OWNERS_ONLY };
+  const whole = (text: string, bounds: { min: number; max: number }) => {
+    const cleaned = text.trim();
+    if (!/^\d{1,3}$/.test(cleaned)) return undefined;
+    const value = Number(cleaned);
+    return value >= bounds.min && value <= bounds.max ? value : undefined;
+  };
+  const days = whole(input.days, SUSPEND_BOUNDS.days);
+  if (days === undefined) {
+    return { ok: false, message: `The notice period should be a whole number of days, from ${SUSPEND_BOUNDS.days.min} to ${SUSPEND_BOUNDS.days.max}.` };
+  }
+  const notices = whole(input.notices, SUSPEND_BOUNDS.notices);
+  if (notices === undefined) {
+    return { ok: false, message: `The number of notices should be from ${SUSPEND_BOUNDS.notices.min} to ${SUSPEND_BOUNDS.notices.max}.` };
+  }
+  if (notices > days) {
+    return { ok: false, message: `${notices} notices on different days need a notice period of at least ${notices} days.` };
+  }
+
+  const before = await suspensionNotice();
+  if (before.days === days && before.notices === notices) return { ok: true, message: 'Nothing changed.' };
+  await db.orgSettings.upsert({
+    where: { id: 'default' },
+    update: { suspendNoticeDays: days, suspendNoticesNeeded: notices },
+    create: { id: 'default', suspendNoticeDays: days, suspendNoticesNeeded: notices },
+  });
+  await recordAudit({
+    actorType: 'staff',
+    actorId: input.staff.id,
+    action: 'settings.hosting_saved',
+    entityType: 'HostingSettings',
+    entityId: 'default',
+    summary: `Before suspending an account, ${suspendNoticeWords({ days, notices })} (was ${suspendNoticeWords(before)})`,
+  });
+  return { ok: true, message: 'Saved.' };
 }
 
 /**

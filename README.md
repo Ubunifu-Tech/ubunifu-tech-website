@@ -381,8 +381,8 @@ the people allowed to can manage their email themselves.
   greeting. **Projects** has its own page, finished ones under a view.
 - **A service's page** reads the account from the server as it opens, and
   says when it last could when it cannot. Add a mailbox, and from each
-  mailbox's menu Reset password, Change storage, Stop or Allow sign-in, and
-  Ask us to remove it. Open webmail is a plain link; Open cPanel is a form
+  mailbox's menu Reset password, Change storage, Stop or Allow sign-in, Remove
+  and Ask us to remove it. Open webmail is a plain link; Open cPanel is a form
   `POST` to `/services/<id>/cpanel` on the portal host, same-origin,
   `no-store` and `no-referrer`. **Set up a phone or computer** has the mail
   app settings with Copy.
@@ -398,10 +398,9 @@ the people allowed to can manage their email themselves.
   (`Session.reauthAt`). A wrong one is in Activity.
 - **Limits, refused when they cannot be counted:** 20 changes an hour, 5
   removals a day and 10 cPanel openings an hour for each person.
-- **Removing a mailbox** is asked of us, as a request naming the address,
-  while `CLIENTS_MAY_REMOVE_MAILBOXES` in `service-rules.ts` is `false`. Set
-  it to `true` and the menu offers Remove with the address typed and the
-  password.
+- **Removing a mailbox** is the client's to do, with the address typed and
+  the password, and the main contact is emailed. Ask us to remove it is
+  offered beside it, and raises a request naming the address.
 - **Rule 15:** every password reset and removal, from the portal or by
   staff, emails the client's main contact what was done, to which address,
   by whom and when. Never the password.
@@ -416,16 +415,17 @@ the people allowed to can manage their email themselves.
 clients: each refusal (another client's service, self-service off, an
 account not active, a protected domain, a colleague without the switch) is
 proved with an id that is real but someone else's; the password step, the
-limits and both answers to `CLIENTS_MAY_REMOVE_MAILBOXES`; and every email
+limits, removing a mailbox and asking us to; and every email
 sent is captured and searched for passwords and session addresses.
 
 **Money** (phase 4):
 
 - **Suspend** a client's hosting account from its service's menu, owners
   only, on the same rule as pausing a site on Vercel: an invoice that bills
-  the service's own fee overdue, and notice given after it fell due and at
-  least `SUSPEND_NOTICE_DAYS` ago (`hosting-rules.ts`, now 7, the same as
-  `NOTICE_DAYS`). The website and every mailbox on the account stop together;
+  the service's own fee overdue, and notice given after it fell due. How long
+  ago the first notice must be, and how many notices on different days, are
+  the owner's to set on Settings, Hosting (7 days and 1 notice until they
+  do; `suspendStanding` in `hosting-rules.ts`). The website and every mailbox on the account stop together;
   nothing is deleted. **Resume** brings it back, from the service or from the
   receipt once a payment is recorded. Both claim the row first so two presses
   act once, put it back if the server says no, are in Activity, and email the

@@ -44,7 +44,7 @@ export type MailboxActions = {
   signIn: Action<FormState>;
   /** Removing it here, with the address typed. */
   remove?: Action<FormState>;
-  /** Asking Ubunifu to remove it, by a request. Used in place of remove. */
+  /** Asking Ubunifu to remove it, by a request. In the portal, offered beside remove. */
   askToRemove?: Action<FormState>;
 };
 
@@ -370,7 +370,7 @@ function AddMailboxDialog({
 
 /**
  * A mailbox's menu: Reset password, Change storage, Stop or Allow sign-in,
- * and Remove, or Ask us to remove it. Reset ends in a dialog with the new
+ * Remove, and in the portal Ask us to remove it. Reset ends in a dialog with the new
  * password, shown once; Remove asks for the address to be typed.
  */
 export function MailboxMenu({
@@ -438,7 +438,7 @@ export function MailboxMenu({
                   Remove
                 </MenuItem>
               )}
-              {!actions.remove && actions.askToRemove && (
+              {actions.askToRemove && (
                 <MenuItem onClick={() => setMode('ask')}>Ask us to remove it</MenuItem>
               )}
             </MenuList>

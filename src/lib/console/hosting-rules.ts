@@ -11,9 +11,9 @@ import { businessDay, daysBetween, formatShortDate, isPastDay } from './money';
  * due. A person presses the button, and only an owner can.
  *
  * Suspending a cPanel account for non-payment is the same rule, read through
- * suspendStanding: the same invoices, the same notice, its own words, and its
- * own wait (SUSPEND_NOTICE_DAYS), which is NOTICE_DAYS until the owner decides
- * email should have longer.
+ * suspendStanding: the same invoices, the same notice, its own words, and a
+ * wait and a number of notices the owner sets on Settings, Hosting
+ * (SUSPEND_DEFAULTS until they do).
  */
 
 /**
@@ -71,6 +71,24 @@ export function standingNotice(invoice: HostingInvoice): { givenAt: Date } | nul
   );
 }
 
+/**
+ * Every notice that counts for an invoice, earliest first: given after it
+ * fell due, one a day. Two recorded on the same day told the client once.
+ */
+export function standingNotices(invoice: HostingInvoice): { givenAt: Date }[] {
+  if (!invoice.dueAt) return [];
+  const due = businessDay(invoice.dueAt);
+  const days = new Set<string>();
+  return [...invoice.notices]
+    .sort((a, b) => a.givenAt.getTime() - b.givenAt.getTime())
+    .filter((notice) => {
+      const day = businessDay(notice.givenAt);
+      if (day <= due || days.has(day)) return false;
+      days.add(day);
+      return true;
+    });
+}
+
 /** The first day a pause is allowed after a notice given on this day. */
 export function pauseAllowedFrom(givenAt: Date, days: number = NOTICE_DAYS): Date {
   return new Date(givenAt.getTime() + days * 86_400_000);
@@ -101,13 +119,32 @@ export const PAUSE_WORDS: StandingWords = {
 };
 
 /**
- * How long after the notice a cPanel account may be suspended. Suspending
- * stops the website and every mailbox on the account together, so the owner
- * may want email to have longer than a site (open decision 4 in
- * docs/HOSTING_SERVICES_PLAN.md). Until then it is the same wait; change it
- * here and every page, action and check follows.
+ * Before a cPanel account may be suspended: how many days after the first
+ * notice, and how many notices the client must have been given, each on a
+ * different day. Suspending stops the website and every mailbox on the
+ * account together, so the owner sets both on Settings, Hosting; these are
+ * what applies until they do, and the bounds what they may set.
  */
-export const SUSPEND_NOTICE_DAYS: number = NOTICE_DAYS;
+export const SUSPEND_DEFAULTS = { days: NOTICE_DAYS, notices: 1 } as const;
+export const SUSPEND_BOUNDS = { days: { min: 1, max: 90 }, notices: { min: 1, max: 5 } } as const;
+
+export type SuspendNotice = { days: number; notices: number };
+
+/** What was stored, kept inside the bounds whatever a row holds. */
+export function suspendNotice(stored: { days?: number | null; notices?: number | null } | null | undefined): SuspendNotice {
+  const within = (value: number | null | undefined, bounds: { min: number; max: number }, otherwise: number) =>
+    typeof value === 'number' && Number.isInteger(value) ? Math.min(bounds.max, Math.max(bounds.min, value)) : otherwise;
+  return {
+    days: within(stored?.days, SUSPEND_BOUNDS.days, SUSPEND_DEFAULTS.days),
+    notices: within(stored?.notices, SUSPEND_BOUNDS.notices, SUSPEND_DEFAULTS.notices),
+  };
+}
+
+/** "7 days after the client was told" or "14 days after the first of 3 notices". */
+export function suspendNoticeWords(notice: SuspendNotice): string {
+  const days = `${notice.days} ${notice.days === 1 ? 'day' : 'days'}`;
+  return notice.notices === 1 ? `${days} after the client was given notice` : `${days} after the first of ${notice.notices} notices`;
+}
 
 export const SUSPEND_WORDS: StandingWords = {
   unlinked: 'This service has no hosting account.',
@@ -120,7 +157,8 @@ export const SUSPEND_WORDS: StandingWords = {
  * Whether hosting can be paused now, and for which invoice. Among overdue
  * invoices whose notice is old enough, the one overdue longest is named. When
  * a notice is on record but the wait is not over, the refusal says which day
- * it ends.
+ * it ends. Where more than one notice is needed, the wait is still counted
+ * from the first, and the refusal says how many have been given.
  */
 export function pauseStanding(input: {
   linked: boolean;
@@ -131,9 +169,12 @@ export function pauseStanding(input: {
   words?: StandingWords;
   /** For anything but a Vercel project: how long after the notice. */
   noticeDays?: number;
+  /** For anything but a Vercel project: how many notices, each on a different day. */
+  noticesNeeded?: number;
 }): PauseStanding {
   const words = input.words ?? PAUSE_WORDS;
   const wait = input.noticeDays ?? NOTICE_DAYS;
+  const needed = input.noticesNeeded ?? 1;
   if (!input.linked) return { allowed: false, reason: words.unlinked };
   if (input.pausedAt) {
     return { allowed: false, reason: `${words.stopped} since ${formatShortDate(input.pausedAt)}.` };
@@ -147,13 +188,22 @@ export function pauseStanding(input: {
 
   const told = overdue.flatMap((invoice) => {
     const notice = standingNotice(invoice);
-    return notice ? [{ invoice, notice }] : [];
+    return notice ? [{ invoice, notice, given: standingNotices(invoice).length }] : [];
   });
-  const ready = told.find(({ notice }) => daysBetween(notice.givenAt, input.now) >= wait);
-  if (ready) return { allowed: true, ...ready };
+  const ready = told.find(({ notice, given }) => daysBetween(notice.givenAt, input.now) >= wait && given >= needed);
+  if (ready) return { allowed: true, invoice: ready.invoice, notice: ready.notice };
 
-  // Told, but not long enough ago: the one whose wait ends first.
+  // Told, but not long enough ago or not often enough: the one whose wait ends first.
   const soonest = [...told].sort((a, b) => a.notice.givenAt.getTime() - b.notice.givenAt.getTime())[0];
+  if (soonest && soonest.given < needed) {
+    const from = pauseAllowedFrom(soonest.notice.givenAt, wait);
+    const waited = daysBetween(soonest.notice.givenAt, input.now) >= wait;
+    const left = needed - soonest.given;
+    return {
+      allowed: false,
+      reason: `The client has been given ${soonest.given} of ${needed} notices about ${soonest.invoice.number}, the first on ${formatShortDate(soonest.notice.givenAt)}. ${left === 1 ? 'Give one more, on a different day, and record it' : `Give ${left} more, each on a different day, and record them`} on the invoice's page. ${words.canStop} ${waited ? 'after that' : `from ${formatShortDate(from)} once that is done`}, if it is still unpaid.`,
+    };
+  }
   if (soonest) {
     return {
       allowed: false,
@@ -162,7 +212,10 @@ export function pauseStanding(input: {
   }
 
   const numbers = overdue.map((invoice) => invoice.number);
-  const then = `Tell the client, then record the notice on the invoice's page. ${words.canStop} ${wait} days after that.`;
+  const then =
+    needed === 1
+      ? `Tell the client, then record the notice on the invoice's page. ${words.canStop} ${wait} days after that.`
+      : `Tell the client, then record the notice on the invoice's page. ${words.canStop} ${wait} days after that, once ${needed} notices have been given on different days.`;
   return {
     allowed: false,
     reason:
@@ -174,22 +227,26 @@ export function pauseStanding(input: {
 
 /**
  * Whether a client's cPanel account can be suspended now, and for which
- * invoice: pauseStanding with an account's words and SUSPEND_NOTICE_DAYS.
- * The invoices are the ones that bill the service's own fee.
+ * invoice: pauseStanding with an account's words, and the wait and number of
+ * notices the owner set (SUSPEND_DEFAULTS when none is passed). The invoices
+ * are the ones that bill the service's own fee.
  */
 export function suspendStanding(input: {
   hasAccount: boolean;
   suspendedAt: Date | null;
   invoices: HostingInvoice[];
   now: Date;
+  notice?: SuspendNotice;
 }): PauseStanding {
+  const notice = input.notice ?? SUSPEND_DEFAULTS;
   return pauseStanding({
     linked: input.hasAccount,
     pausedAt: input.suspendedAt,
     invoices: input.invoices,
     now: input.now,
     words: SUSPEND_WORDS,
-    noticeDays: SUSPEND_NOTICE_DAYS,
+    noticeDays: notice.days,
+    noticesNeeded: notice.notices,
   });
 }
 

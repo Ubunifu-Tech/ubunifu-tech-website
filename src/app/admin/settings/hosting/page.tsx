@@ -2,10 +2,11 @@ import { Suspense } from 'react';
 import { requireStaffRole } from '@/lib/console/auth';
 import { Callout } from '@/components/console/Callout';
 import { hostingConnection, mailNames, protectedDomains, type HostingConnection } from '@/lib/console/integrations';
-import { hostingLimits, serverPlans } from '@/lib/console/services/hosting-server';
+import { hostingLimits, serverPlans, suspensionNotice } from '@/lib/console/services/hosting-server';
+import { NOTICE_DAYS, SUSPEND_BOUNDS, suspendNoticeWords } from '@/lib/console/hosting-rules';
 import { formatMegabytes, NEEDED_PRIVILEGES } from '@/lib/console/service-rules';
 import { SettingsTabs } from '../SettingsTabs';
-import { ConnectionPanel, LimitsForm } from './HostingForms';
+import { ConnectionPanel, LimitsForm, NoticeForm } from './HostingForms';
 import styles from '../../Admin.module.css';
 import forms from '@/styles/forms.module.css';
 import table from '@/styles/table.module.css';
@@ -83,7 +84,7 @@ export default async function HostingSettingsPage() {
   const connection = hostingConnection();
   const { state, unavailable, facts } = describe(connection);
   const usable = connection.kind === 'whm' || connection.kind === 'fake';
-  const limits = await hostingLimits();
+  const [limits, notice] = await Promise.all([hostingLimits(), suspensionNotice()]);
   const mail = mailNames();
   const guarded = protectedDomains();
 
@@ -142,6 +143,19 @@ export default async function HostingSettingsPage() {
               accounts={limits.accountLimit === null ? '' : String(limits.accountLimit)}
               diskGb={limits.diskLimitMb === null ? '' : String(Math.round((limits.diskLimitMb / 1024) * 10) / 10)}
             />
+          </div>
+        </section>
+
+        <section className={forms.card}>
+          <div className={forms.cardHeader}>
+            <h2 className={forms.cardTitle}>Before suspending for an unpaid invoice</h2>
+          </div>
+          <div className={styles.hosting}>
+            <p className={styles.note}>
+              An owner can suspend a client&rsquo;s account {suspendNoticeWords(notice)}, while the invoice that bills
+              it is still overdue. Pausing a site on Vercel keeps its own {NOTICE_DAYS} days and one notice.
+            </p>
+            <NoticeForm days={notice.days} notices={notice.notices} bounds={SUSPEND_BOUNDS} />
           </div>
         </section>
 

@@ -1513,6 +1513,13 @@ model OrgSettings {
   hostingAccountLimit Int?
   hostingDiskLimitMb  Int?
 
+  /// Before a client's hosting account may be suspended for an unpaid
+  /// invoice: days after the first overdue notice, and how many notices the
+  /// client must have been given, each on a different day. Set by an owner
+  /// on Settings, Hosting; bounded in src/lib/console/hosting-rules.ts.
+  suspendNoticeDays    Int @default(7)
+  suspendNoticesNeeded Int @default(1)
+
   updatedAt DateTime @updatedAt
 }
 

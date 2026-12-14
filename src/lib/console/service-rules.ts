@@ -487,15 +487,6 @@ export function cleanNote(text: string): string {
 
 // ── The portal ──────────────────────────────────────────────────────────────
 
-/**
- * Whether a client's own people may remove a mailbox themselves, where the
- * service is theirs to manage. The owner has not decided (plan, section 2,
- * question 2), so it is off: the portal offers "Ask us to remove it", which
- * raises a request with the address in it. On, the person types the address
- * and gives their portal password again, as the plan describes.
- */
-export const CLIENTS_MAY_REMOVE_MAILBOXES = false;
-
 /** How long a portal password given again counts for (rule 12). */
 export const REAUTH_MINUTES = 15;
 

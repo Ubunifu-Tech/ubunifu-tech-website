@@ -150,7 +150,9 @@ export default async function ServicePage({
   const standing = suspension?.standing;
   const suspend: SuspendOffer | null =
     owner && account?.status === 'active' && standing && !isProtectedDomain(account.domain, protectedDomains())
-      ? standing.allowed
+      ? live && !live.ok
+        ? { allowed: false, why: waiting ?? 'The server did not answer.' }
+        : standing.allowed
         ? {
             allowed: true,
             why: `${standing.invoice.number} has been overdue since ${formatShortDate(standing.invoice.dueAt)}, and the client was given notice on ${formatShortDate(standing.notice.givenAt)}.`,
@@ -290,7 +292,14 @@ export default async function ServicePage({
         <Callout
           kind="bad"
           title={account.suspendedAt ? `Suspended since ${formatShortDate(account.suspendedAt)}.` : 'Suspended.'}
-          action={owner && row.isActive ? <ResumeAccountButton serviceId={row.id} /> : undefined}
+          action={
+            owner && row.isActive ? (
+              <ResumeAccountButton
+                serviceId={row.id}
+                waiting={live && !live.ok ? 'The hosting server is not answering the console just now, so this waits until it does.' : null}
+              />
+            ) : undefined
+          }
         >
           The website and its mail are stopped. Nothing on the account is deleted.
           {suspension?.paidSince

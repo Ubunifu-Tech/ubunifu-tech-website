@@ -8,7 +8,18 @@ import { describeProjectRemoval, removeProject, type ProjectRemovalLookup } from
  * Removing a project. Needs only its id and name, so it can sit anywhere on
  * the project page; what the project holds is looked up on the first press.
  */
-export function RemoveProject({ projectId, projectName }: { projectId: string; projectName: string }) {
+export function RemoveProject({
+  projectId,
+  projectName,
+  startOpen,
+  onCancel,
+}: {
+  projectId: string;
+  projectName: string;
+  /** Skip the first press: the menu item that showed this was it. */
+  startOpen?: boolean;
+  onCancel?: () => void;
+}) {
   // Undefined until looked up; null when the lookup gave nothing back, in
   // which case the lines are said without numbers.
   const [counts, setCounts] = useState<ProjectRemovalLookup | null | undefined>(undefined);
@@ -40,6 +51,8 @@ export function RemoveProject({ projectId, projectName }: { projectId: string; p
       consequences={consequences}
       blocked={counts?.blocked}
       onOpen={lookUp}
+      startOpen={startOpen}
+      onCancel={onCancel}
     />
   );
 }

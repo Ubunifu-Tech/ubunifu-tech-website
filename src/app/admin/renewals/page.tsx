@@ -1,17 +1,18 @@
 import Link from 'next/link';
 import { db } from '@/lib/db';
-import { requirePermission } from '@/lib/console/auth';
+import { can, requirePermission } from '@/lib/console/auth';
 import {
   RENEWAL_STATUS_LABEL,
   ensureRenewalEvents,
   periodLabel,
 } from '@/lib/console/renewals';
 import { formatMoney, formatShortDate, numbers } from '@/lib/console/money';
-import { Figures } from '@/components/console/Figures';
+import { ListToolbar } from '@/components/console/ListToolbar';
 import styles from '../Admin.module.css';
 import { MoneyTabs } from '../MoneyTabs';
 import forms from '@/styles/forms.module.css';
 import table from '@/styles/table.module.css';
+import services from '@/styles/services.module.css';
 import { renewingLine } from '@/lib/console/live';
 import { RenewalActions } from './RenewalActions';
 import { INVOICE_AHEAD_DAYS } from '@/lib/console/renewals';
@@ -32,19 +33,44 @@ const STATUS_BADGE: Record<string, string> = {
   cancelled: '',
 };
 
+const VIEWS = [
+  { key: 'overdue', label: 'Past their date' },
+  { key: 'soon', label: 'Due soon' },
+  { key: 'later', label: 'Further out' },
+  { key: 'handled', label: 'Invoiced' },
+  { key: 'skipped', label: 'Skipped' },
+] as const;
+type View = (typeof VIEWS)[number]['key'];
+
+/** What an empty view says, in one sentence. */
+const EMPTY: Record<View, string> = {
+  overdue: 'No renewal has passed its date without an invoice.',
+  soon: `Nothing falls due in the next ${INVOICE_AHEAD_DAYS} days.`,
+  later: 'Nothing renews further out.',
+  handled: 'No period has been invoiced yet.',
+  skipped: 'No period has been skipped.',
+};
+
 /**
- * Everything that renews, period by period.
+ * Everything that renews, period by period, in one table.
  *
  * This is the screen that stops a domain expiring. It reads RenewalEvent — one
  * row per period — rather than the line's next date, so a client in year three
  * shows three rows with the first two settled, and billing one period does not
  * make the next invisible.
  *
+ * The views are the old four sections: past their date, due soon, further
+ * out and invoiced, with skipped when there are any. It opens on the first
+ * that has rows, the way Projects and Invoices open on what is open. A
+ * period whose fee bills a service names the service.
+ *
  * Periods are materialised on load. There is no scheduler here, and a screen
  * nobody opens does not need rows waiting in a table.
  */
-export default async function RenewalsPage() {
+export default async function RenewalsPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
   const staff = await requirePermission('invoices');
+  const { show } = await searchParams;
+  const seesServices = can(staff, 'services');
 
   await ensureRenewalEvents();
 
@@ -71,6 +97,7 @@ export default async function RenewalsPage() {
           quantity: true,
           currency: true,
           billingKind: true,
+          managedService: { select: { id: true, label: true, identifier: true, kind: true, isActive: true } },
           project: {
             select: {
               name: true,
@@ -97,63 +124,34 @@ export default async function RenewalsPage() {
         : renewal.status;
 
   const unbilled = renewals.filter((renewal) => renewal.status === 'pending');
-  const overdue = unbilled.filter((renewal) => days(renewal.dueAt) < 0);
-  const soon = unbilled.filter((renewal) => {
-    const distance = days(renewal.dueAt);
-    return distance >= 0 && distance <= INVOICE_AHEAD_DAYS;
-  });
-  const later = unbilled.filter((renewal) => days(renewal.dueAt) > INVOICE_AHEAD_DAYS);
-  const handled = renewals.filter(
-    (renewal) => renewal.status !== 'pending' && renewal.status !== 'skipped',
-  );
-  const skipped = renewals.filter((renewal) => renewal.status === 'skipped');
+  const groups: Record<View, typeof renewals> = {
+    overdue: unbilled.filter((renewal) => days(renewal.dueAt) < 0),
+    soon: unbilled.filter((renewal) => {
+      const distance = days(renewal.dueAt);
+      return distance >= 0 && distance <= INVOICE_AHEAD_DAYS;
+    }),
+    later: unbilled.filter((renewal) => days(renewal.dueAt) > INVOICE_AHEAD_DAYS),
+    handled: renewals.filter((renewal) => renewal.status !== 'pending' && renewal.status !== 'skipped'),
+    skipped: renewals.filter((renewal) => renewal.status === 'skipped'),
+  };
+
+  // Opens on the first view with something in it. Skipped is offered only
+  // when there is something there, unless someone asked for it.
+  const firstWithRows = VIEWS.find((candidate) => groups[candidate.key].length > 0)?.key ?? 'soon';
+  const view: View = VIEWS.some((candidate) => candidate.key === show) ? (show as View) : firstWithRows;
+  const views = VIEWS.filter((candidate) => candidate.key !== 'skipped' || groups.skipped.length > 0 || view === 'skipped');
+  const rows = groups[view];
 
   /** What a set of renewals comes to, per currency, never added across them. */
-  const toInvoice = (rows: typeof renewals) => {
+  const toInvoice = (list: typeof renewals) => {
     const sums = new Map<string, number>();
-    for (const row of rows) {
+    for (const row of list) {
       const { currency, amountMinor, quantity } = row.lineItem;
       sums.set(currency, (sums.get(currency) ?? 0) + amountMinor * quantity);
     }
     return [...sums].map(([currency, amount]) => formatMoney(amount, currency)).join(' + ');
   };
-
-  const groups = [
-    {
-      key: 'overdue',
-      title: 'Already past',
-      hint: 'These dates have gone and nothing has been invoiced. Check the service is still live before anything else.',
-      rows: overdue,
-    },
-    {
-      key: 'soon',
-      title: 'Coming up',
-      hint: 'Close enough to invoice now.',
-      rows: soon,
-    },
-    {
-      key: 'later',
-      title: 'Further out',
-      hint: 'Nothing to do yet. Here so nothing is a surprise.',
-      rows: later,
-    },
-    {
-      key: 'handled',
-      title: 'Invoiced',
-      hint: 'Periods that have been billed. Kept so a year can be looked up later.',
-      rows: handled,
-    },
-    ...(skipped.length > 0
-      ? [
-          {
-            key: 'skipped',
-            title: 'Skipped',
-            hint: 'Periods chosen not to bill. Bring one back if it was a mistake.',
-            rows: skipped,
-          },
-        ]
-      : []),
-  ];
+  const total = rows.length > 0 ? toInvoice(rows) : '';
 
   return (
     <main className={styles.page}>
@@ -161,152 +159,154 @@ export default async function RenewalsPage() {
       <div className={styles.pageHead}>
         <div className={styles.headText}>
           <h1 className={styles.heading}>Renewals</h1>
+          {groups.overdue.length > 0 ? (
+            <p className={styles.lead}>
+              {groups.overdue.length} {groups.overdue.length === 1 ? 'period has' : 'periods have'} passed their date with
+              no invoice, {toInvoice(groups.overdue)} in all. Check each service is still live before invoicing it.
+            </p>
+          ) : groups.soon.length > 0 ? (
+            <p className={styles.lead}>
+              {toInvoice(groups.soon)} to invoice in the next {INVOICE_AHEAD_DAYS} days.
+            </p>
+          ) : groups.later.length > 0 ? (
+            <p className={styles.lead}>
+              Nothing to invoice in the next {INVOICE_AHEAD_DAYS} days. The next is due on{' '}
+              {formatShortDate(groups.later[0].dueAt)}.
+            </p>
+          ) : null}
         </div>
       </div>
 
-      <Figures
-        items={[
-          {
-            label: 'Past their date',
-            value: overdue.length,
-            note: overdue.length === 0 ? 'Nothing has slipped' : `${toInvoice(overdue)} not invoiced`,
-            tone: overdue.length > 0 ? 'bad' : undefined,
-            href: overdue.length > 0 ? '#overdue' : undefined,
-          },
-          {
-            label: 'Due soon',
-            value: soon.length,
-            note: soon.length === 0 ? 'Nothing to invoice yet' : `${toInvoice(soon)} to invoice`,
-            tone: soon.length > 0 ? 'warn' : undefined,
-            href: soon.length > 0 ? '#soon' : undefined,
-          },
-          {
-            label: 'Further out',
-            value: later.length,
-            note: 'Nothing to do yet',
-            href: later.length > 0 ? '#later' : undefined,
-          },
-          {
-            label: 'Invoiced',
-            value: handled.length,
-            note: 'Periods already billed',
-            href: handled.length > 0 ? '#handled' : undefined,
-          },
-        ]}
-      />
-
-      <div className={styles.stack}>
-        {groups.map((group) => (
-          <div key={group.key} id={group.key} className={table.frame}>
-            <div className={table.toolbar}>
-              <div className={table.toolbarText}>
-                <h2 className={table.title}>{group.title}</h2>
-                <span className={table.count}>{group.hint}</span>
-              </div>
-            </div>
-            <div className={table.scroll}>
-              <table className={table.table}>
-                <thead>
-                  <tr>
-                    <th className={table.th} scope="col">Item</th>
-                    <th className={table.th} scope="col">Billed</th>
-                    <th className={table.th} scope="col">Period</th>
-                    <th className={table.th} scope="col">Project</th>
-                    <th className={table.th} scope="col">Client</th>
-                    <th className={table.th} scope="col">Due</th>
-                    <th className={`${table.th} ${table.numericHead}`} scope="col">Amount</th>
-                    <th className={table.th} scope="col">State</th>
-                    <th className={`${table.th} ${table.actionsHead}`} scope="col">
-                      <span className={table.muted}>Actions</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {group.rows.length === 0 ? (
-                    <tr>
-                      <td className={table.emptyCell} colSpan={9}>
-                        <p className={table.emptyTitle}>Nothing here.</p>
-                        <p className={table.emptyHint}>
-                          {group.key === 'overdue'
-                            ? 'No renewal period has been missed.'
-                            : 'Nothing falls in this window.'}
-                        </p>
+      <div className={table.frame}>
+        <ListToolbar
+          path="/renewals"
+          views={views.map((candidate) => ({ key: candidate.key, label: candidate.label, count: groups[candidate.key].length }))}
+          current={view}
+          defaultView={firstWithRows}
+        />
+        {rows.length === 0 ? (
+          <div className={styles.frameForm}>
+            <p className={table.emptyTitle}>{renewals.length === 0 ? 'Nothing renews yet.' : EMPTY[view]}</p>
+            {renewals.length === 0 && (
+              <p className={table.emptyHint}>
+                A fee that renews, added on a project’s Fees tab, puts each of its periods here.
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className={table.scroll}>
+            <table className={`${table.table} ${services.fits}`}>
+              <thead>
+                <tr>
+                  <th className={table.th} scope="col">Item</th>
+                  <th className={`${table.th} ${table.deskOnly}`} scope="col">Period</th>
+                  <th className={`${table.th} ${table.deskOnly}`} scope="col">Client</th>
+                  <th className={`${table.th} ${table.deskOnly}`} scope="col">Due</th>
+                  <th className={`${table.th} ${table.numericHead}`} scope="col">Amount</th>
+                  <th className={`${table.th} ${table.deskOnly}`} scope="col">State</th>
+                  <th className={`${table.th} ${table.actionsHead}`} scope="col">
+                    <span className={table.muted}>Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((renewal) => {
+                  const line = renewal.lineItem;
+                  const service = line.managedService;
+                  const distance = days(renewal.dueAt);
+                  return (
+                    <tr key={renewal.id} className={table.tr}>
+                      <td className={`${table.td} ${table.primary}`}>
+                        {line.label}
+                        <span className={table.sub}>
+                          {service ? (
+                            <>
+                              {seesServices && service.isActive ? (
+                                <Link href={`/services/${service.id}`} className={table.link}>
+                                  {service.identifier ?? service.label}
+                                </Link>
+                              ) : (
+                                (service.identifier ?? service.label)
+                              )}
+                              {', '}
+                            </>
+                          ) : null}
+                          {KIND_LABEL[line.billingKind] ?? line.billingKind}
+                          {', '}
+                          <Link href={`/projects/${line.project.slug}?tab=fees`} className={table.link}>
+                            {line.project.reference}
+                          </Link>
+                        </span>
+                        {/* On a phone the due date, the period and the client go under the item. */}
+                        <span className={`${table.sub} ${table.phoneOnly}`}>
+                          Due {formatShortDate(renewal.dueAt)}, for{' '}
+                          {periodLabel(renewal.periodStart, renewal.periodEnd)}
+                        </span>
+                        <span className={`${table.sub} ${table.phoneOnly}`}>
+                          {line.project.client.name}
+                        </span>
+                      </td>
+                      <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
+                        {periodLabel(renewal.periodStart, renewal.periodEnd)}
+                      </td>
+                      <td className={`${table.td} ${table.name} ${table.deskOnly}`}>
+                        <Link href={`/clients/${line.project.client.slug}`} className={table.link}>
+                          {line.project.client.name}
+                        </Link>
+                      </td>
+                      <td
+                        className={`${table.td} ${table.nowrap} ${table.deskOnly}`}
+                        title={
+                          renewal.status === 'pending'
+                            ? distance < 0
+                              ? `${Math.abs(distance)} days ago`
+                              : `In ${distance} days`
+                            : undefined
+                        }
+                      >
+                        {formatShortDate(renewal.dueAt)}
+                      </td>
+                      <td className={`${table.td} ${table.numeric}`}>
+                        {line.amountMinor === 0 ? (
+                          <span className={table.muted}>No price</span>
+                        ) : (
+                          formatMoney(line.amountMinor * line.quantity, line.currency)
+                        )}
+                      </td>
+                      <td className={`${table.td} ${table.deskOnly}`}>
+                        <span className={`${forms.badge} ${STATUS_BADGE[shown(renewal)]}`}>
+                          {RENEWAL_STATUS_LABEL[shown(renewal)]}
+                        </span>
+                      </td>
+                      <td className={`${table.td} ${table.actions}`}>
+                        {renewal.invoice ? (
+                          <span className={table.actionGroup}>
+                            <Link href={`/invoices/${renewal.invoice.number}`} className={table.action}>
+                              {renewal.invoice.number}
+                            </Link>
+                          </span>
+                        ) : (
+                          <RenewalActions
+                            renewalId={renewal.id}
+                            label={`${line.label}, ${periodLabel(renewal.periodStart, renewal.periodEnd)}`}
+                            status={renewal.status}
+                            invoiceHref={`/projects/${line.project.slug}?tab=fees`}
+                            billable={days(renewal.dueAt) <= INVOICE_AHEAD_DAYS}
+                          />
+                        )}
                       </td>
                     </tr>
-                  ) : (
-                    group.rows.map((renewal) => {
-                      const line = renewal.lineItem;
-                      const distance = days(renewal.dueAt);
-                      return (
-                        <tr key={renewal.id} className={table.tr}>
-                          <td className={`${table.td} ${table.primary}`}>{line.label}</td>
-                          <td className={`${table.td} ${table.nowrap}`}>
-                            {KIND_LABEL[line.billingKind] ?? line.billingKind}
-                          </td>
-                          <td className={`${table.td} ${table.nowrap}`}>
-                            {periodLabel(renewal.periodStart, renewal.periodEnd)}
-                          </td>
-                          <td className={`${table.td} ${table.name}`}>
-                            <Link href={`/projects/${line.project.slug}`} className={table.link}>
-                              {line.project.reference}
-                            </Link>
-                          </td>
-                          <td className={`${table.td} ${table.name}`}>
-                            {line.project.client.name}
-                          </td>
-                          <td
-                            className={`${table.td} ${table.nowrap}`}
-                            title={
-                              renewal.status === 'pending'
-                                ? distance < 0
-                                  ? `${Math.abs(distance)} days ago`
-                                  : `In ${distance} days`
-                                : undefined
-                            }
-                          >
-                            {formatShortDate(renewal.dueAt)}
-                          </td>
-                          <td className={`${table.td} ${table.numeric}`}>
-                            {line.amountMinor === 0 ? (
-                              <span className={table.muted}>No price</span>
-                            ) : (
-                              formatMoney(line.amountMinor * line.quantity, line.currency)
-                            )}
-                          </td>
-                          <td className={table.td}>
-                            <span className={`${forms.badge} ${STATUS_BADGE[shown(renewal)]}`}>
-                              {RENEWAL_STATUS_LABEL[shown(renewal)]}
-                            </span>
-                          </td>
-                          <td className={`${table.td} ${table.actions}`}>
-                            {renewal.invoice ? (
-                              <span className={table.actionGroup}>
-                                <Link
-                                  href={`/invoices/${renewal.invoice.number}`}
-                                  className={table.action}
-                                >
-                                  {renewal.invoice.number}
-                                </Link>
-                              </span>
-                            ) : (
-                              <RenewalActions
-                                renewalId={renewal.id}
-                                label={`${line.label}, ${periodLabel(renewal.periodStart, renewal.periodEnd)}`}
-                                status={renewal.status}
-                                invoiceHref={`/projects/${line.project.slug}?tab=fees`}
-                                billable={days(renewal.dueAt) <= INVOICE_AHEAD_DAYS}
-                              />
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
-        ))}
+        )}
+        {rows.length > 0 && (
+          <div className={table.footer}>
+            {rows.length} {rows.length === 1 ? 'period' : 'periods'}, {total}
+          </div>
+        )}
       </div>
     </main>
   );

@@ -44,6 +44,7 @@ export async function raiseRequest(
   const subject = String(formData.get('subject') ?? '').trim();
   const body = formText(formData, 'body');
   const projectId = String(formData.get('projectId') ?? '').trim();
+  const serviceId = String(formData.get('serviceId') ?? '').trim();
 
   if (!Object.values(TicketKind).includes(kindRaw as TicketKind)) {
     return { status: 'error', message: 'Choose what kind of request this is.' };
@@ -71,12 +72,24 @@ export async function raiseRequest(
     }
   }
 
+  // The same for a service: only one of this client's own, in use.
+  let service: { id: string; label: string } | null = null;
+  if (serviceId) {
+    const found = await db.managedService.findFirst({
+      where: { id: serviceId, clientId: actor.clientId, isActive: true },
+      select: { id: true, label: true, identifier: true, hostingAccount: { select: { domain: true } } },
+    });
+    if (!found) return { status: 'error', message: 'That service is not one of yours.' };
+    service = { id: found.id, label: found.hostingAccount?.domain ?? found.identifier ?? found.label };
+  }
+
   const ticket = await createTicket({
     actor,
     kind: kindRaw as TicketKind,
     subject,
     body,
     project,
+    service,
   });
 
   revalidatePath('/portal/requests');

@@ -267,6 +267,17 @@ export async function clientForAction(): Promise<ClientActor | null> {
 }
 
 /**
+ * The signed-in client and the session they act through, for the portal's
+ * services: some actions there need to know whether this session gave its
+ * password again recently (Session.reauthAt). Null when signed out.
+ */
+export async function portalActorForAction(): Promise<{ contact: ClientActor; sessionId: string } | null> {
+  const [contact, session] = await Promise.all([clientForAction(), readSession('portal')]);
+  if (!contact || !session || session.actorType !== 'client_contact' || session.actorId !== contact.id) return null;
+  return { contact, sessionId: session.sessionId };
+}
+
+/**
  * Said when a client's form is sent after their session ended, from an action
  * that uses clientForAction. The action also returns signedOut: true, and the
  * form shows a Sign in link that opens in a new tab (SignInAgain), so what
@@ -300,7 +311,7 @@ export async function requireClient(): Promise<ClientActor> {
   return client;
 }
 
-export async function recordAudit(options: {
+type AuditOptions = {
   actorType: ActorType;
   actorId?: string | null;
   action: AuditAction;
@@ -308,25 +319,34 @@ export async function recordAudit(options: {
   entityId: string;
   summary?: string;
   metadata?: Record<string, unknown>;
-}): Promise<void> {
+};
+
+/**
+ * The row recordAudit writes, for a caller that must write it inside its own
+ * transaction: the line saying what was meant, committed with the record it
+ * is about or not at all.
+ */
+export async function auditData(options: AuditOptions) {
   const headerList = await headers();
+  return {
+    actorType: options.actorType,
+    actorId: options.actorId ?? null,
+    action: options.action,
+    entityType: options.entityType,
+    entityId: options.entityId,
+    summary: options.summary,
+    metadata: options.metadata as never,
+    ip:
+      headerList.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() ??
+      headerList.get('x-forwarded-for')?.split(',')[0]?.trim() ??
+      null,
+    userAgent: headerList.get('user-agent'),
+  };
+}
+
+export async function recordAudit(options: AuditOptions): Promise<void> {
   await db.auditEvent
-    .create({
-      data: {
-        actorType: options.actorType,
-        actorId: options.actorId ?? null,
-        action: options.action,
-        entityType: options.entityType,
-        entityId: options.entityId,
-        summary: options.summary,
-        metadata: options.metadata as never,
-        ip:
-          headerList.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() ??
-          headerList.get('x-forwarded-for')?.split(',')[0]?.trim() ??
-          null,
-        userAgent: headerList.get('user-agent'),
-      },
-    })
+    .create({ data: await auditData(options) })
     .catch((error) => {
       // An audit write must never take down the action it was recording, but a
       // silent failure would be worse than useless, so it is logged loudly.

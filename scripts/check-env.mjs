@@ -21,12 +21,27 @@ const OPTIONAL = {
   ANTHROPIC_API_KEY: 'the chat and the drafting assistant are switched off',
   BLOB_READ_WRITE_TOKEN: 'file uploads are switched off',
   VERCEL_ACCESS_TOKEN: 'hosting cannot be paused or resumed from the console',
+  WHM_HOST: 'the console is not connected to the hosting server, and Settings, Hosting says so',
+  CRON_SECRET: 'the daily read of the hosting server (/api/cron/services) answers 401 and nothing is kept up to date',
 };
 
 const isEmpty = (name) => !(process.env[name] ?? '').trim();
 
 for (const [name, effect] of Object.entries(OPTIONAL)) {
   if (isEmpty(name)) console.warn(`[env] ${name} is not set, so ${effect}.`);
+}
+
+// The stand-in hosting server is for a laptop. The app refuses it in
+// production too; stopping here says so before anything is deployed.
+if ((process.env.WHM_HOST ?? '').trim() === 'fake') {
+  console.error(
+    '\n[env] WHM_HOST is "fake", the stand-in server, in the Production environment. Set it to the real server or leave it empty.\n',
+  );
+  process.exit(1);
+}
+if (!isEmpty('WHM_HOST')) {
+  const missingWhm = ['WHM_USERNAME', 'WHM_API_TOKEN'].filter(isEmpty);
+  if (missingWhm.length) console.warn(`[env] WHM_HOST is set but ${missingWhm.join(' and ')} is not, so the hosting server cannot be reached.`);
 }
 
 const missing = REQUIRED.filter(isEmpty);

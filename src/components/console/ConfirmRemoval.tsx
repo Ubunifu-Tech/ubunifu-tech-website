@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useActionState, useEffect, useRef, useState } from 'react';
 import { namesMatch, type RemovalState } from '@/lib/console/confirm-name';
 import { Callout } from './Callout';
 import { TextField } from './Fields';
@@ -25,6 +25,8 @@ export function ConfirmRemoval({
   consequences,
   blocked,
   onOpen,
+  startOpen = false,
+  onCancel,
 }: {
   /** What has to be typed to confirm. */
   name: string;
@@ -37,9 +39,20 @@ export function ConfirmRemoval({
   blocked?: string | null;
   /** Called on the first press, for a caller that looks the numbers up then. */
   onOpen?: () => void;
+  /** Open already, when a menu item was the first press. */
+  startOpen?: boolean;
+  /** What Keep does instead of going back to the button. */
+  onCancel?: () => void;
 }) {
   const [state, formAction, pending] = useActionState(action, INITIAL);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (startOpen && !opened.current) {
+      opened.current = true;
+      onOpen?.();
+    }
+  }, [startOpen, onOpen]);
   const [typed, setTyped] = useState('');
 
   if (!open) {
@@ -58,8 +71,9 @@ export function ConfirmRemoval({
   }
 
   const close = () => {
-    setOpen(false);
     setTyped('');
+    if (onCancel) onCancel();
+    else setOpen(false);
   };
 
   if (consequences !== null && blocked) {

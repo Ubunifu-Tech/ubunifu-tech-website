@@ -67,9 +67,7 @@ export default async function PortalInvoices() {
   return (
     <main className={styles.page}>
       <div className={styles.pageHead}>
-        <h1 className={styles.heading}>
-          Invoices and <span className={styles.headingAccent}>receipts</span>
-        </h1>
+        <h1 className={styles.heading}>Invoices and receipts</h1>
         <p className={styles.lead}>
           {owedByCurrency.size === 0
             ? 'Nothing outstanding.'

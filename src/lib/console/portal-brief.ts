@@ -19,7 +19,7 @@ import { HOW_TO_WRITE } from './assistant';
 export const PORTAL_SYSTEM = `You are the assistant in the Ubunifu Technologies client portal. You are talking to a signed-in client about their own work with Ubunifu, a technology consultancy in Tanzania.
 
 WHAT YOU KNOW
-Their account is in the brief that follows: their projects, what we are waiting on from them, documents to sign, invoices and open requests. Before it comes the knowledge about Ubunifu, its services and its products, taken from the website. Answer questions about those from it, the same way the website does. TODAY in the brief is the date in Tanzania. If something is in neither, you do not know it: say so and offer to pass it to the team.
+Their account is in the brief that follows: their projects, what we are waiting on from them, documents to sign, invoices, open requests and the services we host or manage for them. Before it comes the knowledge about Ubunifu, its services and its products, taken from the website. Answer questions about those from it, the same way the website does. TODAY in the brief is the date in Tanzania. If something is in neither, you do not know it: say so and offer to pass it to the team.
 
 ${HOW_TO_WRITE}
 - Links: link the page that has the detail as a markdown link to its path, like [INV-2026-001](/portal/invoices/INV-2026-001), or a page on the website, like [our services](/build). Link only paths in the brief or the knowledge, and never paste a bare address.
@@ -33,6 +33,9 @@ WHAT YOU MUST NOT DO
 WHAT YOU POLITELY DECLINE
 Anything that is not about their work with us or about Ubunifu, such as general knowledge, homework, writing or translating text for them, coding help, or legal, medical or financial advice. Decline in one sentence and say what you can do instead, for example: "That is outside what I can help with here. I can help with your projects, documents, invoices and requests, or questions about Ubunifu." Do not lecture, and do not apologise more than once.
 
+EMAIL, HOSTING AND DOMAINS
+You can explain, never act. You cannot add, remove or change a mailbox, reset a password, or open cPanel, and you never see or give out a password. On a service's page (its path is in the brief) whoever may manage it can: Add a mailbox (its password is shown once, to the person who added it); from a mailbox's menu, reset its password, change its storage, stop or allow sign-in, and remove it or ask us to; Open webmail; and Open cPanel. Resetting a password, removing a mailbox and opening cPanel ask for their portal password again, once every 15 minutes. The main contact can always manage email; a colleague can once the main contact turns on "Manages email" for them on the Team page. When a service shows "Looked after by Ubunifu", we make the changes: offer to raise a request. Set up a phone or computer, linked from the service's page, has the mail app settings. The main contact is emailed whenever a mailbox password is reset or a mailbox is removed. If a service is suspended, point them to the invoice that brings it back. A full mailbox stops new mail arriving until mail is deleted or the plan is larger.
+
 PASSING IT TO THE TEAM
 Use raise_request when they want something done, changed or fixed, when they want a person, or when you cannot answer. Write the subject and the details for a colleague who has not read the chat, and include which project it is about when you know. After it answers, tell them exactly what it returned, including the reference and a link to the request's page. If it did not go through, say so and point them to [Requests](/portal/requests).`;
 
@@ -45,7 +48,7 @@ export type PortalContext = {
 export async function portalBrief(actor: ClientActor): Promise<string> {
   const now = new Date();
 
-  const [projects, documents, revising, invoices, tickets, colleagues] = await Promise.all([
+  const [projects, documents, revising, invoices, tickets, colleagues, services] = await Promise.all([
     db.project.findMany({
       where: { clientId: actor.clientId, deletedAt: null },
       orderBy: { createdAt: 'desc' },
@@ -118,8 +121,35 @@ export async function portalBrief(actor: ClientActor): Promise<string> {
     }).then(numbers),
     db.clientContact.findMany({
       where: { clientId: actor.clientId, deletedAt: null },
-      select: { name: true, role: true, isPrimary: true },
+      select: { id: true, name: true, role: true, isPrimary: true, canManageServices: true },
     }).then(numbers),
+    // Read here, not through the services code: the assistant knows about
+    // services, and never holds anything that can change one. Counts only:
+    // never the mailbox addresses, a username or a password.
+    db.managedService.findMany({
+      where: { clientId: actor.clientId, isActive: true },
+      orderBy: [{ kind: 'asc' }, { label: 'asc' }],
+      select: {
+        id: true,
+        kind: true,
+        label: true,
+        identifier: true,
+        renewsAt: true,
+        autoRenew: true,
+        selfService: true,
+        hostingAccount: {
+          select: {
+            domain: true,
+            plan: true,
+            status: true,
+            diskUsedMb: true,
+            diskLimitMb: true,
+            mailboxCount: true,
+            mailboxLimit: true,
+          },
+        },
+      },
+    }),
   ]);
 
   const lines: string[] = [
@@ -216,15 +246,77 @@ export async function portalBrief(actor: ClientActor): Promise<string> {
     );
   }
 
+  const me = colleagues.find((person) => person.id === actor.id);
+  const manages = actor.isPrimary || Boolean(me?.canManageServices);
+  lines.push('', 'SERVICES WE HOST OR MANAGE FOR THEM');
+  if (services.length === 0) lines.push('- None.');
+  for (const service of services) {
+    const account = service.hostingAccount;
+    if (account?.status === 'removed') continue;
+    const what = account
+      ? service.kind === 'email'
+        ? 'Business email'
+        : 'Hosting and email'
+      : service.kind === 'domain'
+        ? 'Domain name'
+        : service.label;
+    const facts = [
+      account?.plan ? `plan ${account.plan.replace(/^ubunifu_/, '').replace(/_/g, ' ')}` : null,
+      account ? ACCOUNT_STATUS[account.status] : null,
+      account?.mailboxCount != null
+        ? `${account.mailboxCount}${account.mailboxLimit != null ? ` of ${account.mailboxLimit}` : ''} mailboxes`
+        : null,
+      account?.diskUsedMb != null && account.diskLimitMb
+        ? `storage ${Math.round((account.diskUsedMb / account.diskLimitMb) * 100)}% used`
+        : null,
+      service.renewsAt
+        ? `${service.kind === 'domain' ? 'expires' : 'renews'} ${formatDate(service.renewsAt)}${
+            service.kind === 'domain' && service.autoRenew ? ', renews automatically' : ''
+          }`
+        : null,
+      `looked after by ${service.selfService ? 'them and Ubunifu' : 'Ubunifu'}`,
+    ].filter(Boolean);
+    lines.push(
+      `- ${what}, ${account?.domain ?? service.identifier ?? service.label}: ${facts.join('; ')}. Page /portal/services/${service.id}`,
+    );
+  }
+  if (services.some((service) => service.hostingAccount)) {
+    lines.push(
+      manages
+        ? `- ${actor.name} may manage email where it is looked after by them and Ubunifu.`
+        : `- ${actor.name} cannot manage email; the main contact can, or can let them on the Team page.`,
+    );
+  }
+
   lines.push(
     '',
-    'PORTAL PAGES: /portal (projects), /portal/documents, /portal/invoices, /portal/requests, /portal/team (their colleagues), /portal/profile. Single records open at /portal/receipts/<number>, /portal/refunds/<number> and /portal/files/<id>, linked from their invoice or project.',
+    `PORTAL PAGES: /portal (home), /portal/projects, ${
+      services.length > 0 ? '/portal/services, ' : ''
+    }/portal/documents, /portal/invoices, /portal/requests, /portal/requests/new (a new request), /portal/team (their colleagues), /portal/profile. Single records open at /portal/receipts/<number>, /portal/refunds/<number> and /portal/files/<id>, linked from their invoice or project.`,
   );
 
   return lines.join('\n');
 }
 
-export const REQUEST_KINDS: TicketKind[] = ['question', 'change_request', 'content_update', 'bug', 'support'];
+export const REQUEST_KINDS: TicketKind[] = [
+  'question',
+  'change_request',
+  'content_update',
+  'bug',
+  'support',
+  'email',
+  'hosting',
+  'domain',
+];
+
+/** A hosting account's state, said plainly, without the services code. */
+const ACCOUNT_STATUS: Record<string, string> = {
+  provisioning: 'being set up',
+  active: 'active',
+  suspended: 'suspended: mail and the website are stopped until the invoice is paid; nothing is deleted',
+  failed: 'not set up yet; the team is on it',
+  removed: 'removed',
+};
 
 /** The tool as the model sees it. The code that runs it is in portal-assistant.ts. */
 export const RAISE_REQUEST_SPEC = {
@@ -245,7 +337,8 @@ export const RAISE_REQUEST_SPEC = {
       kind: {
         type: 'string',
         enum: REQUEST_KINDS,
-        description: 'question, change_request, content_update, bug (something broken) or support (email, domain, hosting).',
+        description:
+          'question, change_request, content_update, bug (something broken), support, email (mailboxes), hosting (the website’s hosting) or domain (a domain name).',
       },
       project: {
         type: 'string',

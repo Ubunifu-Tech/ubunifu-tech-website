@@ -66,9 +66,7 @@ export default async function PortalDocuments() {
   return (
     <main className={styles.page}>
       <div className={styles.pageHead}>
-        <h1 className={styles.heading}>
-          Your <span className={styles.headingAccent}>documents</span>
-        </h1>
+        <h1 className={styles.heading}>Documents</h1>
         <p className={styles.lead}>
           {waiting > 0
             ? `${waiting} ${waiting === 1 ? 'document is' : 'documents are'} waiting for your signature.`

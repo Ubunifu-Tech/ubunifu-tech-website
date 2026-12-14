@@ -1580,6 +1580,14 @@
   overflow-wrap: anywhere;
 }
 
+/* Nothing linked yet: the one line and the button to link, side by side. */
+.hostingLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
 /* Several things that can be done next, side by side: one row of buttons,
    not a stack of them with a rule between each. An action that has opened
    up (a link that was made, a question before withdrawing) takes the row. */

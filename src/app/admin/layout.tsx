@@ -58,6 +58,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     money: 0,
     documents: 0,
     requests: 0,
+    services: 0,
   }));
 
   // Whoever narrowed the sidebar to its icons gets it that way on every page.
@@ -94,6 +95,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             client={staff.permissions.includes('clients')}
             post={staff.permissions.includes('journal')}
             document={staff.permissions.includes('documents')}
+            service={staff.permissions.includes('services')}
           />
           <ProfileMenu
             name={staff.name}

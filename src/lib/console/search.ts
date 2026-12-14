@@ -57,7 +57,7 @@ export async function searchConsole(staff: StaffActor, query: string): Promise<S
   const like = { contains: text, mode: 'insensitive' as const };
   const clientOf = (client: { name: string; slug: string }) => ({ name: client.name, href: `/clients/${client.slug}` });
 
-  const [clients, contacts, projects, enquiries, invoices, payments, documents, tickets, posts] = await Promise.all([
+  const [clients, contacts, projects, enquiries, invoices, payments, documents, tickets, posts, services] = await Promise.all([
     db.client.findMany({
       where: { deletedAt: null, OR: [{ name: like }, { legalName: like }] },
       orderBy: { name: 'asc' },
@@ -130,6 +130,24 @@ export async function searchConsole(staff: StaffActor, query: string): Promise<S
           select: { id: true, title: true },
         })
       : [],
+    // A service by its domain, or by the cPanel username staff know it by.
+    can(staff, 'services')
+      ? db.managedService.findMany({
+          where: {
+            isActive: true,
+            client: { deletedAt: null },
+            OR: [
+              { label: like },
+              { identifier: like },
+              { hostingAccount: { domain: like } },
+              { hostingAccount: { username: like } },
+            ],
+          },
+          orderBy: { label: 'asc' },
+          take: PER_TYPE,
+          select: { id: true, label: true, kind: true, client: { select: { name: true, slug: true } } },
+        })
+      : [],
   ]);
 
   return [
@@ -190,5 +208,12 @@ export async function searchConsole(staff: StaffActor, query: string): Promise<S
       reference: row.reference,
     })),
     ...posts.map((row) => ({ type: 'Post', name: row.title, href: `/posts/${row.id}`, client: null, reference: null })),
+    ...services.map((row) => ({
+      type: row.kind === 'domain' ? 'Domain' : 'Service',
+      name: row.label,
+      href: `/services/${row.id}`,
+      client: clientOf(row.client),
+      reference: null,
+    })),
   ];
 }

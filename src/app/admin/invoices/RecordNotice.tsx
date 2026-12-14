@@ -16,8 +16,11 @@ export function RecordNotice({
   invoiceId,
   today,
   firstDay,
+  beside,
 }: {
   invoiceId: string;
+  /** Shown next to the button while the form is closed. */
+  beside?: React.ReactNode;
   /** Today in Tanzania, YYYY-MM-DD: a notice cannot be dated later. */
   today: string;
   /** The day after the due date: a notice cannot be dated earlier. */
@@ -39,6 +42,7 @@ export function RecordNotice({
         <button type="button" className={`${forms.button} ${forms.quiet}`} onClick={() => setOpen(true)}>
           Record a notice
         </button>
+        {beside}
         {state.status === 'done' && state.message && (
           <p className={forms.hint} role="status" aria-live="polite">
             {state.message}

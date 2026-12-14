@@ -29,6 +29,8 @@ export async function recordLinks(refs: Ref[], staff: StaffActor): Promise<Map<s
     DocumentDefault: can(staff, 'documents'),
     RegularCost: can(staff, 'finance'),
     OrgSettings: can(staff, 'billing_settings'),
+    ManagedService: can(staff, 'services'),
+    HostingSettings: staff.role === 'owner',
   };
   const ids = (type: string) =>
     allowed[type] === false
@@ -157,6 +159,10 @@ export async function recordLinks(refs: Ref[], staff: StaffActor): Promise<Map<s
   for (const id of ids('DocumentDefault')) put('DocumentDefault', id, '/settings/documents');
   for (const id of ids('RegularCost')) put('RegularCost', id, '/finance/costs#regular-costs');
   for (const id of ids('OrgSettings')) put('OrgSettings', id, '/settings/billing');
+  for (const id of ids('ManagedService')) put('ManagedService', id, `/services/${id}`);
+  for (const id of ids('HostingSettings')) put('HostingSettings', id, '/settings/hosting');
+  // An account on the server that no service points at: linked from Add a service.
+  for (const id of ids('HostingServer')) put('HostingServer', id, '/services/new');
 
   return links;
 }

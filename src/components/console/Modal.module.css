@@ -15,7 +15,10 @@
   animation: modalFade 0.15s ease-out;
 }
 
+/* The browser centres a modal dialog with margin: auto, which the reset in
+   globals.css takes away. */
 .center {
+  margin: auto;
   max-width: none;
 }
 

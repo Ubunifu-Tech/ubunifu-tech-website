@@ -5,11 +5,16 @@ import { daysFromToday, formatMoney, formatRelative, formatShortDate, isPastDay,
 import { liveDocument, liveEnquiry, liveInvoice, liveTicket, renewingLine, signingRanOut } from '@/lib/console/live';
 import { periodLabel, INVOICE_AHEAD_DAYS } from '@/lib/console/renewals';
 import { Callout } from '@/components/console/Callout';
+import { Figures, type Figure } from '@/components/console/Figures';
+import { addTo } from '@/lib/console/finance';
+import { statusesIn } from '@/lib/console/stages';
+import { kindLabel, servicesNeedingSomeone } from '@/lib/console/services/managed-services';
 import { unresolvedEmailFailures } from '@/lib/console/email-failures';
 import { greeting } from '@/lib/console/greeting';
 import { InvoiceIt, StartWork, TaskDone } from './HomeActions';
 import styles from './Admin.module.css';
 import table from '@/styles/table.module.css';
+import serviceStyles from '@/styles/services.module.css';
 
 // Absolute: a layout template does not apply to its own sibling page, so a
 // plain string here would inherit the marketing site's title template.
@@ -29,9 +34,18 @@ type Row = {
   action: React.ReactNode;
 };
 
+/** Each currency on its own: there is no exchange rate to add them with. */
+function amounts(byCurrency: Map<string, number>): string {
+  const parts = [...byCurrency].filter(([, amount]) => amount !== 0);
+  return parts.length === 0
+    ? formatMoney(0, 'USD')
+    : parts.map(([currency, amount]) => formatMoney(amount, currency)).join(' + ');
+}
+
 /**
- * Home: one list of what needs this person, oldest first, each row with the
- * press that finishes it where one can. A row leaves the list once it is done.
+ * Home: how things stand in four figures, then one list of what needs this
+ * person, oldest first, each row with the press that finishes it where one
+ * can. A row leaves the list once it is done.
  */
 export default async function Home() {
   const staff = await requireStaff();
@@ -58,7 +72,12 @@ export default async function Home() {
     phase: { project: { deletedAt: null, status: { notIn: ['closed' as const, 'cancelled' as const] } } },
   };
 
-  const [failedEmails, enquiries, requests, documents, projects, owing, renewals, drafts, tasks, counts] =
+  const openProjectsWhere = {
+    deletedAt: null,
+    status: { notIn: [...statusesIn('delivered'), 'closed' as const, 'cancelled' as const] },
+  };
+
+  const [failedEmails, enquiries, requests, documents, projects, owing, renewals, drafts, tasks, counts, services, standing] =
     await Promise.all([
       unresolvedEmailFailures(staff).then((rows) => rows.length),
       seesEnquiries
@@ -191,6 +210,18 @@ export default async function Home() {
         seesMoney ? db.invoice.count({ where: draftsWhere }) : 0,
         db.deliverable.count({ where: tasksWhere }),
       ]),
+      servicesNeedingSomeone(staff, now),
+      Promise.all([
+        db.project.count({ where: openProjectsWhere }),
+        db.project.count({ where: { deletedAt: null, status: { in: statusesIn('in_progress') } } }),
+        // Past their date as Renewals counts it: more than half a day gone.
+        seesMoney
+          ? db.renewalEvent.count({ where: { ...renewalsWhere, dueAt: { lt: new Date(now.getTime() - 43_200_000) } } })
+          : 0,
+        seesMoney
+          ? db.renewalEvent.findFirst({ where: renewalsWhere, orderBy: { dueAt: 'asc' }, select: { dueAt: true } })
+          : null,
+      ]),
     ]);
 
   const deals = projects.filter((project) => {
@@ -290,6 +321,27 @@ export default async function Home() {
       amount: formatMoney(invoice.totalMinor, invoice.currency),
       action: null,
     })),
+    ...(services ?? []).map((service) => {
+      const account = service.hostingAccount;
+      return {
+        key: `s-${service.id}`,
+        type: service.state.word,
+        // The kind too: a client can have a domain and an account of one name.
+        what: `${kindLabel(service.kind)}, ${service.identifier ?? account?.domain ?? service.label}`,
+        href: `/services/${service.id}`,
+        client: service.client.name,
+        since:
+          service.state.key === 'suspended'
+            ? (account?.suspendedAt ?? account?.updatedAt ?? service.createdAt)
+            : service.state.key === 'past_renewal'
+              ? (service.renews ?? service.createdAt)
+              : service.state.key === 'over_storage'
+                ? (account?.syncedAt ?? account?.updatedAt ?? service.createdAt)
+                : (account?.updatedAt ?? service.createdAt),
+        amount: null,
+        action: null,
+      };
+    }),
     ...tasks.map((task) => ({
       key: `k-${task.id}`,
       type: isPastDay(task.dueAt, now) ? 'Your task, late' : 'Your task',
@@ -303,8 +355,77 @@ export default async function Home() {
   ].sort((a, b) => a.since.getTime() - b.since.getTime());
 
   const [enquiryCount, requestCount, documentCount, renewalCount, draftCount, taskCount] = counts;
+  const serviceCount = services?.length ?? 0;
   const total =
-    enquiryCount + requestCount + documentCount + deals.length + overdue.length + renewalCount + draftCount + taskCount;
+    enquiryCount +
+    requestCount +
+    documentCount +
+    deals.length +
+    overdue.length +
+    renewalCount +
+    draftCount +
+    taskCount +
+    serviceCount;
+
+  // How things stand, whatever needs the person today. Each figure opens the
+  // list behind it, and only figures this person may open are shown.
+  const [openProjects, inProgress, renewalsLate, nextRenewal] = standing;
+  const owed = new Map<string, number>();
+  const overdueOwed = new Map<string, number>();
+  for (const invoice of owing) addTo(owed, invoice.currency, Math.max(0, invoice.totalMinor - invoice.paidMinor));
+  for (const invoice of overdue) addTo(overdueOwed, invoice.currency, invoice.totalMinor - invoice.paidMinor);
+  const figures: Figure[] = [
+    {
+      label: 'Open projects',
+      value: openProjects,
+      note: openProjects === 0 ? 'None running' : `${inProgress} in progress`,
+      href: '/projects',
+    },
+  ];
+  if (seesMoney) {
+    figures.push(
+      {
+        label: 'Owed to us',
+        value: amounts(owed),
+        note:
+          overdue.length === 0
+            ? owing.length === 0
+              ? 'No invoice open'
+              : 'Nothing overdue'
+            : `${amounts(overdueOwed)} overdue`,
+        tone: overdue.length > 0 ? 'bad' : undefined,
+        href: '/invoices',
+      },
+      {
+        label: `Renewals in ${INVOICE_AHEAD_DAYS} days`,
+        value: renewalCount,
+        note:
+          renewalsLate > 0
+            ? `${renewalsLate} past ${renewalsLate === 1 ? 'its' : 'their'} date`
+            : nextRenewal
+              ? `Next on ${formatShortDate(nextRenewal.dueAt)}`
+              : 'Nothing to invoice',
+        tone: renewalsLate > 0 ? 'warn' : undefined,
+        href: '/renewals',
+      },
+    );
+  }
+  if (services) {
+    figures.push({
+      label: 'Services needing attention',
+      value: serviceCount,
+      note: serviceCount === 0 ? 'All running' : serviceSummary(services.map((service) => service.state.word)),
+      tone: serviceCount > 0 ? 'bad' : undefined,
+      href: serviceCount > 0 ? '/services?show=attention' : '/services',
+    });
+  }
+
+  const shortcuts = [
+    can(staff, 'clients') && { href: '/clients/new', label: 'Add a client' },
+    runsProjects && { href: '/projects/new', label: 'Start a project' },
+    seesMoney && { href: '/invoices/new', label: 'Raise an invoice' },
+    can(staff, 'services') && { href: '/services/new', label: 'Add a service' },
+  ].filter((shortcut): shortcut is { href: string; label: string } => Boolean(shortcut));
 
   return (
     <main className={styles.page}>
@@ -319,6 +440,8 @@ export default async function Home() {
         </div>
       </div>
 
+      <Figures items={figures} label="How things stand" />
+
       {failedEmails > 0 && (
         <Callout kind="bad">
           {failedEmails} {failedEmails === 1 ? 'email' : 'emails'} did not send.{' '}
@@ -330,22 +453,22 @@ export default async function Home() {
 
       <div className={table.frame}>
         <div className={table.scroll}>
-          <table className={table.table}>
+          <table className={`${table.table} ${serviceStyles.fits}`}>
             <thead>
               <tr>
-                <th className={table.th} scope="col">
+                <th className={`${table.th} ${table.deskOnly}`} scope="col">
                   Type
                 </th>
                 <th className={table.th} scope="col">
                   What
                 </th>
-                <th className={table.th} scope="col">
+                <th className={`${table.th} ${table.deskOnly}`} scope="col">
                   Client
                 </th>
-                <th className={table.th} scope="col">
+                <th className={`${table.th} ${table.deskOnly}`} scope="col">
                   When
                 </th>
-                <th className={`${table.th} ${table.numericHead}`} scope="col">
+                <th className={`${table.th} ${table.numericHead} ${table.deskOnly}`} scope="col">
                   Amount
                 </th>
                 <th className={`${table.th} ${table.actionsHead}`} scope="col">
@@ -359,27 +482,46 @@ export default async function Home() {
                   <td className={table.emptyCell} colSpan={6}>
                     <p className={table.emptyTitle}>Nothing needs you right now.</p>
                     <p className={table.emptyHint}>
-                      Start something from New at the top of the page, or open Copilot and say what
-                      you want set up.
+                      {shortcuts.length > 0 ? (
+                        <>
+                          {shortcuts.map((shortcut, index) => (
+                            <span key={shortcut.href}>
+                              {index > 0 ? ', ' : ''}
+                              <Link href={shortcut.href} className={styles.inlineLink}>
+                                {index === 0 ? shortcut.label : shortcut.label.toLowerCase()}
+                              </Link>
+                            </span>
+                          ))}
+                          , or open Copilot and say what you want set up.
+                        </>
+                      ) : (
+                        'Open Copilot and say what you want set up.'
+                      )}
                     </p>
                   </td>
                 </tr>
               ) : (
                 rows.map((row) => (
                   <tr key={row.key} className={table.tr}>
-                    <td className={`${table.td} ${table.nowrap}`}>{row.type}</td>
+                    <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>{row.type}</td>
                     <td className={`${table.td} ${table.name}`}>
                       <Link href={row.href} className={table.link}>
                         {row.what}
                       </Link>
+                      {/* On a phone the type, when, the amount and the client go under it. */}
+                      <span className={`${table.sub} ${table.phoneOnly}`}>
+                        {row.type}, {formatRelative(row.since, now)}
+                        {row.amount ? `, ${row.amount}` : ''}
+                      </span>
+                      {row.client && <span className={`${table.sub} ${table.phoneOnly}`}>{row.client}</span>}
                     </td>
-                    <td className={`${table.td} ${table.name}`}>
+                    <td className={`${table.td} ${table.name} ${table.deskOnly}`}>
                       {row.client ?? <span className={table.muted}>None</span>}
                     </td>
-                    <td className={`${table.td} ${table.nowrap}`} title={formatShortDate(row.since)}>
+                    <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`} title={formatShortDate(row.since)}>
                       {formatRelative(row.since, now)}
                     </td>
-                    <td className={`${table.td} ${table.numeric}`}>{row.amount}</td>
+                    <td className={`${table.td} ${table.numeric} ${table.deskOnly}`}>{row.amount}</td>
                     <td className={`${table.td} ${table.actions}`}>{row.action}</td>
                   </tr>
                 ))
@@ -395,4 +537,11 @@ export default async function Home() {
       </div>
     </main>
   );
+}
+
+/** "1 suspended, 2 storage full": the states, counted, in the words the rows use. */
+function serviceSummary(words: string[]): string {
+  const counted = new Map<string, number>();
+  for (const word of words) counted.set(word, (counted.get(word) ?? 0) + 1);
+  return [...counted].map(([word, count]) => `${count} ${word.toLowerCase()}`).join(', ');
 }

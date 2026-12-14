@@ -10,6 +10,7 @@ import {
   removeColleague,
   resendColleagueInvite,
 } from './actions';
+import { ServicesSwitch } from './ServicesSwitch';
 import styles from '../Portal.module.css';
 import forms from '@/styles/forms.module.css';
 import table from '@/styles/table.module.css';
@@ -32,8 +33,14 @@ export default async function PortalTeam() {
       canSignIn: true,
       activatedAt: true,
       lastSeenAt: true,
+      canManageServices: true,
     },
   });
+  // The column for who manages email shows only where there is email to manage.
+  const hasEmail =
+    (await db.hostingAccount.count({
+      where: { clientId: actor.clientId, status: { not: 'removed' }, managedService: { isActive: true } },
+    })) > 0;
   const iAmMain = people.some((person) => person.id === actor.id && person.isPrimary);
   const invited = await invitedAmong(
     people
@@ -55,8 +62,10 @@ export default async function PortalTeam() {
       <div className={styles.pageHead}>
         <h1 className={styles.heading}>Your team</h1>
         <p className={styles.lead}>
-          Everyone at {actor.clientName} who can use this portal. Anyone here can see your projects,
-          documents and invoices.
+          Everyone at {actor.clientName} who can use this portal. Anyone here can see your projects, documents,
+          invoices{hasEmail ? ' and services, and read your mailboxes’ addresses and usage' : ''}.
+          {hasEmail &&
+            ' Adding and removing mailboxes, resetting anyone’s email password, including a colleague’s, and opening cPanel are for the main contact and the people they let manage email.'}
         </p>
       </div>
 
@@ -87,6 +96,11 @@ export default async function PortalTeam() {
                 <th className={table.th} scope="col">
                   Last seen
                 </th>
+                {hasEmail && (
+                  <th className={table.th} scope="col">
+                    Manages email
+                  </th>
+                )}
                 <th className={`${table.th} ${table.actionsHead}`} scope="col">
                   <span className="srOnly">Actions</span>
                 </th>
@@ -131,6 +145,19 @@ export default async function PortalTeam() {
                       <span className={table.muted}>Never</span>
                     )}
                   </td>
+                  {hasEmail && (
+                    <td className={`${table.td} ${table.nowrap}`}>
+                      {person.isPrimary ? (
+                        <span className={table.muted}>Always</span>
+                      ) : iAmMain ? (
+                        <ServicesSwitch contactId={person.id} name={person.name} on={person.canManageServices} />
+                      ) : person.canManageServices ? (
+                        'Yes'
+                      ) : (
+                        <span className={table.muted}>No</span>
+                      )}
+                    </td>
+                  )}
                   <td className={`${table.td} ${table.actions}`}>
                     {person.id !== actor.id && (
                       <PersonMenu

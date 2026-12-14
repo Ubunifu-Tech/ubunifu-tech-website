@@ -6,14 +6,19 @@ import { TextAreaField, TextField } from '@/components/console/Fields';
 import { Select } from '@/components/console/Select';
 import { MenuItem, MenuList, MenuNote, RowMenu } from '@/components/console/RowMenu';
 import { CURRENCIES, currencyLabel } from '@/lib/console/currencies';
+import type { ClientRemovalCounts } from '@/lib/console/removal';
+import { RemoveClient } from './RemoveClient';
 import forms from '@/styles/forms.module.css';
 
 const INITIAL: ClientDetailsState = { status: 'idle' };
 
-/** Changing a client's own details, from the "…" at the top of their page. */
+/** Changing a client's own details, and removing the client, from the "…" at the top of their page. */
 export function ClientDetails({
   client,
+  removal,
 }: {
+  /** What removing would take along, for someone who may remove the client. */
+  removal?: { counts: Omit<ClientRemovalCounts, 'owing'>; blocked: string | null } | null;
   client: {
     id: string;
     name: string;
@@ -26,6 +31,7 @@ export function ClientDetails({
 }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [state, action, pending] = useActionState(
     async (previous: ClientDetailsState, formData: FormData) => {
       const result = await saveClientDetails(previous, formData);
@@ -42,11 +48,23 @@ export function ClientDetails({
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (!next) setEditing(false);
+        if (!next) {
+          setEditing(false);
+          setRemoving(false);
+        }
       }}
-      wide={editing}
+      wide={editing || removing}
     >
-      {editing ? (
+      {removing && removal ? (
+        <RemoveClient
+          clientId={client.id}
+          clientName={client.name}
+          counts={removal.counts}
+          blocked={removal.blocked}
+          startOpen
+          onCancel={() => setRemoving(false)}
+        />
+      ) : editing ? (
         <form action={action} className={forms.form}>
           <input type="hidden" name="clientId" value={client.id} />
           <TextField
@@ -124,6 +142,11 @@ export function ClientDetails({
         <>
           <MenuList>
             <MenuItem onClick={() => setEditing(true)}>Change details or notes</MenuItem>
+            {removal && (
+              <MenuItem danger onClick={() => setRemoving(true)}>
+                Remove client
+              </MenuItem>
+            )}
           </MenuList>
           {state.message && (
             <MenuNote tone={state.status === 'error' ? 'bad' : 'quiet'}>{state.message}</MenuNote>

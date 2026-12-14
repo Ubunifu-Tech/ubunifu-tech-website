@@ -61,6 +61,12 @@ export const PERMISSIONS = [
     label: 'Billing details',
     description: 'Change the company details printed on invoices, receipts and agreements.',
   },
+  {
+    key: 'services',
+    label: 'Hosting and email',
+    description:
+      'See clients\' hosting, email and domains, create accounts, manage mailboxes and open a client\'s cPanel. Suspending and removing an account stay with owners.',
+  },
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number]['key'];
@@ -78,13 +84,33 @@ export const DEFAULT_PERMISSIONS: RolePermissions = {
   member: ['clients', 'projects', 'documents', 'requests', 'journal'],
 };
 
+/**
+ * The permissions that existed before saved settings began recording which
+ * ones the owner had seen. A permission added since then is not in an old
+ * saved list, and that does not mean an owner turned it off: until the
+ * settings are saved again it takes its default, so a new permission that is
+ * on for admins is on for them from the day it ships.
+ */
+const KNOWN_BEFORE_SERVICES: readonly Permission[] = PERMISSION_KEYS.filter((key) => key !== 'services');
+
+/** What is stored: each role's list, and the permissions the form showed when it was saved. */
+export type StoredRolePermissions = RolePermissions & { known: Permission[] };
+
+/** What to store for these choices. */
+export function storedRolePermissions(chosen: RolePermissions): StoredRolePermissions {
+  return { ...chosen, known: [...PERMISSION_KEYS] };
+}
+
 /** Reads what is stored, keeping only known permissions, falling back to defaults. */
 export function readRolePermissions(stored: unknown): RolePermissions {
   const source = (stored && typeof stored === 'object' ? stored : {}) as Record<string, unknown>;
+  const known: readonly unknown[] = Array.isArray(source.known) ? source.known : KNOWN_BEFORE_SERVICES;
   const pick = (role: ConfigurableRole): Permission[] => {
     const list = source[role];
     if (!Array.isArray(list)) return [...DEFAULT_PERMISSIONS[role]];
-    return PERMISSION_KEYS.filter((key) => list.includes(key));
+    return PERMISSION_KEYS.filter((key) =>
+      known.includes(key) ? list.includes(key) : DEFAULT_PERMISSIONS[role].includes(key),
+    );
   };
   return { admin: pick('admin'), member: pick('member') };
 }

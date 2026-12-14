@@ -104,6 +104,7 @@ const ACTION_LABELS = {
   'client.contact_made_main': 'Main contact changed',
   'client.password_changed': 'Client changed their password',
   'client.password_change.failed': 'Password change refused: the current password was wrong',
+  'client.reauth_failed': 'Password asked for again was wrong',
   'ticket.client_replied': 'Client replied to a request',
   'client.contact_added': 'Contact added',
   'staff.details_saved': 'Team member details changed',
@@ -228,12 +229,36 @@ const ACTION_LABELS = {
   'assistant.plan_proposed': 'Copilot laid out a plan',
   'assistant.plan_discarded': 'Copilot plan discarded',
   'invoice.overdue_notice_recorded': 'Overdue notice recorded',
+  'invoice.reminders_held': 'Overdue reminders held',
+  'invoice.reminders_resumed': 'Overdue reminders let go again',
   'project.hosting_linked': 'Hosting linked',
   'project.hosting_unlinked': 'Hosting link removed',
   'project.hosting_paused': 'Hosting paused',
   'project.hosting_pause_failed': 'Hosting pause failed',
   'project.hosting_resumed': 'Hosting resumed',
   'project.hosting_resume_failed': 'Hosting resume failed',
+  'settings.hosting_saved': 'Hosting limits changed',
+  'service.created': 'Service added',
+  'service.updated': 'Service changed',
+  'service.removed': 'Service removed',
+  'service.self_service_changed': 'Who looks after a service changed',
+  'hosting_account.created': 'Hosting account created',
+  'hosting_account.linked': 'Hosting account linked',
+  'hosting_account.failed': 'Hosting account could not be set up',
+  'hosting_account.suspended': 'Hosting account suspended',
+  'hosting_account.suspend_failed': 'Hosting account suspension failed',
+  'hosting_account.resumed': 'Hosting account resumed',
+  'hosting_account.resume_failed': 'Hosting account resume failed',
+  'hosting_account.plan_changed': 'Hosting plan changed',
+  'hosting_account.removed': 'Hosting account removed',
+  'hosting_account.session_opened': 'cPanel opened',
+  'service.team_alerted': 'Team told',
+  'mailbox.created': 'Mailbox added',
+  'mailbox.password_reset': 'Mailbox password reset',
+  'mailbox.quota_changed': 'Mailbox storage changed',
+  'mailbox.sign_in_changed': 'Mailbox sign-in changed',
+  'mailbox.removed': 'Mailbox removed',
+  'contact.services_access_changed': 'Permission to manage services changed',
 } satisfies Record<string, string>;
 
 /** Every action recordAudit accepts: an action without a label fails to compile. */
@@ -279,6 +304,9 @@ function auditTone(action: string): ActivityTone {
   if (action.includes('hash_mismatch')) return 'bad';
   if (action.endsWith('hosting_paused')) return 'bad';
   if (action.endsWith('hosting_resumed')) return 'good';
+  if (action === 'hosting_account.suspended') return 'bad';
+  if (action === 'hosting_account.resumed') return 'good';
+  if (action === 'hosting_account.removed' || action === 'mailbox.removed') return 'bad';
   if (action.endsWith('.signed') || action.endsWith('.published') || action.endsWith('.uploaded')) {
     return 'good';
   }
@@ -303,11 +331,15 @@ export async function activityForClient(
   clientId: string,
   limit = 40,
 ): Promise<ActivityItem[]> {
-  const [contacts, projects, invoices] = await Promise.all([
+  const [contacts, projects, invoices, services] = await Promise.all([
     db.clientContact.findMany({ where: { clientId }, select: { id: true } }),
     db.project.findMany({ where: { clientId }, select: { id: true } }),
     can(staff, 'invoices')
       ? db.invoice.findMany({ where: { clientId }, select: { id: true } })
+      : [],
+    // Opening a client's cPanel is recorded on the service, and shows here.
+    can(staff, 'services')
+      ? db.managedService.findMany({ where: { clientId }, select: { id: true } })
       : [],
   ]);
 
@@ -316,6 +348,7 @@ export async function activityForClient(
     ...contacts.map((c) => c.id),
     ...projects.map((p) => p.id),
     ...invoices.map((i) => i.id),
+    ...services.map((s) => s.id),
   ];
 
   return activityFor(staff, ids, limit);
@@ -346,9 +379,13 @@ export const actionStartsWith = (prefixes: string[]): Prisma.AuditEventWhereInpu
 
 /** Lines about documents, for those who do not handle them. */
 const DOCUMENT_ACTIONS = ['document.', 'document_defaults.'];
+/** Lines about clients' hosting, email and domains, for those who may not see them. */
+const SERVICE_ACTIONS = ['service.', 'hosting_account.', 'mailbox.'];
 /** Emails that carry amounts, and emails about documents, by template. */
-const MONEY_EMAILS = ['invoice_', 'receipt_', 'refund_'];
+const MONEY_EMAILS = ['invoice_', 'receipt_', 'refund_', 'overdue_reminder_'];
 const DOCUMENT_EMAILS = ['document_'];
+/** The emails to a main contact about a mailbox or their hosting: the address or domain is in the subject. */
+const SERVICE_EMAILS = ['mailbox_', 'hosting_account_'];
 
 /**
  * What this person may not see of the record: lines by action prefix, and
@@ -358,8 +395,18 @@ const DOCUMENT_EMAILS = ['document_'];
 export function hiddenFrom(staff: StaffActor): { actions: string[]; emails: string[] } {
   const mayDocs = can(staff, 'documents');
   return {
-    actions: [...moneyActionsHiddenFrom(staff), ...(mayDocs ? [] : DOCUMENT_ACTIONS)],
-    emails: [...(can(staff, 'invoices') ? [] : MONEY_EMAILS), ...(mayDocs ? [] : DOCUMENT_EMAILS)],
+    actions: [
+      ...moneyActionsHiddenFrom(staff),
+      ...(mayDocs ? [] : DOCUMENT_ACTIONS),
+      ...(can(staff, 'services') ? [] : SERVICE_ACTIONS),
+      // The server connection is an owner's page, and so are its lines.
+      ...(staff.role === 'owner' ? [] : ['settings.hosting_saved']),
+    ],
+    emails: [
+      ...(can(staff, 'invoices') ? [] : MONEY_EMAILS),
+      ...(mayDocs ? [] : DOCUMENT_EMAILS),
+      ...(can(staff, 'services') ? [] : SERVICE_EMAILS),
+    ],
   };
 }
 

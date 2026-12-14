@@ -33,10 +33,13 @@ export async function createTicket(input: {
   subject: string;
   body: string;
   project: { id: string; name: string } | null;
+  /** The service it is about, already checked to be this client's. */
+  service?: { id: string; label: string } | null;
   /** Said in the audit line and the alert, e.g. "the portal assistant". */
   via?: string;
 }) {
   const { actor, kind, subject, body, project } = input;
+  const service = input.service ?? null;
 
   const ticket = await retryOnConflict(() => db.$transaction(async (tx) => {
     const reference = await nextTicketReference(tx);
@@ -45,6 +48,7 @@ export async function createTicket(input: {
         reference,
         clientId: actor.clientId,
         projectId: project?.id ?? null,
+        managedServiceId: service?.id ?? null,
         openedById: actor.id,
         kind,
         subject,
@@ -88,7 +92,7 @@ export async function createTicket(input: {
       label: TICKET_KIND_LABEL[kind] ?? kind,
       subject,
       body,
-      projectName: project?.name ?? null,
+      projectName: [project?.name, service?.label].filter(Boolean).join(' · ') || null,
       url: `${consoleEnv.adminOrigin}/requests/${ticket.reference}`,
     }),
     template: 'ticket_raised',

@@ -1,0 +1,266 @@
+import { Suspense } from 'react';
+import { requireStaffRole } from '@/lib/console/auth';
+import { Callout } from '@/components/console/Callout';
+import { hostingConnection, mailNames, protectedDomains, type HostingConnection } from '@/lib/console/integrations';
+import { hostingLimits, remindersOn, serverPlans, suspensionNotice } from '@/lib/console/services/hosting-server';
+import { SUSPEND_BOUNDS, suspendNoticeWords } from '@/lib/console/hosting-rules';
+import { formatMegabytes, NEEDED_PRIVILEGES } from '@/lib/console/service-rules';
+import { SettingsTabs } from '../SettingsTabs';
+import { ConnectionPanel, LimitsForm, NoticeForm } from './HostingForms';
+import styles from '../../Admin.module.css';
+import forms from '@/styles/forms.module.css';
+import table from '@/styles/table.module.css';
+import hosting from './Hosting.module.css';
+
+export const metadata = { title: 'Hosting settings' };
+
+const FAULT_WORDS: Record<string, string> = {
+  unreachable: 'not answering',
+  refused: 'turning the token away',
+  slow: 'answering slowly',
+  no_sessions: 'refusing to open cPanel',
+};
+
+const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** The few facts about the connection, and whether Test connection can be pressed. */
+function describe(connection: HostingConnection) {
+  const notSet = (variable: string) => `Not set (${variable})`;
+  switch (connection.kind) {
+    case 'none':
+      return {
+        state: 'Not set up',
+        unavailable: 'Set the server’s details first.',
+        facts: [
+          { label: 'Server', value: notSet('WHM_HOST') },
+          { label: 'WHM user', value: notSet('WHM_USERNAME') },
+          { label: 'API token', value: notSet('WHM_API_TOKEN') },
+        ],
+      };
+    case 'incomplete':
+      return {
+        state: 'Not set up',
+        unavailable: 'Finish the server’s details first.',
+        facts: [{ label: 'Server', value: connection.host ?? notSet('WHM_HOST') }],
+      };
+    case 'fake_refused':
+      return { state: 'Refused', unavailable: 'The stand-in is never used in production.', facts: [] };
+    case 'fake':
+      return {
+        state: 'Stand-in',
+        unavailable: null,
+        facts: [
+          { label: 'Server', value: 'The stand-in, on this computer' },
+          { label: 'Kept in', value: connection.stateFile },
+          {
+            label: 'Told to fail',
+            value: connection.faults.length
+              ? capitalise(connection.faults.map((fault) => FAULT_WORDS[fault]).join(', '))
+              : 'No (FAKE_WHM_FAULT is empty)',
+          },
+        ],
+      };
+    case 'whm':
+      return {
+        state: 'Set',
+        unavailable: null,
+        facts: [
+          { label: 'Server', value: `${connection.host}, port ${connection.port}` },
+          { label: 'WHM user', value: connection.username },
+          { label: 'API token', value: 'Set. It is never shown here.' },
+        ],
+      };
+  }
+}
+
+/**
+ * Settings, Hosting: the server clients' hosting and email run on. Whether
+ * the connection is set (never the token), what the token may do, the plans
+ * on the server, what our own plan with the host allows, and the names
+ * clients are given for their mail. Owners only.
+ */
+export default async function HostingSettingsPage() {
+  const staff = await requireStaffRole('owner');
+  const connection = hostingConnection();
+  const { state, unavailable, facts } = describe(connection);
+  const usable = connection.kind === 'whm' || connection.kind === 'fake';
+  const [limits, notice, reminders] = await Promise.all([hostingLimits(), suspensionNotice(), remindersOn()]);
+  const mail = mailNames();
+  const guarded = protectedDomains();
+
+  return (
+    <main className={styles.page}>
+      <div className={styles.pageHead}>
+        <div className={styles.headText}>
+          <h1 className={styles.heading}>Settings</h1>
+          <p className={styles.lead}>The server clients&rsquo; hosting and email run on, and what the console may do there.</p>
+        </div>
+      </div>
+
+      <SettingsTabs current="hosting" staff={staff} />
+
+      <div className={styles.stack}>
+        {connection.kind === 'none' && (
+          <Callout kind="info" title="The hosting server is not connected.">
+            Make an API token in WHM (Development, Manage API Tokens) with only the privileges listed below. Then set
+            WHM_HOST, WHM_USERNAME and WHM_API_TOKEN in Vercel for Production and redeploy. Until then nothing else in
+            the console changes.
+          </Callout>
+        )}
+        {connection.kind === 'incomplete' && (
+          <Callout kind="warn" title="The server’s details are not all there." items={connection.problems} />
+        )}
+        {connection.kind === 'fake_refused' && (
+          <Callout kind="bad" title="WHM_HOST is set to the stand-in, which is never used in production.">
+            Set WHM_HOST to the real server&rsquo;s name, or leave it empty.
+          </Callout>
+        )}
+        {connection.kind === 'fake' && (
+          <Callout kind="info" title="This is the stand-in server.">
+            WHM_HOST is &ldquo;fake&rdquo;, so nothing here reaches a real server. Its accounts and mailboxes are kept
+            in a file on this computer; delete the file to start again.
+          </Callout>
+        )}
+
+        <ConnectionPanel state={state} facts={facts} unavailable={unavailable} privileges={NEEDED_PRIVILEGES} />
+
+        {usable && (
+          <Suspense fallback={<PlansFrame message="Reading the plans from the server…" />}>
+            <Plans />
+          </Suspense>
+        )}
+
+        <section className={forms.card}>
+          <div className={forms.cardHeader}>
+            <h2 className={forms.cardTitle}>What our plan with the host allows</h2>
+          </div>
+          <div className={styles.hosting}>
+            <p className={styles.note}>
+              The server does not tell a reseller its own limits, so they are written here. The capacity line on Test
+              connection is measured against them.
+            </p>
+            <LimitsForm
+              accounts={limits.accountLimit === null ? '' : String(limits.accountLimit)}
+              diskGb={limits.diskLimitMb === null ? '' : String(Math.round((limits.diskLimitMb / 1024) * 10) / 10)}
+            />
+          </div>
+        </section>
+
+        <section className={forms.card}>
+          <div className={forms.cardHeader}>
+            <h2 className={forms.cardTitle}>Before suspending for an unpaid invoice</h2>
+          </div>
+          <div className={styles.hosting}>
+            <p className={styles.note}>
+              An owner can suspend a client&rsquo;s account, or pause their site on Vercel, {suspendNoticeWords(notice)},
+              while the invoice for it is still overdue.
+            </p>
+            <NoticeForm days={notice.days} notices={notice.notices} reminders={reminders} bounds={SUSPEND_BOUNDS} />
+          </div>
+        </section>
+
+        <div className={table.frame}>
+          <div className={table.toolbar}>
+            <div className={table.toolbarText}>
+              <h2 className={table.title}>What clients are told</h2>
+            </div>
+          </div>
+          <div className={table.scroll}>
+            <table className={`${table.table} ${table.compact} ${hosting.fits}`}>
+              <thead>
+                <tr>
+                  <th className={table.th} scope="col">For</th>
+                  <th className={table.th} scope="col">They are given</th>
+                  <th className={`${table.th} ${table.deskOnly}`} scope="col">Set by</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr className={table.tr}>
+                  <td className={`${table.td} ${table.primary}`}>Mail server, incoming and outgoing</td>
+                  <td className={table.td}>
+                    {mail.mailHost ?? 'What the server reports for each mailbox: usually mail.example.co.tz for a client at example.co.tz'}
+                  </td>
+                  <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>{mail.mailHost ? 'MAIL_HOST' : 'MAIL_HOST, empty'}</td>
+                </tr>
+                <tr className={table.tr}>
+                  <td className={`${table.td} ${table.primary}`}>Webmail</td>
+                  <td className={table.td}>{mail.webmailUrl ?? 'Nothing until the server is connected'}</td>
+                  <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
+                    {process.env.WEBMAIL_URL?.trim() ? 'WEBMAIL_URL' : 'WEBMAIL_URL, empty'}
+                  </td>
+                </tr>
+                <tr className={table.tr}>
+                  <td className={`${table.td} ${table.primary}`}>Domains no account or mailbox is made on</td>
+                  <td className={table.td}>
+                    {guarded.join(', ')}
+                    <span className={table.sub}>Staff sign in with a link sent there, so these stay out of reach.</span>
+                  </td>
+                  <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
+                    {process.env.WHM_PROTECTED_DOMAINS?.trim() ? 'WHM_PROTECTED_DOMAINS' : 'WHM_PROTECTED_DOMAINS, empty'}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function PlansFrame({ count, message, children }: { count?: string; message?: string; children?: React.ReactNode }) {
+  return (
+    <div className={table.frame}>
+      <div className={table.toolbar}>
+        <div className={table.toolbarText}>
+          <h2 className={table.title}>Plans on the server</h2>
+          {count && <span className={table.count}>{count}</span>}
+        </div>
+      </div>
+      {message ? (
+        <div className={styles.frameForm}>
+          <p className={styles.note}>{message}</p>
+        </div>
+      ) : (
+        children
+      )}
+    </div>
+  );
+}
+
+/** The plans an account can be put on, read from the server as the page loads. */
+async function Plans() {
+  const result = await serverPlans();
+  if (!result.ok) return <PlansFrame message={result.message} />;
+  if (result.plans.length === 0) {
+    return <PlansFrame message="The server has no plans this token may create accounts on. Make them in WHM, Packages." />;
+  }
+  return (
+    <PlansFrame count={`${result.plans.length} ${result.plans.length === 1 ? 'plan' : 'plans'}`}>
+      <div className={table.scroll}>
+        <table className={`${table.table} ${table.compact}`}>
+          <thead>
+            <tr>
+              <th className={table.th} scope="col">Plan</th>
+              <th className={`${table.th} ${table.numericHead}`} scope="col">Disk</th>
+              <th className={`${table.th} ${table.numericHead}`} scope="col">Mailboxes</th>
+              <th className={`${table.th} ${table.numericHead}`} scope="col">Largest mailbox</th>
+              <th className={`${table.th} ${table.numericHead}`} scope="col">Traffic a month</th>
+            </tr>
+          </thead>
+          <tbody>
+            {result.plans.map((plan) => (
+              <tr key={plan.name} className={table.tr}>
+                <td className={`${table.td} ${table.primary}`}>{plan.name}</td>
+                <td className={`${table.td} ${table.numeric}`}>{formatMegabytes(plan.diskMb)}</td>
+                <td className={`${table.td} ${table.numeric}`}>{plan.mailboxLimit ?? 'Unlimited'}</td>
+                <td className={`${table.td} ${table.numeric}`}>{formatMegabytes(plan.mailboxQuotaMb)}</td>
+                <td className={`${table.td} ${table.numeric}`}>{formatMegabytes(plan.bandwidthMb)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </PlansFrame>
+  );
+}

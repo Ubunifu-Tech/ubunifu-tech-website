@@ -1,0 +1,54 @@
+/* Settings, Hosting: the connection's few facts, a label and a value to a
+   row, read down the frame. On a phone the label sits above its value. */
+.facts {
+  margin: 0;
+  border-top: 1px solid var(--border);
+}
+
+.fact {
+  display: grid;
+  gap: var(--space-1) var(--space-4);
+  grid-template-columns: minmax(9rem, 14rem) minmax(0, 1fr);
+  padding: 0.875rem var(--space-5);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--font-size-small);
+  line-height: 1.5;
+}
+
+.fact:last-child {
+  border-bottom: 0;
+}
+
+.factLabel {
+  color: var(--text-tertiary);
+}
+
+.factValue {
+  margin: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 40rem) {
+  .fact {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+}
+
+/* Test connection and the line beside it, at the foot of the frame. */
+.test {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+/* A table of a few short rows that can fit a phone once its least needed
+   column is put away, so it does not scroll sideways there. */
+@media (max-width: 40rem) {
+  .fits {
+    min-width: 0;
+  }
+}

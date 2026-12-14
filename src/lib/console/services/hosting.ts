@@ -1,5 +1,6 @@
 import 'server-only';
 import { db } from '@/lib/db';
+import { suspensionNotice } from './notice-settings';
 import { recordAudit, type StaffActor } from '@/lib/console/auth';
 import {
   findVercelProject,
@@ -73,11 +74,15 @@ export async function hostingFacts(projectId: string, now = new Date()) {
     ...invoice,
     notices: overdueNotices,
   }));
+  // The owner's setting, the same one a cPanel account's suspension reads.
+  const notice = await suspensionNotice();
   const standing: PauseStanding = pauseStanding({
     linked: Boolean(project.vercelProjectId),
     pausedAt: project.hostingPausedAt,
     invoices,
     now,
+    noticeDays: notice.days,
+    noticesNeeded: notice.notices,
   });
 
   // A payment recorded since the pause is the usual reason to resume.
@@ -103,6 +108,7 @@ export async function hostingFacts(projectId: string, now = new Date()) {
       hostingPausedAt: project.hostingPausedAt,
     },
     standing,
+    notice,
     paidSince: paidSince ? { receivedAt: paidSince.receivedAt, invoiceNumber: paidSince.invoice.number } : null,
   };
 }

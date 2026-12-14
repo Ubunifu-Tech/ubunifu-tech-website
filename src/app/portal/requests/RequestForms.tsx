@@ -19,11 +19,14 @@ const INITIAL: RequestState = { status: 'idle' };
  */
 export function RaiseRequestForm({
   projects,
+  services = [],
   defaults = {},
 }: {
   projects: { id: string; name: string }[];
+  /** The client's services, for "About a service". */
+  services?: { id: string; name: string }[];
   /** Filled in already, when a page sent them here about something. */
-  defaults?: { kind?: string; subject?: string; projectId?: string };
+  defaults?: { kind?: string; subject?: string; projectId?: string; serviceId?: string };
 }) {
   const [state, action, pending] = useActionState(raiseRequest, INITIAL);
   const [kind, setKind] = useState<string>(
@@ -34,6 +37,9 @@ export function RaiseRequestForm({
   // Held here, so what they wrote is still there if sending it fails.
   const [projectId, setProjectId] = useState(
     projects.some((project) => project.id === defaults.projectId) ? (defaults.projectId as string) : '',
+  );
+  const [serviceId, setServiceId] = useState(
+    services.some((service) => service.id === defaults.serviceId) ? (defaults.serviceId as string) : '',
   );
   const [subject, setSubject] = useState(defaults.subject ?? '');
   const [body, setBody] = useState('');
@@ -74,6 +80,25 @@ export function RaiseRequestForm({
                 ]}
                 disabled={pending}
               />
+          </div>
+        )}
+
+        {services.length > 0 && (
+          <div className={forms.field}>
+            <label className={forms.label} htmlFor="req-service">
+              About a service <span className={forms.optional}>(optional)</span>
+            </label>
+            <Select
+              id="req-service"
+              name="serviceId"
+              value={serviceId}
+              onValueChange={setServiceId}
+              options={[
+                { value: '', label: 'Not about a service' },
+                ...services.map((service) => ({ value: service.id, label: service.name })),
+              ]}
+              disabled={pending}
+            />
           </div>
         )}
 

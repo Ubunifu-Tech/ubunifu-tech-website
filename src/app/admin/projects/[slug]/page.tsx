@@ -60,9 +60,9 @@ import { ShareLink } from '@/components/console/ShareLink';
 import { EarlierRounds, ReviewRound } from '@/components/console/ReviewRound';
 import { REVIEWABLE } from '@/lib/console/reviews';
 import { emailedAddresses } from '@/lib/console/updates';
-import { RemoveProject } from './RemoveProject';
 import { Hosting } from './Hosting';
 import { hostingFacts } from '@/lib/console/services/hosting';
+import { suspendNoticeWords } from '@/lib/console/hosting-rules';
 import { vercelConfigured } from '@/lib/console/hosting';
 import { ProjectDocuments } from '../../documents/ProjectDocuments';
 import { currencyLabel } from '@/lib/console/currencies';
@@ -302,7 +302,7 @@ export default async function ProjectPage({
       redirect(`/removed/${removed.client.slug}`);
     }
     if (removed && !removed.client.deletedAt && mayRun) {
-      redirect(`/clients/${removed.client.slug}#removed-projects`);
+      redirect(`/clients/${removed.client.slug}?tab=projects#removed-projects`);
     }
     notFound();
   }
@@ -583,12 +583,45 @@ export default async function ProjectPage({
   );
 
   // Where the site is hosted and whether it can be paused, for the overview.
-  const hosting = tab === 'overview' ? await hostingFacts(project.id, now) : null;
+  const [hosting, mailAccounts] =
+    tab === 'overview'
+      ? await Promise.all([
+          hostingFacts(project.id, now),
+          // The client's hosting and email accounts on our server: a different
+          // thing from the Vercel project below, and named beside it so the two
+          // are not mistaken for each other.
+          db.managedService.findMany({
+            where: {
+              clientId: project.client.id,
+              isActive: true,
+              kind: { in: ['hosting', 'email'] },
+              hostingAccount: { status: { not: 'removed' } },
+            },
+            orderBy: { createdAt: 'asc' },
+            select: { id: true, kind: true, label: true, identifier: true, hostingAccount: { select: { domain: true } } },
+          }),
+        ])
+      : [null, []];
 
   const href = (key: Tab) =>
     key === 'overview' ? `/projects/${project.slug}` : `/projects/${project.slug}?tab=${key}`;
   const percent =
     totalDeliverables > 0 ? Math.round((doneDeliverables / totalDeliverables) * 100) : 0;
+
+  const invoiceHref = mayMoney && toBill.length > 0 ? `/invoices/new?project=${project.slug}` : null;
+  const title = (
+    <>
+      <h1 className={styles.heading}>{project.name}</h1>
+      <p className={styles.projectMeta}>
+        <span className={forms.badge}>{STAGE_LABEL[STAGE_OF[project.status]]}</span>
+        <Link href={`/clients/${project.client.slug}`} className={styles.inlineLink}>
+          {project.client.name}
+        </Link>
+        <span>{project.reference}</span>
+        <span>{SERVICE_LABEL[project.serviceLine] ?? project.serviceLine}</span>
+      </p>
+    </>
+  );
 
   return (
     <main className={styles.page}>
@@ -596,48 +629,40 @@ export default async function ProjectPage({
         <Link href="/projects" className={styles.backLink}>
           ← Projects
         </Link>
-        <div className={styles.projectTitleRow}>
-          <div className={styles.headText}>
-            <h1 className={styles.heading}>{project.name}</h1>
-            <p className={styles.projectMeta}>
-              <span className={forms.badge}>{STAGE_LABEL[STAGE_OF[project.status]]}</span>
-              <Link href={`/clients/${project.client.slug}`} className={styles.inlineLink}>
-                {project.client.name}
-              </Link>
-              <span>{project.reference}</span>
-              <span>{SERVICE_LABEL[project.serviceLine] ?? project.serviceLine}</span>
-            </p>
-          </div>
-          <div className={styles.headActions}>
-            {mayMoney && toBill.length > 0 && (
-              <Link
-                href={`/invoices/new?project=${project.slug}`}
-                className={`${forms.button} ${forms.quiet}`}
-              >
-                Raise an invoice
-              </Link>
-            )}
-            {mayRun && (
-              <StageActions
-                projectId={project.id}
-                projectSlug={project.slug}
-                status={project.status}
-                primary={primaryTransition ? toMove(primaryTransition) : null}
-                complete={completeTransition ? toMove(completeTransition) : null}
-                others={otherTransitions.map(toMove)}
-                link={stageLink}
-                canOpen={{
-                  fees: mayFees,
-                  billing: mayMoney,
-                  documents: mayDocs,
-                  updates: mayRun,
-                  overview: mayRun,
-                  review: mayRun && REVIEWABLE.includes(project.status),
-                }}
-              />
+        {mayRun ? (
+          <StageActions
+            projectId={project.id}
+            projectSlug={project.slug}
+            status={project.status}
+            primary={primaryTransition ? toMove(primaryTransition) : null}
+            complete={completeTransition ? toMove(completeTransition) : null}
+            others={otherTransitions.map(toMove)}
+            link={stageLink}
+            removal={{ projectName: project.name }}
+            invoice={invoiceHref}
+            canOpen={{
+              fees: mayFees,
+              billing: mayMoney,
+              documents: mayDocs,
+              updates: mayRun,
+              overview: mayRun,
+              review: mayRun && REVIEWABLE.includes(project.status),
+            }}
+          >
+            {title}
+          </StageActions>
+        ) : (
+          <div className={styles.projectTitleRow}>
+            <div className={styles.headText}>{title}</div>
+            {invoiceHref && (
+              <div className={styles.headActions}>
+                <Link href={invoiceHref} className={forms.button}>
+                  Raise an invoice
+                </Link>
+              </div>
             )}
           </div>
-        </div>
+        )}
       </div>
 
 
@@ -1005,6 +1030,14 @@ export default async function ProjectPage({
                       }
                     : { allowed: false, reason: hosting.standing.reason }
                 }
+                accounts={mailAccounts.map((service) => ({
+                  id: service.id,
+                  name: service.hostingAccount?.domain ?? service.identifier ?? service.label,
+                  kind: service.kind === 'email' ? 'email' : 'hosting',
+                }))}
+                seesServices={can(staff, 'services')}
+                clientName={project.client.name}
+                noticeWords={suspendNoticeWords(hosting.notice)}
                 paidSince={
                   hosting.paidSince
                     ? {
@@ -1026,14 +1059,6 @@ export default async function ProjectPage({
               <ActivityFeed items={recent} now={now} />
             </section>
 
-            {mayRun && (
-              <section className={forms.card}>
-                <div className={forms.cardHeader}>
-                  <h2 className={forms.cardTitle}>Remove this project</h2>
-                </div>
-                <RemoveProject projectId={project.id} projectName={project.name} />
-              </section>
-            )}
           </div>
         </div>
       )}

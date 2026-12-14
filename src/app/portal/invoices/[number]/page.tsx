@@ -63,11 +63,11 @@ export default async function PortalInvoice({
       }))
     : null;
   // Straight to a request with the invoice already named in it.
-  const tellUs = `/requests?${new URLSearchParams({
+  const tellUs = `/requests/new?${new URLSearchParams({
     kind: 'question',
     subject: `Paid ${invoice.number}`,
     ...(project ? { project: project.id } : {}),
-  })}#new-request`;
+  })}`;
 
   return (
     <main className={styles.page}>

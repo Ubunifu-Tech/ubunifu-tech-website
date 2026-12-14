@@ -73,6 +73,8 @@ expect(
   'https://admin.ubunifutech.com/admin/projects',
 );
 expect('the console host serves no API', answer('https://admin.ubunifutech.com/api/contact').status, 404);
+expect('nor the daily read of the hosting server', answer('https://admin.ubunifutech.com/api/cron/services').status, 404);
+expect('which the website host passes to its route', answer('https://ubunifutech.com/api/cron/services'), { status: 200, location: null, rewrite: null });
 
 process.env.CONSOLE_ADMIN_ORIGIN = 'http://admin.localhost:3001';
 expect(
@@ -155,6 +157,7 @@ expect('the portal host serves its own endpoints', answer('https://portal.ubunif
   rewrite: null,
 });
 expect('and no other API', answer('https://portal.ubunifutech.com/api/contact', 'POST').status, 404);
+expect('not the daily read either', answer('https://portal.ubunifutech.com/api/cron/services').status, 404);
 expect(
   'a page of the website followed inside the portal goes to the website',
   answer('https://portal.ubunifutech.com/build').location,
@@ -209,6 +212,16 @@ expect(
   answer('http://portal.localhost:3001/contact').location,
   'http://localhost:3001/contact',
 );
+
+// Open cPanel redirects to an address that signs whoever follows it in: the
+// page it leads to is told nothing about where it came from.
+const referrer = (url: string, method = 'GET') =>
+  proxy(new NextRequest(url, { method, headers: { host: new URL(url).host } })).headers.get('referrer-policy');
+expect('Open cPanel sends no referrer', referrer('https://admin.ubunifutech.com/services/abc123/cpanel', 'POST'), 'no-referrer');
+expect('other console pages keep theirs', referrer('https://admin.ubunifutech.com/services/abc123'), 'strict-origin-when-cross-origin');
+expect('Open cPanel in the portal sends no referrer', referrer('https://portal.ubunifutech.com/services/abc123/cpanel', 'POST'), 'no-referrer');
+expect('and in its app spelling', referrer('https://portal.ubunifutech.com/portal/services/abc123/cpanel', 'POST'), 'no-referrer');
+expect('other portal pages keep theirs', referrer('https://portal.ubunifutech.com/services/abc123'), 'strict-origin-when-cross-origin');
 
 process.env.CONSOLE_PORTAL_ORIGIN = 'https://portal.example.test';
 expect(

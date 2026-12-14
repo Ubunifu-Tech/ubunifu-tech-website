@@ -5,6 +5,7 @@ import { can, requireStaff } from '@/lib/console/auth';
 import { formText } from '@/lib/console/form';
 import { NO_PERMISSION } from '@/lib/console/permissions';
 import { recordOverdueNotice } from '@/lib/console/services/hosting';
+import { setRemindersHeld } from '@/lib/console/services/overdue-reminders';
 import { db } from '@/lib/db';
 
 export type NoticeState = { status: 'idle' | 'done' | 'error'; message?: string };
@@ -35,4 +36,15 @@ export async function recordNotice(_previous: NoticeState, formData: FormData): 
   // The project's Hosting section reads the same record.
   if (invoice?.project) revalidatePath(`/admin/projects/${invoice.project.slug}`);
   return { status: 'done', message: recorded.message };
+}
+
+/** Holds the automatic overdue reminders on an invoice, or lets them go again. */
+export async function holdReminders(_previous: NoticeState, formData: FormData): Promise<NoticeState> {
+  const staff = await requireStaff();
+  const invoiceId = formText(formData, 'invoiceId');
+  const result = await setRemindersHeld({ staff, invoiceId, held: formText(formData, 'held') === '1' });
+  if (!result.ok) return { status: 'error', message: result.message };
+  const invoice = await db.invoice.findUnique({ where: { id: invoiceId }, select: { number: true } });
+  if (invoice) revalidatePath(`/admin/invoices/${invoice.number}`);
+  return { status: 'done', message: result.message };
 }

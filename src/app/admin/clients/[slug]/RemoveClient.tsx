@@ -10,7 +10,11 @@ export function RemoveClient({
   clientName,
   counts,
   blocked,
+  startOpen,
+  onCancel,
 }: {
+  startOpen?: boolean;
+  onCancel?: () => void;
   clientId: string;
   clientName: string;
   counts: Omit<ClientRemovalCounts, 'owing'>;
@@ -38,6 +42,8 @@ export function RemoveClient({
       hidden={{ clientId }}
       consequences={consequences}
       blocked={blocked}
+      startOpen={startOpen}
+      onCancel={onCancel}
     />
   );
 }

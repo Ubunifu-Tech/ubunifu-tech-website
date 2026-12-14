@@ -406,9 +406,24 @@
 
 /* ── Empty and footer ──────────────────────────── */
 
+/* An empty list says so in a line under its toolbar: the column headings go,
+   since they label nothing, and so does the tall blank box. Every list that
+   uses emptyCell gets this, whether or not it has been moved to EmptyList. */
 .emptyCell {
-  padding: var(--space-8) var(--space-5);
-  text-align: center;
+  padding: var(--space-2) var(--space-5) var(--space-5);
+  text-align: left;
+}
+
+.table:has(.emptyCell) thead {
+  display: none;
+}
+
+.table:has(.emptyCell) {
+  min-width: 0;
+}
+
+.table:has(.emptyCell) .tr:hover {
+  background: none;
 }
 
 .emptyTitle {
@@ -426,19 +441,6 @@
   line-height: 1.6;
 }
 
-/* On a phone the table is wider than the screen, so the message is pinned to
-   the left of the visible area instead of centred off to the right. */
-@media (max-width: 48rem) {
-  .emptyCell {
-    text-align: left;
-  }
-
-  .emptyCell > * {
-    position: sticky;
-    left: var(--space-5);
-    max-width: calc(100vw - 7rem);
-  }
-}
 
 .footer {
   display: flex;
@@ -537,4 +539,23 @@
   .phoneOnly {
     display: none;
   }
+}
+
+/* An empty list: one sentence and, where there is one, the action that would
+   fill it. No headings over nothing and no tall blank box. */
+.emptyList {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  margin: 0;
+  padding: var(--space-2) 0;
+}
+
+.emptyListText {
+  margin: 0;
+  max-width: 60ch;
+  color: var(--text-secondary);
+  font-size: var(--font-size-body);
+  line-height: 1.6;
 }

@@ -18,9 +18,7 @@ export default function PortalNotFound() {
   return (
     <main className={`${styles.page} ${styles.medium}`}>
       <div className={styles.pageHead}>
-        <h1 className={styles.heading}>
-          We could not <span className={styles.headingAccent}>find that</span>
-        </h1>
+        <h1 className={styles.heading}>We could not find that</h1>
         <p className={styles.lead}>
           The link may be old, or it may be for something that is not part of your account.
         </p>

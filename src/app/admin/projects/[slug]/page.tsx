@@ -1007,11 +1007,10 @@ export default async function ProjectPage({
                   </div>
                 ) : (
                   <div className={table.scroll}>
-                    <table className={table.table}>
+                    <table className={`${table.table} ${table.fit}`}>
                       <thead>
                         <tr>
                           <th className={table.th} scope="col">Service</th>
-                          <th className={`${table.th} ${table.deskOnly}`} scope="col">Kind</th>
                           <th className={table.th} scope="col">Status</th>
                         </tr>
                       </thead>
@@ -1026,9 +1025,7 @@ export default async function ProjectPage({
                               ) : (
                                 service.label
                               )}
-                            </td>
-                            <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
-                              {SERVICE_KIND_LABEL[service.kind] ?? service.kind}
+                              <span className={table.sub}>{SERVICE_KIND_LABEL[service.kind] ?? service.kind}</span>
                             </td>
                             <td className={table.td}>
                               <ServiceStatus state={service.state} />

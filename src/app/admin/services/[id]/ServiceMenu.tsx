@@ -10,9 +10,11 @@ import {
   changePlan,
   loadPlans,
   removeWholeService,
+  resumeServiceAction,
   retryAccount,
   stopServiceAction,
   setClientMayManage,
+  unlinkWebsiteAction,
   type FormState,
 } from '../actions';
 import forms from '@/styles/forms.module.css';
@@ -28,7 +30,9 @@ export type SuspendOffer =
  * The service's own actions, from the "…" at the top of its page: Change
  * plan, whether the client's people may manage it, and for an owner Suspend
  * and Remove. Suspend says first what it stops and why it is allowed, and
- * Remove asks for the domain to be typed. Each is checked again on the server.
+ * Remove asks for the domain to be typed. A website has Stop and Resume
+ * instead, and Unlink in place of Remove. Each is checked again on the
+ * server.
  */
 export function ServiceMenu({
   serviceId,
@@ -39,6 +43,9 @@ export function ServiceMenu({
   canSelfService,
   removal,
   suspend = null,
+  stopWord = 'Suspend',
+  resumable = false,
+  unlink = null,
 }: {
   serviceId: string;
   /** The domain, typed to confirm a removal. */
@@ -52,9 +59,17 @@ export function ServiceMenu({
   removal: { consequences: string[]; blocked: string | null } | null;
   /** For an owner, while the account is active. Null for anyone else. */
   suspend?: SuspendOffer | null;
+  /** What stopping is called: Suspend for an account, Stop for a website. */
+  stopWord?: 'Suspend' | 'Stop';
+  /** For an owner, while a website is stopped: Resume, in the menu. */
+  resumable?: boolean;
+  /** For a website, for whoever may manage services: Unlink, and why not yet. */
+  unlink?: { blocked: string | null; platform: string } | null;
 }) {
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<'menu' | 'plan' | 'suspend' | 'remove'>('menu');
+  const [mode, setMode] = useState<'menu' | 'plan' | 'suspend' | 'remove' | 'unlink'>('menu');
+  const [resumeState, resumeAction, resuming] = useActionState(resumeServiceAction, IDLE);
+  const [unlinkState, unlinkAction, unlinking] = useActionState(unlinkWebsiteAction, IDLE);
   const [planState, planAction, changing] = useActionState(changePlan, IDLE);
   const [selfState, selfAction, switching] = useActionState(setClientMayManage, IDLE);
   const [removeState, removeAction, removing] = useActionState(removeWholeService, IDLE);
@@ -70,7 +85,8 @@ export function ServiceMenu({
   const [plansProblem, setPlansProblem] = useState<string | null>(null);
   const [chosen, setChosen] = useState('');
   const [typed, setTyped] = useState('');
-  const last = [planState, selfState, suspendState].find((state) => state.status !== 'idle' && state.message);
+  const last = [planState, selfState, suspendState, resumeState].find((state) => state.status !== 'idle' && state.message);
+  const stopping = stopWord === 'Stop' ? 'Stopping…' : 'Suspending…';
 
   useEffect(() => {
     if (mode !== 'plan' || plans) return;
@@ -112,10 +128,23 @@ export function ServiceMenu({
                 </MenuItem>
               </form>
             )}
-            {(suspend || removal) && <MenuDivider />}
+            {(suspend || removal || resumable || unlink) && <MenuDivider />}
             {suspend && (
               <MenuItem danger onClick={() => setMode('suspend')}>
-                Suspend
+                {stopWord}
+              </MenuItem>
+            )}
+            {resumable && (
+              <form action={resumeAction}>
+                <input type="hidden" name="serviceId" value={serviceId} />
+                <MenuItem type="submit" disabled={resuming}>
+                  {resuming ? 'Resuming…' : 'Resume'}
+                </MenuItem>
+              </form>
+            )}
+            {unlink && (
+              <MenuItem danger onClick={() => setMode('unlink')}>
+                Unlink from {unlink.platform}
               </MenuItem>
             )}
             {removal && (
@@ -173,7 +202,9 @@ export function ServiceMenu({
 
       {mode === 'suspend' && suspend && (
         <form action={suspendAction} className={forms.form}>
-          <MenuTitle>Suspend {name}?</MenuTitle>
+          <MenuTitle>
+            {stopWord} {name}?
+          </MenuTitle>
           <input type="hidden" name="serviceId" value={serviceId} />
           {!suspend.allowed ? (
             <>
@@ -190,7 +221,7 @@ export function ServiceMenu({
               <Callout kind="warn" items={suspend.consequences} />
               <div className={forms.actions}>
                 <button type="submit" className={`${forms.button} ${forms.danger}`} disabled={suspending}>
-                  {suspending ? 'Suspending…' : 'Suspend now'}
+                  {suspending ? stopping : `${stopWord} now`}
                 </button>
                 <button type="button" className={`${forms.button} ${forms.quiet}`} onClick={() => setMode('menu')} disabled={suspending}>
                   Keep it running
@@ -199,6 +230,46 @@ export function ServiceMenu({
               {suspendState.status === 'error' && suspendState.message && (
                 <p className={forms.error} role="alert">
                   {suspendState.message}
+                </p>
+              )}
+            </>
+          )}
+        </form>
+      )}
+
+      {mode === 'unlink' && unlink && (
+        <form action={unlinkAction} className={forms.form}>
+          <MenuTitle>Unlink {name}?</MenuTitle>
+          <input type="hidden" name="serviceId" value={serviceId} />
+          {unlink.blocked ? (
+            <>
+              <Callout kind="warn">{unlink.blocked}</Callout>
+              <div className={forms.actions}>
+                <button type="button" className={`${forms.button} ${forms.quiet}`} onClick={() => setMode('menu')}>
+                  Keep
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <Callout
+                kind="warn"
+                items={[
+                  `It is no longer a service here, and the client stops seeing it. Nothing changes on ${unlink.platform}: the site keeps running.`,
+                  'Its history stays on record here. It can be linked again from Add a service.',
+                ]}
+              />
+              <div className={forms.actions}>
+                <button type="submit" className={`${forms.button} ${forms.danger}`} disabled={unlinking}>
+                  {unlinking ? 'Unlinking…' : 'Unlink'}
+                </button>
+                <button type="button" className={`${forms.button} ${forms.quiet}`} onClick={() => setMode('menu')} disabled={unlinking}>
+                  Keep
+                </button>
+              </div>
+              {unlinkState.status === 'error' && unlinkState.message && (
+                <p className={forms.error} role="alert">
+                  {unlinkState.message}
                 </p>
               )}
             </>

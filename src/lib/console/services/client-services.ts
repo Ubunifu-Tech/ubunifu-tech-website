@@ -18,6 +18,7 @@ import {
   recentlyConfirmed,
   SERVICE_KIND_LABEL,
   serviceState,
+  stoppedSentence,
   type ServiceState,
 } from '@/lib/console/service-rules';
 import { readAccountLive, renewsOn, ROW, storedState, type LiveRead } from './managed-services';
@@ -242,6 +243,20 @@ export async function clientServiceNeeds(contact: ClientActor, rows: readonly Cl
         detail: invoice ? `Paying ${invoice.number} brings it back` : 'Mail and the website are stopped; nothing is deleted',
         urgent: true,
       });
+    } else if (row.state.key === 'stopped') {
+      const billed = await db.managedService.findFirst({
+        where: { id: row.id, clientId: contact.clientId },
+        select: { lineItemId: true, project: { select: { id: true, deletedAt: true } } },
+      });
+      const project = billed?.project && !billed.project.deletedAt ? billed.project.id : null;
+      const invoice = await invoiceToPay(contact.clientId, billed?.lineItemId ?? null, project);
+      needs.push({
+        key: `service-${row.id}`,
+        href: invoice ? `/invoices/${invoice.number}` : href,
+        title: `${row.name} is stopped`,
+        detail: invoice ? `Paying ${invoice.number} brings it back` : 'Nothing has been deleted',
+        urgent: true,
+      });
     } else if (row.state.key === 'over_storage') {
       needs.push({
         key: `service-${row.id}`,
@@ -290,6 +305,11 @@ export type ClientServiceDetail = {
   passwordFresh: boolean;
   /** The invoice to pay when the account is suspended, if one is unpaid. */
   invoice: { number: string } | null;
+  /**
+   * For a website or app: what the client may read of it. Never the
+   * platform, its ids or an address on the platform's own domain.
+   */
+  website: { address: string | null; lastUpdated: Date | null; stopped: string | null } | null;
   /** The cPanel username, only for someone who may manage it, for signing in by hand. */
   username: string | null;
   webmailUrl: string | null;
@@ -367,10 +387,20 @@ export async function clientServiceDetail(actor: PortalActor, serviceId: string,
       : listed.state;
 
   const manage = manageAnswer(row, current, contact);
+  const isApp = row.kind === 'website' || row.kind === 'app';
   const [fresh, invoice] = await Promise.all([
     passwordFresh(actor, now),
-    current?.status === 'suspended' ? invoiceToPay(actor.contact.clientId, row.lineItem?.id ?? null) : null,
+    current?.status === 'suspended'
+      ? invoiceToPay(actor.contact.clientId, row.lineItem?.id ?? null)
+      : isApp && state.key === 'stopped'
+        ? invoiceToPay(actor.contact.clientId, row.lineItem?.id ?? null, row.project && !row.project.deletedAt ? row.project.id : null)
+        : null,
   ]);
+  const parts = row.hostedApps.filter((part) => part.role !== 'database');
+  const stoppedAt = parts
+    .filter((part) => part.status === 'stopped' && part.stoppedAt)
+    .reduce<Date | null>((first, part) => (!first || part.stoppedAt! < first ? part.stoppedAt : first), null);
+  const lastUpdated = parts.reduce<Date | null>((last, part) => (part.lastDeployAt && (!last || part.lastDeployAt > last) ? part.lastDeployAt : last), null);
   return {
     row: { ...listed, state },
     kind: row.kind,
@@ -395,25 +425,44 @@ export async function clientServiceDetail(actor: PortalActor, serviceId: string,
     manage,
     passwordFresh: fresh,
     invoice,
+    website: isApp
+      ? {
+          address: clientAddress(parts.find((part) => part.role === 'site')?.address ?? null),
+          lastUpdated,
+          stopped: state.key === 'stopped' ? stoppedSentence(stoppedAt, invoice?.number ?? null) : null,
+        }
+      : null,
     username: manage.may && current ? current.username : null,
     webmailUrl: current && !guarded(current.domain) ? mailNames().webmailUrl : null,
   };
 }
 
+/** An address the client may see: none on a platform's own domain, which would name it. */
+function clientAddress(address: string | null): string | null {
+  if (!address) return null;
+  return /(\.|^)(vercel\.app|vercel\.com|railway\.app|up\.railway\.app)(\/|$)/i.test(address.replace(/^https?:\/\//, '')) ? null : address;
+}
+
 /**
- * The unpaid invoice a suspended service is waiting on: the oldest that bills
- * its own fee, as the rule for suspending reads it. Never another invoice of
- * the client's: paying that one would not be what brings this back. Null when
- * none is unpaid, and the page then says to ask us.
+ * The unpaid invoice a suspended or stopped service is waiting on: the oldest
+ * that bills its own fee, or for a website any on its project, as the rule
+ * for stopping reads it. Never another invoice of the client's: paying that
+ * one would not be what brings this back. Null when none is unpaid, and the
+ * page then says to ask us.
  */
-async function invoiceToPay(clientId: string, lineItemId: string | null) {
-  if (!lineItemId) return null;
+async function invoiceToPay(clientId: string, lineItemId: string | null, projectId: string | null = null) {
+  const either = [
+    ...(lineItemId ? [{ lines: { some: { lineItemId } } }] : []),
+    // A website or app counts any invoice on its project too (decision 5).
+    ...(projectId ? [{ projectId }] : []),
+  ];
+  if (either.length === 0) return null;
   return db.invoice.findFirst({
     where: {
       clientId,
       ...liveInvoice,
       status: { in: ['sent', 'overdue', 'part_paid'] },
-      lines: { some: { lineItemId } },
+      OR: either,
     },
     orderBy: { dueAt: 'asc' },
     select: { number: true },
@@ -483,7 +532,7 @@ export async function forChange(
       need.limit === 'removals'
         ? 'You have removed several mailboxes today. Try again tomorrow, or raise a request.'
         : need.limit === 'cpanel'
-          ? 'cPanel has been opened many times in the last hour. Try again later.'
+          ? 'The control panel has been opened many times in the last hour. Try again later.'
           : 'You have made a lot of changes in the last hour. Try again later, or raise a request.',
     );
   }

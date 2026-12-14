@@ -5,6 +5,7 @@ import { hostingConnection, mailNames, protectedDomains, type HostingConnection 
 import { hostingLimits, remindersOn, serverPlans, suspensionNotice } from '@/lib/console/services/hosting-server';
 import { SUSPEND_BOUNDS, suspendNoticeWords } from '@/lib/console/hosting-rules';
 import { formatMegabytes, NEEDED_PRIVILEGES } from '@/lib/console/service-rules';
+import { ownVercelProjectId, vercelConnection } from '@/lib/console/integrations/vercel';
 import { SettingsTabs } from '../SettingsTabs';
 import { ConnectionPanel, LimitsForm, NoticeForm } from './HostingForms';
 import styles from '../../Admin.module.css';
@@ -77,7 +78,8 @@ function describe(connection: HostingConnection) {
  * Settings, Hosting: the server clients' hosting and email run on. Whether
  * the connection is set (never the token), what the token may do, the plans
  * on the server, what our own plan with the host allows, and the names
- * clients are given for their mail. Owners only.
+ * clients are given for their mail; and below, whether Vercel is
+ * connected, for the websites we run there. Owners only.
  */
 export default async function HostingSettingsPage() {
   const staff = await requireStaffRole('owner');
@@ -87,6 +89,16 @@ export default async function HostingSettingsPage() {
   const [limits, notice, reminders] = await Promise.all([hostingLimits(), suspensionNotice(), remindersOn()]);
   const mail = mailNames();
   const guarded = protectedDomains();
+  const vercel = vercelConnection();
+  const ownProject = ownVercelProjectId();
+  const vercelState =
+    vercel.kind === 'none'
+      ? 'Not connected. Websites can be linked by their project id, and are checked once it is.'
+      : vercel.kind === 'fake_refused'
+        ? 'Refused: the stand-in is never used in production.'
+        : vercel.kind === 'fake'
+          ? `The stand-in, on this computer${vercel.faults.length ? `, told to fail (${vercel.faults.join(', ')})` : ''}`
+          : 'Connected. The token is never shown here.';
 
   return (
     <main className={styles.page}>
@@ -152,7 +164,7 @@ export default async function HostingSettingsPage() {
           </div>
           <div className={styles.hosting}>
             <p className={styles.note}>
-              An owner can suspend a client&rsquo;s account, or pause their site on Vercel, {suspendNoticeWords(notice)},
+              An owner can suspend a client&rsquo;s account, or stop their website on Vercel, {suspendNoticeWords(notice)},
               while the invoice for it is still overdue.
             </p>
             <NoticeForm days={notice.days} notices={notice.notices} reminders={reminders} bounds={SUSPEND_BOUNDS} />
@@ -198,6 +210,46 @@ export default async function HostingSettingsPage() {
                   <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
                     {process.env.WHM_PROTECTED_DOMAINS?.trim() ? 'WHM_PROTECTED_DOMAINS' : 'WHM_PROTECTED_DOMAINS, empty'}
                   </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div className={table.frame}>
+          <div className={table.toolbar}>
+            <div className={table.toolbarText}>
+              <h2 className={table.title}>Vercel, for websites</h2>
+            </div>
+          </div>
+          <div className={table.scroll}>
+            <table className={`${table.table} ${table.compact} ${hosting.fits}`}>
+              <thead>
+                <tr>
+                  <th className={table.th} scope="col">For</th>
+                  <th className={table.th} scope="col">Now</th>
+                  <th className={`${table.th} ${table.deskOnly}`} scope="col">Set by</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr className={table.tr}>
+                  <td className={`${table.td} ${table.primary}`}>Connection</td>
+                  <td className={table.td}>{vercelState}</td>
+                  <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>VERCEL_ACCESS_TOKEN</td>
+                </tr>
+                <tr className={table.tr}>
+                  <td className={`${table.td} ${table.primary}`}>Team</td>
+                  <td className={table.td}>{vercel.kind === 'vercel' && vercel.team ? vercel.team : 'The token’s own account'}</td>
+                  <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
+                    {vercel.kind === 'vercel' && vercel.team ? 'VERCEL_TEAM_ID' : 'VERCEL_TEAM_ID, empty'}
+                  </td>
+                </tr>
+                <tr className={table.tr}>
+                  <td className={`${table.td} ${table.primary}`}>Never linked or stopped</td>
+                  <td className={table.td}>
+                    {ownProject ?? 'Not known here'}
+                    <span className={table.sub}>The project this console runs on. Vercel sets it on every deployment.</span>
+                  </td>
+                  <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>VERCEL_PROJECT_ID</td>
                 </tr>
               </tbody>
             </table>

@@ -69,6 +69,7 @@ export const ROW = {
   notes: true,
   createdAt: true,
   client: { select: { id: true, name: true, slug: true } },
+  project: { select: { id: true, name: true, slug: true, deletedAt: true } },
   lineItem: {
     select: {
       id: true,
@@ -173,6 +174,7 @@ export const SERVICE_VIEWS = [
   { key: 'all', label: 'All' },
   { key: 'attention', label: 'Needs attention' },
   { key: 'hosting', label: 'Hosting and email' },
+  { key: 'websites', label: 'Websites and apps' },
   { key: 'domains', label: 'Domains' },
 ] as const;
 export type ServiceView = (typeof SERVICE_VIEWS)[number]['key'];
@@ -183,6 +185,8 @@ function inView(row: ServiceRow, view: ServiceView): boolean {
       return NEEDS_ATTENTION.includes(row.state.key);
     case 'hosting':
       return row.kind === 'hosting' || row.kind === 'email';
+    case 'websites':
+      return row.kind === 'website' || row.kind === 'app';
     case 'domains':
       return row.kind === 'domain';
     default:
@@ -215,6 +219,7 @@ export async function listServices(
                 { identifier: like },
                 { hostingAccount: { domain: like } },
                 { hostingAccount: { username: like } },
+                { hostedApps: { some: { name: like, status: { not: 'removed' } } } },
                 { client: { name: like } },
               ],
             }
@@ -592,6 +597,24 @@ export async function setSelfService(input: { staff: StaffActor; serviceId: stri
 }
 
 /** The kinds a service can be, for a label on a form. */
+/** The platforms' names, for staff only: the portal never says them. */
+export const PLATFORM_LABEL: Record<string, string> = { vercel: 'Vercel', railway: 'Railway' };
+
+/**
+ * Where a service runs, for staff: the hosting server for an account, the
+ * platforms of a website's parts, the registrar for a domain. Null when
+ * nothing of ours runs it.
+ */
+export function runsOn(row: Pick<Row, 'kind' | 'provider' | 'hostingAccount' | 'hostedApps'>): string | null {
+  if (row.hostingAccount) return 'Our hosting server';
+  if (row.kind === 'website' || row.kind === 'app') {
+    const names = [...new Set(row.hostedApps.map((part) => PLATFORM_LABEL[part.platform] ?? part.platform))];
+    return names.length ? names.join(' and ') : null;
+  }
+  if (row.kind === 'domain') return row.provider ? `${row.provider}, the registrar` : null;
+  return null;
+}
+
 export function kindLabel(kind: ManagedServiceKind): string {
   return SERVICE_KIND_LABEL[kind] ?? kind;
 }

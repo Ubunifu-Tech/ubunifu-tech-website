@@ -460,6 +460,8 @@ export async function removalFacts(staff: StaffActor, serviceId: string) {
   if (!isOwner(staff)) return null;
   const row = await forAction(serviceId);
   if (!row) return null;
+  // A website is unlinked instead (apps.ts), by whoever may manage services.
+  if (row.kind === 'website' || row.kind === 'app') return null;
   const account = row.hostingAccount;
   const blocked = billed(row)
     ? `${row.lineItem!.label} still bills this service. Pause or cancel that fee on its project’s Fees tab first.`
@@ -479,6 +481,9 @@ export async function removeService(input: { staff: StaffActor; serviceId: strin
   if (!isOwner(input.staff)) return { ok: false, message: OWNERS_ONLY };
   const row = await forAction(input.serviceId);
   if (!row) return { ok: false, message: GONE };
+  if (row.kind === 'website' || row.kind === 'app') {
+    return { ok: false, message: 'A website is unlinked from its menu instead. Nothing on the platform is removed from here.' };
+  }
   const account = row.hostingAccount;
   const name = account?.domain ?? row.identifier ?? row.label;
   if (!typedMatches(input.typed, name)) return { ok: false, message: `Type ${name} to confirm.`, field: 'confirmName' };

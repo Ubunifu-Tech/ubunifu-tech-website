@@ -513,10 +513,22 @@ async function serviceCases(url: string) {
     const theirs = await session('mv_other', true, 'other@check-apps.example');
     expect('portal: another client’s website is not found', await clientSide.clientServiceDetail(theirs, liveId), null);
     expect('portal: nor in their list', (await clientSide.clientServiceList(theirs.contact)).length, 0);
+    const nonameId = await serviceOf('mv_noname');
+    await overdue('mv_noname', { number: 'INV-2026-014', notices: [dayAgo(10)] });
+    const stoppedView = await clientSide.clientServiceDetail(ours, nonameId);
+    expect('portal: a stopped website says when, why, and what brings it back', [stoppedView?.state.word, stoppedView?.website?.stopped, stoppedView?.invoice?.number], [
+      'Stopped',
+      'Stopped on 5 Dec 2026 because invoice INV-2026-014 is unpaid. Nothing has been deleted. It comes back once the payment is recorded.',
+      'INV-2026-014',
+    ]);
+    expect('portal: Home tells the client, with the invoice', (await clientSide.clientServiceNeeds(ours.contact, await clientSide.clientServiceList(ours.contact))).filter((need) => need.key === `service-${nonameId}`).map((need) => [need.title, need.href]), [['Old shop is stopped', '/invoices/INV-2026-014']]);
+    await db.hostedApp.updateMany({ where: { managedServiceId: liveId }, data: { address: 'https://bakery-live.vercel.app', lastDeployAt: new Date('2026-12-10T09:00:00Z') } });
+    expect('portal: an address on the platform’s own domain is not shown; the day of the last update is', [(await clientSide.clientServiceDetail(ours, liveId))?.website], [{ address: null, lastUpdated: '2026-12-10T09:00:00.000Z', stopped: null }].map((website) => ({ ...website, lastUpdated: new Date(website.lastUpdated) })));
     const portalAnswers = JSON.stringify([
       await clientSide.clientServiceList(ours.contact),
       await clientSide.clientServiceDetail(ours, liveId),
       await clientSide.clientServiceDetail(ours, pausedId),
+      stoppedView,
     ]);
     expect('portal: the website is in the client’s list', (await clientSide.clientServiceList(ours.contact)).some((row) => row.id === liveId), true);
     expect('portal: its answers hold no platform, project id or team', [/vercel/i.test(portalAnswers), /prj_|team_/.test(portalAnswers), /bakery-live|cakes"/.test(portalAnswers)], [false, false, false]);

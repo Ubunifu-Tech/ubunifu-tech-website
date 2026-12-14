@@ -7,6 +7,8 @@ import { formatMoney, formatShortDate } from '@/lib/console/money';
 import { formatMegabytes } from '@/lib/console/service-rules';
 import { feesToLink } from '@/lib/console/services/managed-services';
 import { plansOnServer, unlinkedAccounts, usernamesInUse } from '@/lib/console/services/accounts';
+import { unlinkedProjects } from '@/lib/console/services/apps';
+import { vercelConfigured } from '@/lib/console/integrations/vercel';
 import { ClientPicker } from '@/components/console/ClientPicker';
 import { NewServiceForm } from './NewServiceForm';
 import styles from '../../Admin.module.css';
@@ -15,9 +17,10 @@ import forms from '@/styles/forms.module.css';
 export const metadata = { title: 'Add a service' };
 
 /**
- * Hosting, email or a domain for a client. Without ?client= it asks who it is
- * for; with it, it is the form. The plans and the accounts no service points
- * at are read from the server as the page opens, two calls side by side.
+ * Hosting, email, a website on Vercel or a domain for a client. Without ?client= it asks who it is
+ * for; with it, it is the form. The plans, the accounts no service points
+ * at and the Vercel projects no service points at are read as the page
+ * opens, side by side.
  */
 export default async function NewServicePage({ searchParams }: { searchParams: Promise<{ client?: string }> }) {
   const staff = await requireStaff();
@@ -40,11 +43,13 @@ export default async function NewServicePage({ searchParams }: { searchParams: P
   });
   if (!client) notFound();
 
-  const [fees, plans, unlinked, taken] = await Promise.all([
+  const [fees, plans, unlinked, taken, sites, projects] = await Promise.all([
     feesToLink(client.id),
     plansOnServer(staff),
     unlinkedAccounts(staff),
     usernamesInUse(),
+    vercelConfigured() ? unlinkedProjects(staff) : null,
+    db.project.findMany({ where: { clientId: client.id, deletedAt: null }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
   ]);
 
   return (
@@ -79,6 +84,14 @@ export default async function NewServicePage({ searchParams }: { searchParams: P
                 })),
               }
             : { ok: false, message: plans.message }
+        }
+        projects={projects}
+        sites={
+          sites === null
+            ? null
+            : sites.ok
+              ? { ok: true, projects: sites.projects.map((project) => ({ id: project.id, name: project.name, stopped: project.stopped })) }
+              : { ok: false, message: sites.message }
         }
         unlinked={
           unlinked.ok

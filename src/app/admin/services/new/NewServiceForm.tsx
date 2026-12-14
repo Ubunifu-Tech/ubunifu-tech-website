@@ -12,16 +12,20 @@ const INITIAL: FormState = { status: 'idle' };
 
 type Loaded<T> = ({ ok: true } & T) | { ok: false; message: string };
 
-const KINDS: { value: CreatableKind; label: string; hint: string }[] = [
+type FormKind = CreatableKind | 'website';
+
+const KINDS: { value: FormKind; label: string; hint: string }[] = [
   { value: 'hosting', label: 'Hosting and email', hint: 'A cPanel account for a website and its mailboxes.' },
   { value: 'email', label: 'Email only', hint: 'A cPanel account used for mailboxes alone.' },
+  { value: 'website', label: 'Website on Vercel', hint: 'A Vercel project we already run, linked to them. Nothing changes on Vercel.' },
   { value: 'domain', label: 'Domain name', hint: 'A domain we renew for them. Nothing is made on a server.' },
 ];
 
 /**
  * One form for every kind of service. Hosting and email-only are a cPanel
- * account, made new or linked from one already on the server; a domain is a
- * record we keep and renew by hand. Every value is held here, so a refusal
+ * account, made new or linked from one already on the server; a website is a
+ * Vercel project we already run, linked; a domain is a record we keep and
+ * renew by hand. Every value is held here, so a refusal
  * does not clear what was typed.
  */
 export function NewServiceForm({
@@ -32,6 +36,8 @@ export function NewServiceForm({
   fees,
   plans,
   unlinked,
+  projects,
+  sites,
 }: {
   clientId: string;
   clientName: string;
@@ -41,13 +47,19 @@ export function NewServiceForm({
   fees: { id: string; label: string; detail: string }[];
   plans: Loaded<{ plans: { name: string; detail: string }[] }>;
   unlinked: Loaded<{ accounts: { username: string; domain: string; plan: string | null }[] }>;
+  /** This client's projects, for the one a website belongs to. */
+  projects: { id: string; name: string }[];
+  /** The Vercel projects no service points at; null when Vercel is not connected, and an id is typed instead. */
+  sites: Loaded<{ projects: { id: string; name: string; stopped: boolean }[] }> | null;
 }) {
   const [state, action, pending] = useActionState(addService, INITIAL);
   const router = useRouter();
   useEffect(() => {
     if (state.goTo) router.push(state.goTo);
   }, [state, router]);
-  const [kind, setKind] = useState<CreatableKind>('hosting');
+  const [kind, setKind] = useState<FormKind>('hosting');
+  const [projectId, setProjectId] = useState('');
+  const [site, setSite] = useState('');
   const [how, setHow] = useState<'create' | 'link'>('create');
   const [domain, setDomain] = useState('');
   const [username, setUsername] = useState('');
@@ -63,7 +75,8 @@ export function NewServiceForm({
   const [autoRenew, setAutoRenew] = useState(false);
   const invalid = (field: string) => (state.field === field ? true : undefined);
 
-  const isAccount = kind !== 'domain';
+  const isAccount = kind === 'hosting' || kind === 'email';
+  const nothingToLinkSite = kind === 'website' && sites !== null && (!sites.ok || sites.projects.length === 0);
   const suggested = domain.includes('.') ? suggestUsername(domain, taken) : '';
   const shownUsername = usernameTouched ? username : suggested;
   const serverDown = isAccount && how === 'create' && !plans.ok;
@@ -228,6 +241,64 @@ export function NewServiceForm({
         </div>
       )}
 
+      {kind === 'website' && (
+        <div className={forms.card}>
+          <fieldset className={forms.section}>
+            <legend className={forms.sectionTitle}>The website</legend>
+            <div className={forms.grid}>
+              <SelectField name="projectId" label="Project" value={projectId} onChange={setProjectId} invalid={invalid('projectId')} disabled={pending} hint="The website takes the project’s name, which the client sees.">
+                <option value="">None</option>
+                {projects.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.name}
+                  </option>
+                ))}
+              </SelectField>
+              {sites === null ? (
+                <TextField
+                  name="vercelProject"
+                  label="Vercel project id"
+                  value={site}
+                  onChange={(event) => setSite(event.target.value.trim())}
+                  placeholder="prj_…"
+                  hint="Vercel is not connected, so the id is kept unchecked until it is."
+                  autoComplete="off"
+                  spellCheck={false}
+                  required
+                  maxLength={100}
+                  invalid={invalid('vercelProject')}
+                  disabled={pending}
+                />
+              ) : !sites.ok ? (
+                <div className={forms.wide}>
+                  <Callout kind="warn" title="The projects on Vercel could not be read.">
+                    {sites.message}
+                  </Callout>
+                </div>
+              ) : sites.projects.length === 0 ? (
+                <p className={`${forms.hint} ${forms.wide}`}>Every project on Vercel is already linked to a service here.</p>
+              ) : (
+                <SelectField
+                  name="vercelProject"
+                  label="Project on Vercel"
+                  value={site}
+                  onChange={setSite}
+                  placeholder="Choose a project"
+                  invalid={invalid('vercelProject')}
+                  disabled={pending}
+                >
+                  {sites.projects.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {`${option.name}${option.stopped ? ' (paused on Vercel)' : ''}`}
+                    </option>
+                  ))}
+                </SelectField>
+              )}
+            </div>
+          </fieldset>
+        </div>
+      )}
+
       {kind === 'domain' && (
         <div className={forms.card}>
           <fieldset className={forms.section}>
@@ -312,10 +383,12 @@ export function NewServiceForm({
         </fieldset>
 
         <div className={forms.actions}>
-          <button type="submit" className={forms.button} disabled={pending || Boolean(state.goTo) || serverDown || nothingToLink}>
+          <button type="submit" className={forms.button} disabled={pending || Boolean(state.goTo) || serverDown || nothingToLink || nothingToLinkSite}>
             {pending || state.goTo
               ? 'Saving…'
-              : kind === 'domain'
+              : kind === 'website'
+                ? 'Link the website'
+                : kind === 'domain'
                 ? 'Add the domain'
                 : how === 'link'
                   ? 'Link the account'

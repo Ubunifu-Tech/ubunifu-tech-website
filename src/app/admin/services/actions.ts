@@ -17,7 +17,7 @@ import {
   unlinkedAccounts,
 } from '@/lib/console/services/accounts';
 import { createDomainService } from '@/lib/console/services/domains';
-import { unlinkWebsite } from '@/lib/console/services/apps';
+import { linkWebsite, unlinkWebsite } from '@/lib/console/services/apps';
 import { resumeService, stopService } from '@/lib/console/services/service-stop';
 import {
   addMailbox,
@@ -61,12 +61,14 @@ function refresh(serviceId?: string) {
 /** A task to run once the answer has gone back: the call that creates an account. */
 const later = (task: () => Promise<void>) => after(task);
 
-/** New service: create an account, link one, or track a domain. */
+/** New service: create an account, link one, link a website on Vercel, or track a domain. */
 export async function addService(_previous: FormState, formData: FormData): Promise<FormState> {
   const staff = await staffForAction();
   if (!staff) return signedOut;
-  const kind = formText(formData, 'kind') as CreatableKind;
-  if (!CREATABLE_KINDS.includes(kind)) return { status: 'error', message: 'Choose what kind of service it is.', field: 'kind' };
+  const kind = formText(formData, 'kind') as CreatableKind | 'website';
+  if (!CREATABLE_KINDS.includes(kind as CreatableKind) && kind !== 'website') {
+    return { status: 'error', message: 'Choose what kind of service it is.', field: 'kind' };
+  }
   const common = {
     staff,
     clientId: formText(formData, 'clientId'),
@@ -75,7 +77,13 @@ export async function addService(_previous: FormState, formData: FormData): Prom
   };
 
   let result: ServiceResult<{ serviceId: string }>;
-  if (kind === 'domain') {
+  if (kind === 'website') {
+    result = await linkWebsite({
+      ...common,
+      projectId: formText(formData, 'projectId'),
+      vercelProject: formText(formData, 'vercelProject'),
+    });
+  } else if (kind === 'domain') {
     result = await createDomainService({
       ...common,
       name: formText(formData, 'name'),

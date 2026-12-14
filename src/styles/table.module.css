@@ -237,6 +237,16 @@
   min-width: 34rem;
 }
 
+/* A table in a side column: two short columns that fit the column, so it
+   never needs to scroll. */
+.fit {
+  min-width: 0;
+}
+
+.fit .primary {
+  min-width: 0;
+}
+
 .th {
   padding: 0.75rem var(--space-4);
   border-top: 1px solid var(--border);

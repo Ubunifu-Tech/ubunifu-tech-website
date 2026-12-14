@@ -30,7 +30,7 @@ export default async function PortalServices() {
             </Link>
           }
         >
-          Email, hosting and domain names we look after for you appear here.
+          Email, hosting, websites and domain names we look after for you appear here.
         </EmptyList>
       ) : (
         <ServicesTable rows={rows} />

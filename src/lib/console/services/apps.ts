@@ -172,7 +172,7 @@ export async function linkWebsite(
           action: 'service.linked',
           entityType: 'ManagedService',
           entityId: service.id,
-          summary: `Website for ${checked.client.name}, ${label}, linked to ${found.name} on Vercel${
+          summary: `${label.endsWith(checked.client.name) ? label : `${label}, for ${checked.client.name}`}, linked to ${found.name} on Vercel${
             checked.fee ? `, billed by ${checked.fee.label}` : ', not billed'
           }`,
           metadata: { platform: 'vercel', externalId: found.id, checked: found.checked },

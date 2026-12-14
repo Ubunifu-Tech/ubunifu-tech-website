@@ -333,7 +333,9 @@ export default async function Home() {
         since:
           service.state.key === 'suspended'
             ? (account?.suspendedAt ?? account?.updatedAt ?? service.createdAt)
-            : service.state.key === 'past_renewal'
+            : service.state.key === 'stopped'
+              ? (service.hostedApps.find((part) => part.stoppedAt)?.stoppedAt ?? service.createdAt)
+              : service.state.key === 'past_renewal'
               ? (service.renews ?? service.createdAt)
               : service.state.key === 'over_storage'
                 ? (account?.syncedAt ?? account?.updatedAt ?? service.createdAt)

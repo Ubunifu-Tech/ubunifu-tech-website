@@ -6,7 +6,7 @@
  *
  * Run with: npm run check:apps
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,6 +26,9 @@ requireFromHere.cache[serverOnly]!.exports = {};
 const vercel = await import('../src/lib/console/integrations/vercel');
 const { createFakeVercel, readVercelFaults } = await import('../src/lib/console/integrations/fake-vercel');
 const { appPlatform } = await import('../src/lib/console/integrations');
+
+/** A row with its keys in order, so two rows compare by what they hold. */
+const keyed = (rows: Record<string, unknown>[]) => rows.map((row) => Object.fromEntries(Object.entries(row).sort(([a], [b]) => a.localeCompare(b))));
 
 const failures: string[] = [];
 let count = 0;
@@ -185,6 +188,113 @@ try {
     rmSync(scratch, { recursive: true, force: true });
   }
 }
+
+// ── The move, on a throwaway database ────────────────────────────────────────
+// A database of its own, made for this check and dropped after it: every
+// migration before phase 6 is applied, projects are written in the old shape
+// (linked, paused, a name or none, deleted, two naming the same Vercel
+// project), then the phase 6 migrations run and what they wrote is read. The
+// cases that follow run against the same database, so nothing they do
+// reaches the one in .env.
+const PHASE_6 = '20261215090000_website_app_kinds';
+let dbSkipped: string | null = null;
+await (async () => {
+  if (!process.env.DATABASE_URL && existsSync('.env')) {
+    const { parseEnv } = await import('node:util');
+    const url = parseEnv(readFileSync('.env', 'utf8')).DATABASE_URL;
+    if (url) process.env.DATABASE_URL = url;
+  }
+  if (!process.env.DATABASE_URL) {
+    dbSkipped = 'there is no DATABASE_URL';
+    return;
+  }
+  const { default: pg } = await import('pg');
+  const home = new URL(process.env.DATABASE_URL);
+  home.searchParams.delete('schema');
+  const admin = new pg.Client({ connectionString: home.toString() });
+  try {
+    await admin.connect();
+  } catch {
+    dbSkipped = 'the database did not answer';
+    return;
+  }
+  const name = `check_apps_${Date.now().toString(36)}_${process.pid}`;
+  const scratchUrl = new URL(home.toString());
+  scratchUrl.pathname = `/${name}`;
+  await admin.query(`CREATE DATABASE "${name}"`);
+  const scratch = new pg.Client({ connectionString: scratchUrl.toString() });
+  let columnsBefore: unknown[] = [];
+  try {
+    await scratch.connect();
+    // Deployed by Prisma itself, as a build does, through a config of its
+    // own that names only this database: first every migration before phase
+    // 6, from a copy of the folder, then the whole folder.
+    const folders = readdirSync('prisma/migrations', { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+    const before = folders.filter((folder) => folder < PHASE_6);
+    const after = folders.filter((folder) => folder >= PHASE_6);
+    expect('move: the phase 6 migrations were found', after.length >= 2, true);
+    const work = mkdtempSync(join(tmpdir(), 'check-apps-migrations-'));
+    const deploy = (migrations: string) => {
+      const config = join(work, 'prisma.config.ts');
+      writeFileSync(
+        config,
+        `export default ${JSON.stringify({ schema: join(process.cwd(), 'prisma/schema.prisma'), migrations: { path: migrations }, datasource: { url: scratchUrl.toString() } })};\n`,
+      );
+      const run = spawnSync(process.execPath, ['node_modules/prisma/build/index.js', 'migrate', 'deploy', '--config', config], { encoding: 'utf8', env: { ...process.env, DATABASE_URL: scratchUrl.toString(), DIRECT_DATABASE_URL: '' } });
+      return run.status === 0 ? 'applied' : `${run.stdout}\n${run.stderr}`.trim().slice(-600);
+    };
+    try {
+      mkdirSync(join(work, 'migrations'));
+      cpSync('prisma/migrations/migration_lock.toml', join(work, 'migrations', 'migration_lock.toml'));
+      for (const folder of before) cpSync(`prisma/migrations/${folder}`, join(work, 'migrations', folder), { recursive: true });
+      expect('move: the migrations before phase 6 apply', deploy(join(work, 'migrations')), 'applied');
+      await scratch.query(`
+      INSERT INTO "Client" (id, name, slug, "updatedAt") VALUES ('mv_client', 'Move Client', 'move-client', now());
+      INSERT INTO "Project" (id, "clientId", name, slug, reference, "serviceLine", "updatedAt", "vercelProjectId", "vercelProjectName", "hostingPausedAt", "deletedAt") VALUES
+        ('mv_live', 'mv_client', 'Bakery site', 'mv-live', 'MV-1', 'web', now(), 'prj_moveLive0001', 'bakery-live', NULL, NULL),
+        ('mv_paused', 'mv_client', 'Cakes site', 'mv-paused', 'MV-2', 'web', now(), 'prj_movePaused01', 'cakes', '2026-12-03 09:00:00', NULL),
+        ('mv_noname', 'mv_client', 'Old shop', 'mv-noname', 'MV-3', 'web', now(), 'prj_moveNoName01', NULL, '2026-12-05 09:00:00', NULL),
+        ('mv_none', 'mv_client', 'No site', 'mv-none', 'MV-4', 'web', now(), NULL, NULL, NULL, NULL),
+        ('mv_deleted', 'mv_client', 'Deleted', 'mv-deleted', 'MV-5', 'web', now(), 'prj_moveGone0001', 'gone', NULL, now()),
+        ('mv_dup_old', 'mv_client', 'Older link', 'mv-dup-old', 'MV-6', 'web', now() - interval '2 days', 'prj_moveDup00001', 'dup-a', NULL, NULL),
+        ('mv_dup_new', 'mv_client', 'Newer link', 'mv-dup-new', 'MV-7', 'web', now(), 'prj_moveDup00001', 'dup-b', NULL, NULL);
+      INSERT INTO "AuditEvent" (id, "actorType", action, "entityType", "entityId", metadata, "createdAt") VALUES
+        ('mv_audit', 'staff', 'project.hosting_paused', 'Project', 'mv_paused', '{"vercelProjectId":"prj_movePaused01","invoice":"INV-2026-014"}', '2026-12-03 09:00:00');
+    `);
+      columnsBefore = (await scratch.query(`SELECT id, "vercelProjectId", "vercelProjectName", "hostingPausedAt" FROM "Project" ORDER BY id`)).rows;
+      expect('move: then the phase 6 migrations, and every one after', deploy(join(process.cwd(), 'prisma/migrations')), 'applied');
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+
+    const moved = (
+      await scratch.query(`
+        SELECT s."projectId", s.kind, s.label, s."clientId", s."isActive", h."clientId" AS "partClient", h.platform, h.account, h."externalId", h.name, h.role, h.status,
+               to_char(h."stoppedAt", 'YYYY-MM-DD HH24:MI') AS "stoppedAt", h."stoppedReason"
+        FROM "HostedApp" h JOIN "ManagedService" s ON s.id = h."managedServiceId"
+        ORDER BY s."projectId"`)
+    ).rows;
+    const common = { kind: 'website', clientId: 'mv_client', isActive: true, partClient: 'mv_client', platform: 'vercel', account: 'primary', role: 'site' };
+    expect('move: each linked project became one website service with one part', keyed(moved), keyed([
+      { projectId: 'mv_dup_new', ...common, label: 'Newer link', externalId: 'prj_moveDup00001', name: 'dup-b', status: 'active', stoppedAt: null, stoppedReason: null },
+      { projectId: 'mv_live', ...common, label: 'Bakery site', externalId: 'prj_moveLive0001', name: 'bakery-live', status: 'active', stoppedAt: null, stoppedReason: null },
+      { projectId: 'mv_noname', ...common, label: 'Old shop', externalId: 'prj_moveNoName01', name: 'prj_moveNoName01', status: 'stopped', stoppedAt: '2026-12-05 09:00', stoppedReason: 'Paused from the console before websites became services' },
+      { projectId: 'mv_paused', ...common, label: 'Cakes site', externalId: 'prj_movePaused01', name: 'cakes', status: 'stopped', stoppedAt: '2026-12-03 09:00', stoppedReason: 'Unpaid invoice INV-2026-014' },
+    ]));
+    expect('move: no service for a project with no link or a deleted one', (await scratch.query(`SELECT count(*)::int AS n FROM "ManagedService" WHERE "projectId" IN ('mv_none', 'mv_deleted', 'mv_dup_old')`)).rows[0].n, 0);
+    expect('move: the old columns are left as they were', (await scratch.query(`SELECT id, "vercelProjectId", "vercelProjectName", "hostingPausedAt" FROM "Project" ORDER BY id`)).rows, columnsBefore);
+    await scratch.query(readFileSync(`prisma/migrations/${after[1]}/migration.sql`, 'utf8').replace(/^[\s\S]*?-- Move every existing Vercel link/m, '-- Move every existing Vercel link'));
+    expect('move: run again, it moves nothing twice', (await scratch.query(`SELECT count(*)::int AS n FROM "HostedApp"`)).rows[0].n, 4);
+  } finally {
+    await scratch.end().catch(() => undefined);
+    await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`).catch(() => undefined);
+    await admin.end().catch(() => undefined);
+  }
+})();
+if (dbSkipped) console.log(`Apps check: the database cases were SKIPPED, ${dbSkipped}. Set DATABASE_URL to run them.`);
 
 // ── What the code may not do ─────────────────────────────────────────────────
 function walk(folder: string): string[] {

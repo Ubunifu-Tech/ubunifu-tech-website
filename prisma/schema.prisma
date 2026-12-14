@@ -100,6 +100,7 @@ model Client {
   costs           Cost[]
   regularCosts    RegularCost[]
   hostingAccounts HostingAccount[]
+  hostedApps      HostedApp[]
 
   @@index([deletedAt])
 }
@@ -371,15 +372,16 @@ model Project {
   productId       String?
   product         Product?             @relation(fields: [productId], references: [id], onDelete: SetNull)
 
-  /// The Vercel project this site is served from (prj_...), linked by an
-  /// owner so its hosting can be paused when an invoice stays unpaid. Null
-  /// when we do not host it on Vercel.
+  /// No longer read or written. These three were a site on Vercel before it
+  /// became a service (plan 12.4): the migration hosted_apps moved each link
+  /// to a website ManagedService and its HostedApp, which is what the console
+  /// reads now. They stay because migrations only add, and a check fails if
+  /// code reads them. They go once production has run on the new shape for a
+  /// release (plan 12.9).
   vercelProjectId   String?
-  /// That project's name on Vercel when it was linked, so a person can tell
-  /// which site the id is.
+  /// No longer read or written: see vercelProjectId.
   vercelProjectName String?
-  /// When its hosting was paused from the console. Null while the site is
-  /// serving.
+  /// No longer read or written: see vercelProjectId.
   hostingPausedAt   DateTime?
 
   @@index([clientId])
@@ -884,6 +886,8 @@ enum ManagedServiceKind {
   ssl
   maintenance
   other
+  website // pages and nothing else, on a platform (HostedApp)
+  app // anything with a server or a database of its own, on a platform (HostedApp)
 }
 
 model ManagedService {
@@ -915,6 +919,8 @@ model ManagedService {
   updatedAt   DateTime           @updatedAt
 
   hostingAccount HostingAccount?
+  /// For a website or app: its parts, each on a platform.
+  hostedApps     HostedApp[]
   tickets        Ticket[]
 
   @@index([clientId])
@@ -961,6 +967,63 @@ model HostingAccount {
 
   @@unique([server, username])
   @@index([clientId])
+  @@index([status])
+}
+
+enum AppPlatform {
+  vercel
+  railway
+}
+
+enum HostedAppStatus {
+  provisioning // written before the platform is asked
+  active
+  stopped // by us, for an unpaid invoice
+  failed // the platform said no; lastError says why
+  removed
+}
+
+enum AppPartRole {
+  site // what the public opens
+  server // an API, a worker
+  database // never stopped by the console
+}
+
+/// One part of a client's website or app, on Vercel or Railway. The
+/// commercial side (what it is called, what bills it, when it renews) is its
+/// ManagedService; a service may have several parts, and shows one state.
+model HostedApp {
+  id               String          @id @default(cuid())
+  clientId         String
+  client           Client          @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  managedServiceId String
+  managedService   ManagedService  @relation(fields: [managedServiceId], references: [id], onDelete: Restrict)
+  platform         AppPlatform
+  /// Which team or workspace it is in. One each today; a column so a second is not a migration.
+  account          String          @default("primary")
+  /// The platform's own id for the project. Never taken from a request: always read from this row.
+  externalId       String
+  /// Railway only: the environment that is production.
+  environmentId    String?
+  /// The platform's name for it. Staff only.
+  name             String
+  role             AppPartRole     @default(site)
+  status           HostedAppStatus @default(provisioning)
+  stoppedAt        DateTime?
+  stoppedReason    String?
+  lastError        String?
+  /// What the platform said when last asked. A cache, shown with syncedAt.
+  address          String?
+  lastDeployState  String?
+  lastDeployAt     DateTime?
+  syncedAt         DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  removedAt        DateTime?
+
+  @@unique([platform, account, externalId])
+  @@index([clientId])
+  @@index([managedServiceId])
   @@index([status])
 }
 

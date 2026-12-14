@@ -268,6 +268,7 @@ async function main() {
   const ids = existing.map((client) => client.id);
   if (ids.length > 0) {
     await db.hostingAccount.deleteMany({ where: { clientId: { in: ids } } });
+    await db.hostedApp.deleteMany({ where: { clientId: { in: ids } } });
     await db.payment.deleteMany({ where: { invoice: { clientId: { in: ids } } } });
     await db.invoice.deleteMany({ where: { clientId: { in: ids } } });
     await db.client.deleteMany({ where: { id: { in: ids } } });

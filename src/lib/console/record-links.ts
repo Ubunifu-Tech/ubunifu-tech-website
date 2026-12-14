@@ -161,6 +161,8 @@ export async function recordLinks(refs: Ref[], staff: StaffActor): Promise<Map<s
   for (const id of ids('OrgSettings')) put('OrgSettings', id, '/settings/billing');
   for (const id of ids('ManagedService')) put('ManagedService', id, `/services/${id}`);
   for (const id of ids('HostingSettings')) put('HostingSettings', id, '/settings/hosting');
+  // An account on the server that no service points at: linked from Add a service.
+  for (const id of ids('HostingServer')) put('HostingServer', id, '/services/new');
 
   return links;
 }

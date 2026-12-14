@@ -6,7 +6,7 @@ import { BILLING } from '@/lib/console/fee-labels';
 import { controlPanelSignIn, mailNames, protectedDomains, PROVIDER_PROBLEM } from '@/lib/console/integrations';
 import type { ProviderProblem } from '@/lib/console/integrations/types';
 import { formatMoney, formatShortDate, formatTime } from '@/lib/console/money';
-import { formatMegabytes, isProtectedDomain, PROTECTED_DOMAIN, SERVICE_KIND_LABEL, storageWords } from '@/lib/console/service-rules';
+import { formatMegabytes, isProtectedDomain, NOT_ON_SERVER, PROTECTED_DOMAIN, SERVICE_KIND_LABEL, storageWords } from '@/lib/console/service-rules';
 import { CPANEL_INACTIVE, removalFacts, serviceDetail } from '@/lib/console/services/managed-services';
 import { suspensionFacts } from '@/lib/console/services/hosting-suspension';
 import { ResumeAccountButton } from '@/components/services/ResumeAccountButton';
@@ -78,6 +78,8 @@ export default async function ServicePage({
   const fee = row.lineItem;
   const name = account?.domain ?? row.identifier ?? row.label;
   const answered = live?.ok === true;
+  const notOnServer =
+    !!account && (account.status === 'active' || account.status === 'suspended') && !!account.lastError?.startsWith(NOT_ON_SERVER);
   const usable = account?.status === 'active' && answered;
   const waiting =
     account?.status === 'active' && live && !live.ok
@@ -282,6 +284,14 @@ export default async function ServicePage({
         </Callout>
       )}
 
+      {/* Marked by the daily read. Nothing was changed because of it. */}
+      {notOnServer && (
+        <Callout kind="bad" title="Not on the hosting server.">
+          {account.lastError} Nothing here was changed because of it. Check the account on the server: if it was
+          moved or renamed, remove this service and link the account as it is now.
+        </Callout>
+      )}
+
       {account?.status === 'failed' && row.isActive && (
         <Callout kind="bad" title="Could not be set up." action={<RetryButton serviceId={row.id} />}>
           {account.lastError ?? 'The server did not create the account.'} Retry asks the server again.
@@ -311,7 +321,8 @@ export default async function ServicePage({
         </Callout>
       )}
 
-      {live && !live.ok && (
+      {/* The mark above already says why a read finds nothing; this would say it twice. */}
+      {live && !live.ok && !(notOnServer && live.problem === 'not_found') && (
         <Callout kind="warn" title={`Not checked since ${asOf(account?.syncedAt ?? null)}.`}>
           {live.message} What is shown here is what was read then.
         </Callout>

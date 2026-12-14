@@ -22,6 +22,7 @@ const OPTIONAL = {
   BLOB_READ_WRITE_TOKEN: 'file uploads are switched off',
   VERCEL_ACCESS_TOKEN: 'hosting cannot be paused or resumed from the console',
   WHM_HOST: 'the console is not connected to the hosting server, and Settings, Hosting says so',
+  CRON_SECRET: 'the daily read of the hosting server (/api/cron/services) answers 401 and nothing is kept up to date',
 };
 
 const isEmpty = (name) => !(process.env[name] ?? '').trim();

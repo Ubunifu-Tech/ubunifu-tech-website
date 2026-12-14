@@ -628,6 +628,38 @@ export function hostingSuspensionEmail(input: {
   );
 }
 
+export type SyncAlertSection = { title: string; lines: { text: string; url: string }[] };
+
+/**
+ * To the team, from the daily read of the hosting server: what needs someone,
+ * by kind, each line linking to where it is dealt with. Names and dates only;
+ * never a password or a token.
+ */
+export function hostingSyncAlertEmail(input: { sections: SyncAlertSection[]; url: string }): string {
+  const sections = input.sections
+    .map(
+      (section) => `
+    <h2 style="margin:22px 0 8px;font-size:16px;font-weight:700;color:#1D1B22;">${escapeHtml(section.title)}</h2>
+    <ul style="margin:0 0 8px;padding:0 0 0 18px;color:#4A4753;font-size:15px;line-height:1.7;">
+      ${section.lines
+        .map(
+          (line) =>
+            `<li style="margin:0 0 6px;"><a href="${escapeHtml(line.url)}" style="color:#A63A11;">${escapeHtml(line.text)}</a></li>`,
+        )
+        .join('')}
+    </ul>`,
+    )
+    .join('');
+  const body = `
+    <h1 style="margin:0 0 14px;font-size:22px;font-weight:800;letter-spacing:-0.02em;color:#1D1B22;">Hosting: what needs looking at</h1>
+    <p style="margin:0 0 6px;color:#4A4753;font-size:15px;line-height:1.7;">
+      From today’s read of the hosting server. Each is told once, and again in 30 days if it is still true.
+    </p>
+    ${sections}
+    <div style="margin-top:22px;">${button(input.url, 'Open Services')}</div>`;
+  return shell('From today’s read of the hosting server.', body);
+}
+
 /** Sent to the old address when we change the address someone signs in with. */
 export function signInEmailChangedEmail(input: { name: string; newEmail: string }): string {
   const name = escapeHtml(input.name.split(' ')[0] ?? input.name);

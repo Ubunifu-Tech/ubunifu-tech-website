@@ -249,6 +249,13 @@ export type ServiceState = { key: ServiceStateKey; word: string; tone: ServiceTo
 
 /** At this share of a limit or more, storage is nearly full. */
 export const NEAR_STORAGE = 0.85;
+
+/**
+ * The mark the daily read leaves on an account row whose account the server
+ * no longer has (in `lastError`, with the day after it). The row is never
+ * deleted and its status is left alone: what to do is a person's decision.
+ */
+export const NOT_ON_SERVER = 'The hosting server no longer has this account.';
 /** Within this many days of its renewal date, a service says so. */
 export const RENEWING_SOON_DAYS = 30;
 

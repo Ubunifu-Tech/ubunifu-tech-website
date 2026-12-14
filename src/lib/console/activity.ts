@@ -250,6 +250,7 @@ const ACTION_LABELS = {
   'hosting_account.plan_changed': 'Hosting plan changed',
   'hosting_account.removed': 'Hosting account removed',
   'hosting_account.session_opened': 'cPanel opened',
+  'service.team_alerted': 'Team told',
   'mailbox.created': 'Mailbox added',
   'mailbox.password_reset': 'Mailbox password reset',
   'mailbox.quota_changed': 'Mailbox storage changed',

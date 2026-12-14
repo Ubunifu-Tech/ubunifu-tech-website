@@ -203,7 +203,13 @@ function PlansFrame({ count, message, children }: { count?: string; message?: st
           {count && <span className={table.count}>{count}</span>}
         </div>
       </div>
-      {message ? <p className={styles.frameForm}>{message}</p> : children}
+      {message ? (
+        <div className={styles.frameForm}>
+          <p className={styles.note}>{message}</p>
+        </div>
+      ) : (
+        children
+      )}
     </div>
   );
 }

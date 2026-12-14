@@ -276,6 +276,69 @@ The checks and writes are in `src/lib/console/services/hosting.ts`. The console
 assistant has no action for any of this, and the check fails if one is added.
 Railway is not linked: the console has no control over anything hosted there.
 
+### Hosting server
+
+The first part of hosting, email and domains for clients
+([`HOSTING_SERVICES_PLAN.md`](docs/HOSTING_SERVICES_PLAN.md), phase 1): the
+console can reach the cPanel and WHM server we resell, and an owner can see
+what it may do there. No client sees any of it yet.
+
+- **One interface, one server behind it.** `src/lib/console/integrations/`
+  is where every outside system goes from now on. `types.ts` is what the
+  screens will ask of a hosting server; `whm.ts` turns that into WHM's JSON
+  API; `index.ts` hands out the provider for `WHM_HOST`. Every call answers
+  with a result and never throws, and a failure is one of a few problems,
+  each with its own sentence (`PROVIDER_PROBLEM`).
+- **The token stays in one file.** `WHM_API_TOKEN` is read only in `whm.ts`,
+  sent in one header, and taken out of anything logged by `redact()`. Every
+  call is a `POST` with its parameters in the body, because an address ends
+  up in the server's access log and some calls carry a password. The raw text
+  `createacct` answers with, which holds the account's password, is dropped
+  unread.
+- **The stand-in.** `WHM_HOST="fake"` uses `integrations/fake-whm.ts`, which
+  stands in for `fetch` and answers in the shapes cPanel documents, so the
+  code that reads a real server is what runs. It starts with two accounts and
+  three plans and keeps what is done to it in `.next/fake-whm.json`; delete
+  the file to start again. `FAKE_WHM_FAULT` makes it fail (`unreachable`,
+  `refused`, `slow`, `no_sessions`). It is refused in production, and a
+  production build with it stops.
+- **The rules** that need no server are `src/lib/console/service-rules.ts`:
+  mailbox addresses, cPanel usernames, passwords, the server's numbers, the
+  one state a service shows, what a token may do in words, and redaction.
+- **Settings, Hosting** (owners only) says whether the connection is set,
+  never the token. Test connection asks the server what the token may do and
+  says it row by row, warns about a token that can do too much, and gives one
+  line on how full the server is, measured against what our plan with the
+  host allows, which an owner types in. It also shows the plans on the
+  server, the mail names clients will be given, and the domains nothing is
+  ever made on (`WHM_PROTECTED_DOMAINS`, our own by default).
+- **The token's privileges** are exactly these: `basic-whm-functions`,
+  `list-accts`, `acct-summary`, `list-pkgs`, `create-acct`, `suspend-acct`,
+  `upgrade-account`, `kill-acct`, `cpanel-api` and `create-user-session`.
+  Never `all`, `passwd` or `manage-api-tokens`.
+- **Rotating the token:** make a new one in WHM with the same privileges,
+  replace `WHM_API_TOKEN` in Vercel, redeploy, press Test connection, then
+  delete the old token in WHM.
+- **Hosting and email** is a permission on the Team page, on for admins and
+  off for members. A permission list saved before it existed does not turn it
+  off for admins.
+- **The data** is in place for the screens that follow: `HostingAccount`,
+  and on `ManagedService`, `ClientContact`, `OrgSettings` and `Session` the
+  columns the plan names. Mailboxes are not stored: the server is the truth.
+
+`npm run check:services` covers the rules, every provider call against a
+stand-in for `fetch` (the address, the header, the body, how each failure is
+read), the same calls through the stand-in server, that nothing secret is
+logged, and that nothing under `staff-agent/` imports the server connection.
+The assistants get no action for any of this.
+
+`npm run db:seed:demo` fills a laptop's database with five clients, projects
+at different stages, invoices in every state, requests, renewals, and two
+hosting accounts and three domains read from the stand-in. Run the plain seed
+first. It refuses a database that is not on this computer, and running it
+again starts the demo clients afresh. Judge a screen with it, and judge the
+empty states with the plain seed.
+
 ### Available scripts
 
 | Command | Purpose |
@@ -285,10 +348,12 @@ Railway is not linked: the console has no control over anything hosted there.
 | `npm start` | Serve an existing production build. |
 | `npm run lint` | Run ESLint across the repository. |
 | `npm run typecheck` | Run TypeScript without emitting files. |
-| `npm run check` | Runs lint, typecheck, `check:typography`, `check:editor`, `check:diff`, `check:dates`, `check:css` and `check:hosting`. None of them needs a database. |
+| `npm run check` | Runs lint, typecheck, `check:typography`, `check:editor`, `check:diff`, `check:dates`, `check:css`, `check:hosting` and `check:services`. None of them needs a database. |
+| `npm run check:services` | The hosting server's rules and calls, against stand-ins; no server, no database. |
 | `npm run check:signatures`, `check:renewals`, `check:blog-parity`, `check:links`, `check:assistant` | The checks that need the database in `.env`. `check:links` also needs the dev server on port 3001, and `check:assistant` needs `ANTHROPIC_API_KEY`. |
 | `npm run db:migrate` | Create and apply migrations on the local database. |
 | `npm run db:seed` | Load an owner, plan templates, standard terms, products and one sample client into the local database. |
+| `npm run db:seed:demo` | Add five demo clients with work, money, requests and services, for judging screens on a laptop. Run after `db:seed`. |
 | `npm run db:deploy` | Apply pending migrations and reference data, the way a production build does. |
 
 ### Build for production

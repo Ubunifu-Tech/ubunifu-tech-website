@@ -168,6 +168,11 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
             <p className={styles.lead}>
               {toInvoice(groups.soon)} to invoice in the next {INVOICE_AHEAD_DAYS} days.
             </p>
+          ) : groups.later.length > 0 ? (
+            <p className={styles.lead}>
+              Nothing to invoice in the next {INVOICE_AHEAD_DAYS} days. The next is due on{' '}
+              {formatShortDate(groups.later[0].dueAt)}.
+            </p>
           ) : null}
         </div>
       </div>

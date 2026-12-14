@@ -196,6 +196,341 @@ try {
 // project), then the phase 6 migrations run and what they wrote is read. The
 // cases that follow run against the same database, so nothing they do
 // reaches the one in .env.
+// ── One way to stop and resume, on the throwaway database ────────────────────
+// Run once the move has been checked, against what it wrote: the code reads
+// this database alone (DATABASE_URL is pointed at it before the first
+// import of db.ts), Vercel is the stand-in with its state in a temporary
+// file, and every email is caught before it leaves.
+async function serviceCases(url: string) {
+  const home = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = url;
+  for (const [name, exports] of [
+    ['next/navigation', { redirect: () => undefined, notFound: () => undefined }],
+    ['next/headers', { headers: async () => ({ get: () => null }), cookies: async () => ({ get: () => undefined }) }],
+  ] as const) {
+    const path = requireFromHere.resolve(name);
+    requireFromHere.cache[path] = Object.assign(new (requireFromHere('node:module').Module)(path), { filename: path, loaded: true, exports });
+  }
+  const work = mkdtempSync(join(tmpdir(), 'check-apps-services-'));
+  const stateFile = join(work, 'fake-vercel.json');
+  const at = Date.parse('2026-12-01T09:00:00Z');
+  const fakeProject = (id: string, name: string, paused: boolean) => ({ id, name, paused, createdAt: at, updatedAt: at });
+  // The stand-in knows the projects the move linked, as Vercel would, paused where the console paused them.
+  writeFileSync(
+    stateFile,
+    JSON.stringify({
+      version: 1,
+      projects: Object.fromEntries(
+        [
+          fakeProject('prj_moveLive0001', 'bakery-live', false),
+          fakeProject('prj_movePaused01', 'cakes', true),
+          fakeProject('prj_moveNoName01', 'old-shop', true),
+          fakeProject('prj_moveDup00001', 'dup-b', false),
+          fakeProject('prj_fakeMwangaSite0001', 'mwanga-bakery-site', false),
+          fakeProject('prj_fakeNjiaShop00001', 'njia-shop', false),
+        ].map((project) => [project.id, project]),
+      ),
+    }),
+  );
+  const fakeState = () => (JSON.parse(readFileSync(stateFile, 'utf8')) as { projects: Record<string, { paused: boolean }> }).projects;
+  env({
+    VERCEL_ACCESS_TOKEN: 'fake',
+    VERCEL_TEAM_ID: undefined,
+    VERCEL_ENV: undefined,
+    FAKE_VERCEL_STATE: stateFile,
+    FAKE_VERCEL_FAULT: undefined,
+    // The console's own project, never to be linked or stopped.
+    VERCEL_PROJECT_ID: 'prj_fakeNjiaShop00001',
+    RESEND_API_KEY: 're_check_stand_in',
+  });
+  const emails: { to: string; subject: string; html: string }[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const address = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (address.includes('api.resend.com')) {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { to: string | string[]; subject: string; html: string };
+      emails.push({ to: [body.to].flat().join(','), subject: body.subject, html: body.html });
+      return new Response(JSON.stringify({ id: `check-${emails.length}` }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    throw new Error(`check-apps: nothing may leave this machine, and ${address} was asked for`);
+  }) as typeof fetch;
+
+  const { db, closeDb } = await import('../src/lib/db');
+  try {
+    const stop = await import('../src/lib/console/services/service-stop');
+    const apps = await import('../src/lib/console/services/apps');
+    const managed = await import('../src/lib/console/services/managed-services');
+    const clientSide = await import('../src/lib/console/services/client-services');
+    const { pauseStanding } = await import('../src/lib/console/hosting-rules');
+    const { formatShortDate } = await import('../src/lib/console/money');
+    const { PERMISSION_KEYS, NO_PERMISSION } = await import('../src/lib/console/permissions');
+    const { VERCEL_PROBLEM } = vercel;
+
+    const person = (role: 'owner' | 'admin' | 'member', permissions: readonly string[]) => ({
+      id: `check-apps-${role}`,
+      email: `${role}@check-apps.example`,
+      name: `Check ${role}`,
+      role,
+      title: null,
+      permissions: [...permissions] as (typeof PERMISSION_KEYS)[number][],
+    });
+    const owner = person('owner', PERMISSION_KEYS);
+    const admin = person('admin', PERMISSION_KEYS);
+    const member = person('member', PERMISSION_KEYS.filter((key) => key !== 'services'));
+    const said = async (result: Promise<{ ok: boolean; message: string }>) => {
+      const read = await result;
+      return read.ok ? 'done' : read.message;
+    };
+    const serviceOf = async (projectId: string) =>
+      (await db.managedService.findFirstOrThrow({ where: { projectId, kind: 'website' }, select: { id: true } })).id;
+    const part = async (serviceId: string) =>
+      db.hostedApp.findFirstOrThrow({ where: { managedServiceId: serviceId }, select: { status: true, stoppedAt: true, stoppedReason: true } });
+    const lines = (serviceId: string, action: string) => db.auditEvent.count({ where: { entityId: serviceId, action } });
+    const dayAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
+    let invoiceCount = 0;
+    const overdue = async (projectId: string, over: { dueAt?: Date | null; status?: 'sent' | 'part_paid' | 'paid' | 'void'; number?: string; notices?: Date[]; paidMinor?: number } = {}) =>
+      db.invoice.create({
+        data: {
+          number: over.number ?? `CHK-APPS-${(invoiceCount += 1)}`,
+          clientId: 'mv_client',
+          projectId,
+          status: over.status ?? 'sent',
+          totalMinor: BigInt(150_000),
+          subtotalMinor: BigInt(150_000),
+          paidMinor: BigInt(over.paidMinor ?? 0),
+          issuedAt: dayAgo(60),
+          dueAt: over.dueAt === undefined ? dayAgo(25) : over.dueAt,
+          overdueNotices: { create: (over.notices ?? []).map((givenAt) => ({ givenAt, channel: 'email' as const })) },
+        },
+        select: { id: true, number: true },
+      });
+    const main = await db.clientContact.create({
+      data: { clientId: 'mv_client', name: 'Neema Main', email: 'main@check-apps.example', isPrimary: true, activatedAt: new Date() },
+      select: { id: true, email: true, name: true },
+    });
+
+    // ── The move, the other way: a paused project is a stopped service, and resumes.
+    const pausedId = await serviceOf('mv_paused');
+    const pausedFacts = await stop.stopFacts(pausedId);
+    expect('move: a paused project is a stopped website', [pausedFacts?.behind, pausedFacts?.stopped, pausedFacts?.stoppedAt?.toISOString(), pausedFacts?.stoppedReason], ['app', true, new Date('2026-12-03T09:00:00Z').toISOString(), 'Unpaid invoice INV-2026-014']);
+    expect('move: its state is Stopped', (await managed.listServices(owner, { view: 'all' }))?.rows.find((row) => row.id === pausedId)?.state, { key: 'stopped', word: 'Stopped', tone: 'bad' });
+    expect('move: a stopped website cannot be stopped again, in the old words', [pausedFacts?.standing.allowed, pausedFacts && !pausedFacts.standing.allowed && pausedFacts.standing.reason], [false, 'Hosting has been paused since 3 Dec 2026.']);
+    expect('move: an admin cannot resume it', await said(stop.resumeService({ staff: admin, serviceId: pausedId })), 'Only an owner can do this.');
+    expect('move: an owner resumes it', await said(stop.resumeService({ staff: owner, serviceId: pausedId })), 'done');
+    expect('move: running again, here and on Vercel', [(await part(pausedId)).status, fakeState().prj_movePaused01?.paused], ['active', false]);
+    expect('move: recorded once, as a service line', await lines(pausedId, 'service.resumed'), 1);
+    expect('move: the main contact is told it is back, once', emails.filter((email) => email.subject === 'Your website Cakes site is working again').map((email) => email.to), [main.email]);
+
+    // ── The rule, as check-hosting.mts has it, read through the service.
+    // Each case of check-hosting's pause rule is written into this database
+    // and read back by stopFacts at the same day: the answer, and its words,
+    // must be the rule's own.
+    {
+      const day = (value: string) => new Date(`${value}T12:00:00Z`);
+      const now = day('2026-11-23');
+      const ruleService = await serviceOf('mv_live');
+      type Case = { label: string; invoices: { number?: string; status?: 'sent' | 'part_paid' | 'paid' | 'void'; dueAt?: Date | null; notices?: Date[]; paidMinor?: number }[]; linked?: boolean; pausedAt?: Date };
+      const cases: Case[] = [
+        { label: 'no link', invoices: [{ notices: [day('2026-11-15')] }], linked: false },
+        { label: 'already paused', invoices: [{ notices: [day('2026-11-15')] }], pausedAt: day('2026-11-20') },
+        { label: 'nothing overdue', invoices: [{ dueAt: day('2026-12-01') }] },
+        { label: 'no invoices at all', invoices: [] },
+        { label: 'overdue with no notice', invoices: [{}] },
+        { label: 'overdue with a notice', invoices: [{ notices: [day('2026-11-15')] }] },
+        { label: 'a notice from before the due date', invoices: [{ notices: [day('2026-11-05')] }] },
+        { label: 'a notice on the due date itself', invoices: [{ notices: [day('2026-11-10')] }] },
+        { label: 'the due date moved later after a notice', invoices: [{ dueAt: day('2026-11-18'), notices: [day('2026-11-15')] }] },
+        { label: 'a paid invoice with a notice', invoices: [{ status: 'paid', paidMinor: 150_000, notices: [day('2026-11-15')] }] },
+        { label: 'a void invoice with a notice', invoices: [{ status: 'void', notices: [day('2026-11-15')] }] },
+        { label: 'part paid still counts', invoices: [{ status: 'part_paid', paidMinor: 50_000, notices: [day('2026-11-15')] }] },
+        { label: 'a notice seven days ago', invoices: [{ notices: [day('2026-11-16')] }] },
+        { label: 'a notice six days ago', invoices: [{ notices: [day('2026-11-17')] }] },
+        { label: 'a notice given today', invoices: [{ notices: [now] }] },
+        { label: 'a later reminder does not restart the wait', invoices: [{ notices: [day('2026-11-12'), day('2026-11-22')] }] },
+        { label: 'counted from the first notice after the due date', invoices: [{ notices: [day('2026-11-01'), day('2026-11-20')] }] },
+        { label: 'two overdue, the one whose wait is over is named', invoices: [{ number: 'INV-2026-003', dueAt: day('2026-10-01'), notices: [day('2026-11-21')] }, { notices: [day('2026-11-15')] }] },
+        { label: 'two waits running, the one that ends first is named', invoices: [{ number: 'INV-2026-003', dueAt: day('2026-10-01'), notices: [day('2026-11-21')] }, { notices: [day('2026-11-19')] }] },
+      ];
+      for (const each of cases) {
+        await db.invoice.deleteMany({ where: { projectId: 'mv_live' } });
+        await db.hostedApp.updateMany({
+          where: { managedServiceId: ruleService },
+          data: each.linked === false ? { status: 'removed', removedAt: now } : { status: each.pausedAt ? 'stopped' : 'active', stoppedAt: each.pausedAt ?? null, removedAt: null },
+        });
+        const written = [];
+        for (const invoice of each.invoices) {
+          written.push(await overdue('mv_live', { number: 'INV-2026-007', dueAt: day('2026-11-10'), ...invoice }));
+        }
+        const rule = pauseStanding({
+          linked: each.linked !== false,
+          pausedAt: each.pausedAt ?? null,
+          now,
+          invoices: each.invoices
+            .filter((invoice) => invoice.status !== 'paid' && invoice.status !== 'void')
+            .map((invoice) => ({
+              number: invoice.number ?? 'INV-2026-007',
+              status: invoice.status ?? 'sent',
+              dueAt: invoice.dueAt === undefined ? day('2026-11-10') : invoice.dueAt,
+              totalMinor: 150_000,
+              paidMinor: invoice.paidMinor ?? 0,
+              currency: 'USD',
+              notices: (invoice.notices ?? []).map((givenAt) => ({ givenAt })),
+            })),
+        });
+        // The paid and void ones are left out above as the service leaves them out: the rule's answer must not change for it.
+        const ruleWithAll = pauseStanding({
+          linked: each.linked !== false,
+          pausedAt: each.pausedAt ?? null,
+          now,
+          invoices: each.invoices.map((invoice) => ({
+            number: invoice.number ?? 'INV-2026-007',
+            status: invoice.status ?? 'sent',
+            dueAt: invoice.dueAt === undefined ? day('2026-11-10') : invoice.dueAt,
+            totalMinor: 150_000,
+            paidMinor: invoice.paidMinor ?? 0,
+            currency: 'USD',
+            notices: (invoice.notices ?? []).map((givenAt) => ({ givenAt })),
+          })),
+        });
+        const read = (await stop.stopFacts(ruleService, now))?.standing;
+        expect(`rule through the service: ${each.label}`, read, rule);
+        expect(`rule through the service: ${each.label}, as check-hosting reads it`, read, ruleWithAll);
+        void written;
+      }
+      await db.invoice.deleteMany({ where: { projectId: 'mv_live' } });
+      await db.hostedApp.updateMany({ where: { managedServiceId: ruleService }, data: { status: 'active', stoppedAt: null, stoppedReason: null, removedAt: null } });
+    }
+
+    // ── Stopping: owners only, claimed first, recorded, told once.
+    const liveId = await serviceOf('mv_live');
+    const unpaid = await overdue('mv_live', { notices: [dayAgo(10)] });
+    expect('stop: not by an admin', await said(stop.stopService({ staff: admin, serviceId: liveId })), 'Only an owner can do this.');
+    expect('stop: not by a member', await said(stop.stopService({ staff: member, serviceId: liveId })), 'Only an owner can do this.');
+    expect('stop: nothing was changed while refused', [(await part(liveId)).status, fakeState().prj_moveLive0001?.paused], ['active', false]);
+    const both = await Promise.all([stop.stopService({ staff: owner, serviceId: liveId }), stop.stopService({ staff: owner, serviceId: liveId })]);
+    expect('stop: two presses stop once', both.filter((result) => result.ok).length, 1);
+    expect('stop: the other press is refused, in words that say it already happened', both.filter((result) => !result.ok).map((result) => ['It was stopped a moment ago. Reload to see it.', `Hosting has been paused since ${formatShortDate(new Date())}.`].includes(result.message)), [true]);
+    expect('stop: recorded once', await lines(liveId, 'service.stopped'), 1);
+    expect('stop: stored with the invoice, and paused on Vercel', [(await part(liveId)).status, (await part(liveId)).stoppedReason, fakeState().prj_moveLive0001?.paused], ['stopped', `Unpaid invoice ${unpaid.number}`, true]);
+    const toldStopped = emails.filter((email) => email.subject === 'Your website Bakery site is stopped');
+    expect('stop: the main contact is told, once, with the invoice', [toldStopped.length, toldStopped[0]?.to, toldStopped[0]?.html.includes(unpaid.number), /Nothing has been deleted/.test(toldStopped[0]?.html ?? '')], [1, main.email, true, true]);
+    const said_ = JSON.stringify([toldStopped, await db.auditEvent.findMany({ where: { entityId: liveId }, select: { summary: true, metadata: true } })]);
+    expect('stop: the email and the Activity line name no platform and no id', [/vercel/i.test(JSON.stringify(toldStopped)), /prj_|team_|bakery-live/.test(said_)], [false, false]);
+    expect('stop: the invoice knows what it stopped', (await stop.stoppedFor(unpaid.number)).map((facts) => facts.service.id), [liveId]);
+    expect('stop: and what it would still stop, none of it this', await stop.stopsFor({ clientId: 'mv_client', projectId: 'mv_live', lines: [] }), []);
+    expect('stop: an invoice on a running website’s project would stop it', await stop.stopsFor({ clientId: 'mv_client', projectId: 'mv_dup_new', lines: [] }), ['the website for Newer link']);
+
+    // ── A failed answer puts the rows back and is recorded.
+    for (const fault of ['refused', 'unreachable'] as const) {
+      env({ FAKE_VERCEL_FAULT: fault });
+      const before = await part(liveId);
+      expect(`resume: Vercel ${fault}, refused in Vercel's words`, await said(stop.resumeService({ staff: owner, serviceId: liveId })), VERCEL_PROBLEM[fault]);
+      expect(`resume: Vercel ${fault}, the part is put back as it was`, await part(liveId), before);
+    }
+    env({ FAKE_VERCEL_FAULT: undefined });
+    expect('resume: each failure is recorded', await lines(liveId, 'service.resume_failed'), 2);
+    const dupId = await serviceOf('mv_dup_new');
+    await overdue('mv_dup_new', { notices: [dayAgo(10)] });
+    for (const fault of ['refused', 'unreachable'] as const) {
+      env({ FAKE_VERCEL_FAULT: fault });
+      expect(`stop: Vercel ${fault}, refused in Vercel's words`, await said(stop.stopService({ staff: owner, serviceId: dupId })), VERCEL_PROBLEM[fault]);
+      expect(`stop: Vercel ${fault}, the part is put back`, await part(dupId), { status: 'active', stoppedAt: null, stoppedReason: null });
+    }
+    env({ FAKE_VERCEL_FAULT: undefined });
+    expect('stop: each failure is recorded as service.stop_failed', await lines(dupId, 'service.stop_failed'), 2);
+    expect('stop: and nothing was stopped, nor anyone told', [fakeState().prj_moveDup00001?.paused, emails.some((email) => email.subject.includes('Newer link'))], [false, false]);
+
+    // ── Resuming: two presses once, after a payment.
+    await db.payment.create({ data: { invoiceId: unpaid.id, amountMinor: BigInt(150_000), receivedAt: new Date() } });
+    expect('pay: a payment resumes nothing by itself', (await part(liveId)).status, 'stopped');
+    expect('pay: the receipt can say it was paid since', (await stop.stoppedFor(unpaid.number))[0]?.paidSince?.invoiceNumber, unpaid.number);
+    const resumed = await Promise.all([stop.resumeService({ staff: owner, serviceId: liveId }), stop.resumeService({ staff: owner, serviceId: liveId })]);
+    expect('resume: two presses resume once', resumed.filter((result) => result.ok).length, 1);
+    expect('resume: running again, here and on Vercel', [(await part(liveId)).status, fakeState().prj_moveLive0001?.paused], ['active', false]);
+    const resumedLine = await db.auditEvent.findMany({ where: { entityId: liveId, action: 'service.resumed' }, select: { summary: true } });
+    expect('resume: recorded once, saying it followed a payment', [resumedLine.length, resumedLine[0]?.summary?.includes(`after a payment on ${unpaid.number}`)], [1, true]);
+    expect('resume: not when it is not stopped', await said(stop.resumeService({ staff: owner, serviceId: liveId })), 'The website is not stopped.');
+
+    // ── Our own project is never stopped or linked.
+    const ownService = await db.managedService.create({
+      data: { clientId: 'mv_client', kind: 'website', label: 'Our console', hostedApps: { create: { clientId: 'mv_client', platform: 'vercel', externalId: 'prj_fakeNjiaShop00001', name: 'njia-shop', status: 'active' } } },
+      select: { id: true },
+    });
+    expect('own: never stopped', await said(stop.stopService({ staff: owner, serviceId: ownService.id })), stop.OWN_PROJECT);
+    expect('own: and Vercel was not asked', fakeState().prj_fakeNjiaShop00001?.paused, false);
+    await db.hostedApp.deleteMany({ where: { managedServiceId: ownService.id } });
+    await db.managedService.delete({ where: { id: ownService.id } });
+
+    // ── Linking and unlinking: the services permission, not the owner.
+    const link = (staff: typeof owner, vercelProject: string, projectId = '') =>
+      apps.linkWebsite({ staff, clientId: 'mv_client', selfService: false, lineItemId: '', projectId, vercelProject });
+    expect('link: not by a member without the services permission', await said(link(member, 'prj_fakeMwangaSite0001')), NO_PERMISSION);
+    expect('link: the list for linking is not theirs either', (await apps.unlinkedProjects(member)).ok, false);
+    const offered = await apps.unlinkedProjects(admin);
+    expect('link: the list leaves out our own and what is linked', offered.ok ? offered.projects.map((project) => project.id) : offered.message, ['prj_fakeMwangaSite0001']);
+    expect('link: never our own project', await said(link(admin, 'prj_fakeNjiaShop00001')), stop.OWN_PROJECT);
+    expect('link: never one already linked', await said(link(admin, 'prj_moveLive0001')), 'That Vercel project is already linked to Bakery site for Move Client.');
+    expect('link: never a project of another client', await said(link(admin, 'prj_fakeMwangaSite0001', 'no-such-project')), 'That project is not one of this client’s.');
+    expect('link: not what Vercel does not have', await said(link(admin, 'prj_noSuchThing01')), VERCEL_PROBLEM.not_found);
+    expect('link: not something that is not an id', await said(link(admin, '../prj_x')), 'Enter the project id from Vercel. It starts with prj_.');
+    const linked = await link(admin, 'mwanga-bakery-site', 'mv_none');
+    expect('link: an admin with the permission links by name', [linked.ok, linked.message], [true, 'Linked to mwanga-bakery-site.']);
+    const linkedId = linked.ok ? linked.serviceId : '';
+    expect('link: a website service, with the project and its name, and one part', [
+      await db.managedService.findUnique({ where: { id: linkedId }, select: { kind: true, label: true, projectId: true, isActive: true } }),
+      await db.hostedApp.findMany({ where: { managedServiceId: linkedId }, select: { platform: true, externalId: true, name: true, status: true, role: true } }),
+    ], [{ kind: 'website', label: 'No site', projectId: 'mv_none', isActive: true }, [{ platform: 'vercel', externalId: 'prj_fakeMwangaSite0001', name: 'mwanga-bakery-site', status: 'active', role: 'site' }]]);
+    expect('link: recorded as service.linked', await lines(linkedId, 'service.linked'), 1);
+    env({ VERCEL_ACCESS_TOKEN: undefined });
+    const unchecked = await link(admin, 'prj_notCheckedYet01');
+    expect('link: without the token a well-formed id is kept, unchecked', [unchecked.ok, unchecked.message], [true, 'Saved. It will be checked with Vercel once the access token is set.']);
+    expect('link: without the token a name is not enough', await said(link(admin, 'some-site')), 'Enter the project id from Vercel. It starts with prj_.');
+    env({ VERCEL_ACCESS_TOKEN: 'fake' });
+    expect('unlink: not by a member without the permission', await said(apps.unlinkWebsite({ staff: member, serviceId: linkedId })), NO_PERMISSION);
+    await db.hostedApp.updateMany({ where: { managedServiceId: linkedId }, data: { status: 'stopped', stoppedAt: new Date() } });
+    expect('unlink: not while it is stopped', await said(apps.unlinkWebsite({ staff: admin, serviceId: linkedId })), 'It is stopped. Resume it before unlinking it.');
+    await db.hostedApp.updateMany({ where: { managedServiceId: linkedId }, data: { status: 'active', stoppedAt: null } });
+    expect('unlink: by an admin, nothing changed on Vercel', [await said(apps.unlinkWebsite({ staff: admin, serviceId: linkedId })), fakeState().prj_fakeMwangaSite0001?.paused], ['done', false]);
+    expect('unlink: the service is gone from use and the part kept, removed', [
+      (await db.managedService.findUnique({ where: { id: linkedId }, select: { isActive: true } }))?.isActive,
+      (await db.hostedApp.findFirst({ where: { externalId: 'prj_fakeMwangaSite0001' }, select: { status: true } }))?.status,
+    ], [false, 'removed']);
+    const again = await link(admin, 'prj_fakeMwangaSite0001');
+    expect('link: once unlinked it can be linked again, keeping its row', [again.ok, await db.hostedApp.count({ where: { externalId: 'prj_fakeMwangaSite0001' } })], [true, 1]);
+
+    // ── The portal: another client's website is not found, and nothing of the platform shows.
+    const session = async (clientId: string, isPrimary: boolean, email: string) => {
+      const contact = isPrimary && clientId === 'mv_client'
+        ? main
+        : await db.clientContact.create({ data: { clientId, name: 'Other Person', email, isPrimary, activatedAt: new Date() }, select: { id: true, email: true, name: true } });
+      const row = await db.session.create({
+        data: { tokenHash: `check-apps-${contact.id}`, actorType: 'client_contact', actorId: contact.id, audience: 'portal', expiresAt: new Date(Date.now() + 3_600_000) },
+        select: { id: true },
+      });
+      return { contact: { id: contact.id, email: contact.email!, name: contact.name, clientId, clientName: 'Check', isActivated: true, isPrimary }, sessionId: row.id };
+    };
+    await db.client.create({ data: { id: 'mv_other', name: 'Other Client', slug: 'mv-other' } });
+    const ours = await session('mv_client', true, main.email!);
+    const theirs = await session('mv_other', true, 'other@check-apps.example');
+    expect('portal: another client’s website is not found', await clientSide.clientServiceDetail(theirs, liveId), null);
+    expect('portal: nor in their list', (await clientSide.clientServiceList(theirs.contact)).length, 0);
+    const portalAnswers = JSON.stringify([
+      await clientSide.clientServiceList(ours.contact),
+      await clientSide.clientServiceDetail(ours, liveId),
+      await clientSide.clientServiceDetail(ours, pausedId),
+    ]);
+    expect('portal: the website is in the client’s list', (await clientSide.clientServiceList(ours.contact)).some((row) => row.id === liveId), true);
+    expect('portal: its answers hold no platform, project id or team', [/vercel/i.test(portalAnswers), /prj_|team_/.test(portalAnswers), /bakery-live|cakes"/.test(portalAnswers)], [false, false, false]);
+  } finally {
+    await closeDb().catch(() => undefined);
+    globalThis.fetch = realFetch;
+    rmSync(work, { recursive: true, force: true });
+    for (const name of ['VERCEL_ACCESS_TOKEN', 'VERCEL_TEAM_ID', 'VERCEL_ENV', 'FAKE_VERCEL_STATE', 'FAKE_VERCEL_FAULT', 'VERCEL_PROJECT_ID', 'RESEND_API_KEY']) {
+      env({ [name]: savedEnv[name] });
+    }
+    process.env.DATABASE_URL = home;
+  }
+}
+
 const PHASE_6 = '20261215090000_website_app_kinds';
 let dbSkipped: string | null = null;
 await (async () => {
@@ -288,6 +623,7 @@ await (async () => {
     expect('move: the old columns are left as they were', (await scratch.query(`SELECT id, "vercelProjectId", "vercelProjectName", "hostingPausedAt" FROM "Project" ORDER BY id`)).rows, columnsBefore);
     await scratch.query(readFileSync(`prisma/migrations/${after[1]}/migration.sql`, 'utf8').replace(/^[\s\S]*?-- Move every existing Vercel link/m, '-- Move every existing Vercel link'));
     expect('move: run again, it moves nothing twice', (await scratch.query(`SELECT count(*)::int AS n FROM "HostedApp"`)).rows[0].n, 4);
+    await serviceCases(scratchUrl.toString());
   } finally {
     await scratch.end().catch(() => undefined);
     await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`).catch(() => undefined);
@@ -327,6 +663,21 @@ function walk(folder: string): string[] {
   const clientFiles = files.filter(({ text }) => /^['"]use client['"]/m.test(text));
   expect('token: no client component imports the platforms', clientFiles.filter(({ text }) => /integrations/.test(text)).map(({ file }) => file), []);
   expect('stand-in: the old transport is gone', existsSync('src/lib/console/hosting.ts'), false);
+  // The three old columns on Project stay in the schema, read by nothing.
+  expect(
+    'columns: nothing in src reads vercelProjectId, vercelProjectName or hostingPausedAt',
+    files.filter(({ text }) => /\b(vercelProjectId|vercelProjectName|hostingPausedAt)\b/.test(text)).map(({ file }) => file),
+    [],
+  );
+  expect('columns: the old services are gone', ['src/lib/console/services/hosting.ts', 'src/lib/console/services/hosting-suspension.ts'].filter(existsSync), []);
+  // The assistants cannot import the new files, by any road check-services follows; here, directly.
+  const assistant = walk('src/lib/console/staff-agent').map((file) => ({ file, text: readFileSync(file, 'utf8') }));
+  expect('assistant: its files were found', assistant.length >= 10, true);
+  expect(
+    'assistant: no file imports service-stop, apps or the platforms',
+    assistant.filter(({ text }) => /from ['"][^'"]*(services\/(service-stop|apps)|integrations(\/[\w-]+)?)['"]/.test(text)).map(({ file }) => file),
+    [],
+  );
 }
 
 if (failures.length > 0) {

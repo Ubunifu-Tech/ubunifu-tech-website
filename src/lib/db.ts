@@ -25,6 +25,8 @@ import { databaseTarget } from './db-connection';
  * schema.prisma, which is why the pool is configured here.
  */
 
+const globalForDb = globalThis as unknown as { db?: PrismaClient; dbPool?: Pool };
+
 function createClient(): PrismaClient {
   const connectionString = process.env.DATABASE_URL;
 
@@ -60,6 +62,7 @@ function createClient(): PrismaClient {
     allowExitOnIdle: true,
   });
   attachDatabasePool(pool);
+  globalForDb.dbPool = pool;
 
   return new PrismaClient({
     // The adapter bundles a newer copy of pg's type declarations than the
@@ -69,7 +72,6 @@ function createClient(): PrismaClient {
   });
 }
 
-const globalForDb = globalThis as unknown as { db?: PrismaClient };
 
 function client(): PrismaClient {
   if (!globalForDb.db) {
@@ -96,3 +98,15 @@ export const db = new Proxy({} as PrismaClient, {
     return Reflect.has(client(), property);
   },
 });
+
+/**
+ * Closes the client and its pool, for a script that drops the database it
+ * used before it ends (check-apps.mts does). The app never calls this.
+ */
+export async function closeDb(): Promise<void> {
+  const { db: open, dbPool: pool } = globalForDb;
+  globalForDb.db = undefined;
+  globalForDb.dbPool = undefined;
+  await open?.$disconnect();
+  await pool?.end();
+}

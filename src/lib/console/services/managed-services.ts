@@ -18,6 +18,7 @@ import {
   SERVICE_KIND_LABEL,
   serviceState,
   storageWords,
+  websiteStatus,
   type ServiceState,
 } from '@/lib/console/service-rules';
 
@@ -100,6 +101,27 @@ export const ROW = {
       updatedAt: true,
     },
   },
+  /** A website or app's parts. The platform's ids and names are for staff: the portal maps what it shows. */
+  hostedApps: {
+    where: { status: { not: 'removed' } },
+    orderBy: { createdAt: 'asc' },
+    select: {
+      id: true,
+      platform: true,
+      externalId: true,
+      name: true,
+      role: true,
+      status: true,
+      stoppedAt: true,
+      stoppedReason: true,
+      lastError: true,
+      address: true,
+      lastDeployState: true,
+      lastDeployAt: true,
+      syncedAt: true,
+      updatedAt: true,
+    },
+  },
 } satisfies Prisma.ManagedServiceSelect;
 
 export type Row = Numbers<Prisma.ManagedServiceGetPayload<{ select: typeof ROW }>>;
@@ -125,8 +147,9 @@ export function storedState(row: Row, now: Date): ServiceState {
   if (!row.isActive && (!account || account.status === 'removed')) {
     return { key: 'removed', word: 'Removed', tone: 'neutral' };
   }
+  const isApp = row.kind === 'website' || row.kind === 'app';
   return serviceState({
-    status: account?.status ?? null,
+    status: isApp ? websiteStatus(row.hostedApps) : (account?.status ?? null),
     renewsAt: renewsOn(row),
     storage: account ? [{ usedMb: account.diskUsedMb, limitMb: account.diskLimitMb }] : [],
     now,
@@ -213,6 +236,23 @@ export async function clientServices(staff: StaffActor, clientId: string, now = 
   const rows = numbers(
     await db.managedService.findMany({
       where: { clientId, isActive: true },
+      orderBy: [{ kind: 'asc' }, { label: 'asc' }],
+      select: ROW,
+    }),
+  );
+  return rows.map((row) => toListRow(row, now));
+}
+
+/**
+ * A project's services: those it was set up for, and those a fee on it
+ * bills. For the line per service on the project's page, from what is
+ * stored. Anyone who may open the project sees them; opening one takes the
+ * services permission.
+ */
+export async function projectServices(projectId: string, now = new Date()): Promise<ServiceRow[]> {
+  const rows = numbers(
+    await db.managedService.findMany({
+      where: { ...LIVE, OR: [{ projectId }, { lineItem: { projectId } }] },
       orderBy: [{ kind: 'asc' }, { label: 'asc' }],
       select: ROW,
     }),
@@ -433,8 +473,9 @@ export async function serviceDetail(staff: StaffActor, serviceId: string, now = 
           })),
         ]
       : undefined;
+  // A website or app is read from what is stored; its platform is not asked here.
   const state =
-    listed.state.key === 'removed'
+    listed.state.key === 'removed' || row.kind === 'website' || row.kind === 'app'
       ? listed.state
       : serviceState({
           status: current?.status ?? null,

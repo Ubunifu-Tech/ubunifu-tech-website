@@ -9,8 +9,8 @@ import { formatMoney, formatShortDate, formatTime } from '@/lib/console/money';
 import { formatMegabytes, isProtectedDomain, NOT_ON_SERVER, PROTECTED_DOMAIN, SERVICE_KIND_LABEL, storageWords } from '@/lib/console/service-rules';
 import { serviceDetail } from '@/lib/console/services/managed-services';
 import { CPANEL_INACTIVE, removalFacts } from '@/lib/console/services/accounts';
-import { suspensionFacts } from '@/lib/console/services/hosting-suspension';
-import { ResumeAccountButton } from '@/components/services/ResumeAccountButton';
+import { stopFacts } from '@/lib/console/services/service-stop';
+import { ResumeServiceButton } from '@/components/services/ResumeServiceButton';
 import { ActivityFeed } from '@/components/console/ActivityFeed';
 import { Callout } from '@/components/console/Callout';
 import { ForgetParams } from '@/components/console/ForgetParams';
@@ -73,7 +73,7 @@ export default async function ServicePage({
   const [activity, removal, suspension] = await Promise.all([
     activityFor(staff, [row.id], 60),
     owner && row.isActive ? removalFacts(staff, row.id) : null,
-    account && row.isActive && (account.status === 'active' || account.status === 'suspended') ? suspensionFacts(row.id, now) : null,
+    account && row.isActive && (account.status === 'active' || account.status === 'suspended') ? stopFacts(row.id, now) : null,
   ]);
   const seesFees = can(staff, 'fees') || can(staff, 'invoices');
   const fee = row.lineItem;
@@ -305,8 +305,9 @@ export default async function ServicePage({
           title={account.suspendedAt ? `Suspended since ${formatShortDate(account.suspendedAt)}.` : 'Suspended.'}
           action={
             owner && row.isActive ? (
-              <ResumeAccountButton
+              <ResumeServiceButton
                 serviceId={row.id}
+                label="Resume the account"
                 waiting={live && !live.ok ? 'The hosting server is not answering the console just now, so this waits until it does.' : null}
               />
             ) : undefined
@@ -315,7 +316,7 @@ export default async function ServicePage({
           The website and its mail are stopped. Nothing on the account is deleted.
           {suspension?.paidSince
             ? ` A payment on ${suspension.paidSince.invoiceNumber} was recorded on ${formatShortDate(suspension.paidSince.receivedAt)}, after the suspension.`
-            : suspension?.account?.suspendedAt
+            : suspension?.stoppedAt
               ? ' No payment has been recorded since.'
               : ''}
           {!owner && ' Only an owner can resume it.'}

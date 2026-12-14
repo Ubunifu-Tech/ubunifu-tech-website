@@ -17,7 +17,8 @@ import {
   unlinkedAccounts,
 } from '@/lib/console/services/accounts';
 import { createDomainService } from '@/lib/console/services/domains';
-import { resumeHostingAccount, suspendHostingAccount } from '@/lib/console/services/hosting-suspension';
+import { unlinkWebsite } from '@/lib/console/services/apps';
+import { resumeService, stopService } from '@/lib/console/services/service-stop';
 import {
   addMailbox,
   changeMailboxSize,
@@ -140,30 +141,42 @@ export async function removeWholeService(_previous: FormState, formData: FormDat
 }
 
 /**
- * Suspend and Resume, for owners. The rule is checked again in the service;
- * the invoices and receipts that offer Resume read the same state.
+ * Stop and Resume (Suspend and Resume for an account), for owners. The rule
+ * is checked again in the service; the invoices and receipts that offer
+ * Resume read the same state.
  */
 function refreshMoney(serviceId: string) {
   refresh(serviceId);
   revalidatePath('/admin/invoices/[number]', 'page');
   revalidatePath('/admin/receipts/[number]', 'page');
+  revalidatePath('/admin/projects/[slug]', 'page');
   revalidatePath('/admin');
 }
 
-export async function suspendAccount(_previous: FormState, formData: FormData): Promise<FormState> {
+/** Unlink a website from its Vercel project. Nothing changes on Vercel. */
+export async function unlinkWebsiteAction(_previous: FormState, formData: FormData): Promise<FormState> {
   const staff = await staffForAction();
   if (!staff) return signedOut;
   const serviceId = formText(formData, 'serviceId');
-  const result = await suspendHostingAccount({ staff, serviceId });
+  const result = await unlinkWebsite({ staff, serviceId });
+  if (result.ok) refresh(serviceId);
+  return said(result);
+}
+
+export async function stopServiceAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const staff = await staffForAction();
+  if (!staff) return signedOut;
+  const serviceId = formText(formData, 'serviceId');
+  const result = await stopService({ staff, serviceId });
   if (result.ok) refreshMoney(serviceId);
   return said(result);
 }
 
-export async function resumeAccount(_previous: FormState, formData: FormData): Promise<FormState> {
+export async function resumeServiceAction(_previous: FormState, formData: FormData): Promise<FormState> {
   const staff = await staffForAction();
   if (!staff) return signedOut;
   const serviceId = formText(formData, 'serviceId');
-  const result = await resumeHostingAccount({ staff, serviceId });
+  const result = await resumeService({ staff, serviceId });
   if (result.ok) refreshMoney(serviceId);
   return said(result);
 }

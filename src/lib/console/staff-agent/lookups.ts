@@ -160,9 +160,18 @@ export const getProject: AgentTool<StaffContext> = {
           summary: true,
           startDate: true,
           targetDate: true,
-          vercelProjectId: true,
-          vercelProjectName: true,
-          hostingPausedAt: true,
+          // The websites on Vercel this project has, read straight from the rows: the assistants import no service.
+          managedServices: {
+            where: { isActive: true, kind: { in: ['website', 'app'] } },
+            orderBy: { createdAt: 'asc' },
+            select: {
+              label: true,
+              hostedApps: {
+                where: { status: { not: 'removed' }, platform: 'vercel' },
+                select: { name: true, externalId: true, status: true, stoppedAt: true },
+              },
+            },
+          },
           owner: { select: { name: true } },
           client: { select: { name: true, slug: true } },
           lineItems: {
@@ -186,6 +195,7 @@ export const getProject: AgentTool<StaffContext> = {
     if (!project) return { result: `There is no project "${name}". Search with find_records.`, done: false };
 
     const money = (minor: number) => formatMoney(minor, project.currency);
+    const websites = project.managedServices.flatMap((service) => service.hostedApps);
     const fees = !seesFees
       ? "Not shown: this person's role does not include fees."
       : project.lineItems
@@ -239,11 +249,15 @@ For ${project.client.name} (page /clients/${project.client.slug}). Page: /projec
 Stage: ${STAFF_LABEL[project.status]}. Currency: ${project.currency}. Led by ${project.owner?.name ?? 'nobody yet'}.
 Starts ${project.startDate ? formatDate(project.startDate) : 'not set'}, target ${project.targetDate ? formatDate(project.targetDate) : 'not set'}.
 Hosting: ${
-        !project.vercelProjectId
+        websites.length === 0
           ? 'no Vercel project linked'
-          : `${project.vercelProjectName ?? project.vercelProjectId} on Vercel, ${
-              project.hostingPausedAt ? `paused since ${formatDate(project.hostingPausedAt)}` : 'serving'
-            }`
+          : websites
+              .map((part) =>
+                `${part.name ?? part.externalId} on Vercel, ${
+                  part.status === 'stopped' ? `paused since ${part.stoppedAt ? formatDate(part.stoppedAt) : 'a while'}` : 'serving'
+                }`,
+              )
+              .join('; ')
       }.
 ${project.summary ? `About: ${project.summary}\n` : ''}
 FEES

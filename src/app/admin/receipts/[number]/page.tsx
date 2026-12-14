@@ -1,5 +1,4 @@
-import { HostingPaused } from '@/components/console/HostingPaused';
-import { AccountSuspended } from '@/components/services/AccountSuspended';
+import { ServiceStopped } from '@/components/services/ServiceStopped';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
@@ -117,15 +116,15 @@ export default async function ReceiptPage({ params }: { params: Promise<{ number
         </div>
       </div>
 
-      {/* A payment is the usual reason to bring a paused site back. */}
-      {invoice.project && !invoice.project.deletedAt && !invoice.client.deletedAt && (
+      {/* A payment is the usual reason to bring a stopped service back. */}
+      {!invoice.client.deletedAt && !invoice.project?.deletedAt && (
         <div className={sheet.noPrint}>
-          <HostingPaused projectId={invoice.project.id} owner={staff.role === 'owner'} onlyAfterPayment />
-        </div>
-      )}
-      {!invoice.client.deletedAt && can(staff, 'services') && (
-        <div className={sheet.noPrint}>
-          <AccountSuspended invoiceNumber={invoice.number} owner={staff.role === 'owner'} onlyAfterPayment />
+          <ServiceStopped
+            invoiceNumber={invoice.number}
+            owner={staff.role === 'owner'}
+            seesServices={can(staff, 'services')}
+            onlyAfterPayment
+          />
         </div>
       )}
 

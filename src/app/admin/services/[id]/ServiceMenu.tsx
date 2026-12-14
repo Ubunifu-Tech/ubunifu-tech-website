@@ -11,7 +11,7 @@ import {
   loadPlans,
   removeWholeService,
   retryAccount,
-  suspendAccount,
+  stopServiceAction,
   setClientMayManage,
   type FormState,
 } from '../actions';
@@ -60,7 +60,7 @@ export function ServiceMenu({
   const [removeState, removeAction, removing] = useActionState(removeWholeService, IDLE);
   const [suspendState, suspendAction, suspending] = useActionState(
     async (previous: FormState, formData: FormData) => {
-      const result = await suspendAccount(previous, formData);
+      const result = await stopServiceAction(previous, formData);
       if (result.status === 'done') setMode('menu');
       return result;
     },

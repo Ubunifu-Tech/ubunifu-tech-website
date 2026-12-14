@@ -629,6 +629,56 @@ export function hostingSuspensionEmail(input: {
 }
 
 /**
+ * To a client's main contact when we stop their website for an unpaid
+ * invoice, and when we bring it back. As hostingSuspensionEmail: what
+ * stopped, that nothing is deleted, and the invoice that brings it back.
+ * Nothing of where it runs: no platform, no project name, no id.
+ */
+export function websiteStoppedEmail(input: {
+  name: string;
+  /** The service's name, as the client knows the website. */
+  site: string;
+  change: 'stopped' | 'resumed';
+  invoice: { number: string; outstanding: string | null } | null;
+  url: string;
+}): string {
+  const name = escapeHtml(input.name.split(' ')[0] ?? input.name);
+  const site = `<strong style="color:#1D1B22;">${escapeHtml(input.site)}</strong>`;
+  const invoice = input.invoice ? `<strong style="color:#1D1B22;">${escapeHtml(input.invoice.number)}</strong>` : null;
+  const owed = input.invoice?.outstanding ? ` (${escapeHtml(input.invoice.outstanding)} still to pay)` : '';
+
+  const body =
+    input.change === 'stopped'
+      ? `
+    <h1 style="margin:0 0 14px;font-size:22px;font-weight:800;letter-spacing:-0.02em;color:#1D1B22;">Your website is stopped</h1>
+    <p style="margin:0 0 18px;color:#4A4753;font-size:15px;line-height:1.7;">
+      Hello ${name}. We have stopped your website ${site}${invoice ? ` because invoice ${invoice}${owed} is still unpaid` : ' for an unpaid invoice'}.
+      Visitors see that it is unavailable until it is resumed.
+    </p>
+    <p style="margin:0 0 18px;color:#4A4753;font-size:15px;line-height:1.7;">
+      Nothing has been deleted. Once we have recorded your payment, we will bring it back and tell you.
+    </p>
+    <p style="margin:0 0 24px;color:#4A4753;font-size:15px;line-height:1.7;">
+      If you have already paid, or think this is a mistake, reply to this email and we will look at it straight away.
+    </p>
+    ${button(input.url, invoice ? 'View the invoice' : 'Open your portal')}`
+      : `
+    <h1 style="margin:0 0 14px;font-size:22px;font-weight:800;letter-spacing:-0.02em;color:#1D1B22;">Your website is back</h1>
+    <p style="margin:0 0 18px;color:#4A4753;font-size:15px;line-height:1.7;">
+      Hello ${name}. Your website ${site} is working again, as it was before it was stopped.
+    </p>
+    <p style="margin:0 0 24px;color:#4A4753;font-size:15px;line-height:1.7;">
+      If anything does not work as it did, reply to this email and we will put it right.
+    </p>
+    ${button(input.url, 'See your services')}`;
+
+  return shell(
+    input.change === 'stopped' ? `Your website ${input.site} is stopped.` : `Your website ${input.site} is working again.`,
+    body,
+  );
+}
+
+/**
  * To a client's main contact, from the daily run: an invoice is overdue, and
  * what stops if it stays unpaid, from which day. Plain words, the amount and
  * the invoice in the body, and a way to say "I have paid" by replying.

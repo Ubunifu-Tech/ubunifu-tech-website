@@ -60,10 +60,9 @@ import { ShareLink } from '@/components/console/ShareLink';
 import { EarlierRounds, ReviewRound } from '@/components/console/ReviewRound';
 import { REVIEWABLE } from '@/lib/console/reviews';
 import { emailedAddresses } from '@/lib/console/updates';
-import { Hosting } from './Hosting';
-import { hostingFacts } from '@/lib/console/services/hosting';
-import { suspendNoticeWords } from '@/lib/console/hosting-rules';
-import { vercelConfigured } from '@/lib/console/integrations/vercel';
+import { projectServices } from '@/lib/console/services/managed-services';
+import { SERVICE_KIND_LABEL } from '@/lib/console/service-rules';
+import { ServiceStatus } from '@/components/services/ServiceStatus';
 import { ProjectDocuments } from '../../documents/ProjectDocuments';
 import { currencyLabel } from '@/lib/console/currencies';
 import styles from '../../Admin.module.css';
@@ -582,26 +581,9 @@ export default async function ProjectPage({
       .map((contact) => contact.id),
   );
 
-  // Where the site is hosted and whether it can be paused, for the overview.
-  const [hosting, mailAccounts] =
-    tab === 'overview'
-      ? await Promise.all([
-          hostingFacts(project.id, now),
-          // The client's hosting and email accounts on our server: a different
-          // thing from the Vercel project below, and named beside it so the two
-          // are not mistaken for each other.
-          db.managedService.findMany({
-            where: {
-              clientId: project.client.id,
-              isActive: true,
-              kind: { in: ['hosting', 'email'] },
-              hostingAccount: { status: { not: 'removed' } },
-            },
-            orderBy: { createdAt: 'asc' },
-            select: { id: true, kind: true, label: true, identifier: true, hostingAccount: { select: { domain: true } } },
-          }),
-        ])
-      : [null, []];
+  // The services this project has, one line each, for the overview.
+  const projectServiceRows = tab === 'overview' ? await projectServices(project.id, now) : [];
+  const seesServices = can(staff, 'services');
 
   const href = (key: Tab) =>
     key === 'overview' ? `/projects/${project.slug}` : `/projects/${project.slug}?tab=${key}`;
@@ -1005,48 +987,59 @@ export default async function ProjectPage({
               </dl>
             </section>
 
-            {hosting && (
-              <Hosting
-                projectId={project.id}
-                owner={staff.role === 'owner'}
-                configured={vercelConfigured()}
-                link={
-                  hosting.project.vercelProjectId
-                    ? { id: hosting.project.vercelProjectId, name: hosting.project.vercelProjectName }
-                    : null
-                }
-                pausedOn={
-                  hosting.project.hostingPausedAt
-                    ? formatShortDate(hosting.project.hostingPausedAt)
-                    : null
-                }
-                pause={
-                  hosting.standing.allowed
-                    ? {
-                        allowed: true,
-                        invoiceNumber: hosting.standing.invoice.number,
-                        dueOn: formatShortDate(hosting.standing.invoice.dueAt),
-                        noticeOn: formatShortDate(hosting.standing.notice.givenAt),
-                      }
-                    : { allowed: false, reason: hosting.standing.reason }
-                }
-                accounts={mailAccounts.map((service) => ({
-                  id: service.id,
-                  name: service.hostingAccount?.domain ?? service.identifier ?? service.label,
-                  kind: service.kind === 'email' ? 'email' : 'hosting',
-                }))}
-                seesServices={can(staff, 'services')}
-                clientName={project.client.name}
-                noticeWords={suspendNoticeWords(hosting.notice)}
-                paidSince={
-                  hosting.paidSince
-                    ? {
-                        on: formatShortDate(hosting.paidSince.receivedAt),
-                        invoiceNumber: hosting.paidSince.invoiceNumber,
-                      }
-                    : null
-                }
-              />
+            {(projectServiceRows.length > 0 || seesServices) && (
+              <div className={table.frame}>
+                <div className={table.toolbar}>
+                  <div className={table.toolbarText}>
+                    <h2 className={table.title}>Services</h2>
+                  </div>
+                  {seesServices && (
+                    <div className={table.toolbarActions}>
+                      <Link href={`/services/new?client=${project.client.slug}`} className={table.action}>
+                        Add a service
+                      </Link>
+                    </div>
+                  )}
+                </div>
+                {projectServiceRows.length === 0 ? (
+                  <div className={styles.frameForm}>
+                    <p className={styles.note}>Nothing we run for {project.client.name} is tied to this project yet.</p>
+                  </div>
+                ) : (
+                  <div className={table.scroll}>
+                    <table className={table.table}>
+                      <thead>
+                        <tr>
+                          <th className={table.th} scope="col">Service</th>
+                          <th className={`${table.th} ${table.deskOnly}`} scope="col">Kind</th>
+                          <th className={table.th} scope="col">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {projectServiceRows.map((service) => (
+                          <tr key={service.id} className={table.tr}>
+                            <td className={`${table.td} ${table.primary}`}>
+                              {seesServices ? (
+                                <Link href={`/services/${service.id}`} className={table.link}>
+                                  {service.label}
+                                </Link>
+                              ) : (
+                                service.label
+                              )}
+                            </td>
+                            <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
+                              {SERVICE_KIND_LABEL[service.kind] ?? service.kind}
+                            </td>
+                            <td className={table.td}>
+                              <ServiceStatus state={service.state} />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
             )}
 
             <section className={forms.card}>

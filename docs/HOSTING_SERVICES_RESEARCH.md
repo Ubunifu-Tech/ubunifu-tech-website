@@ -13,6 +13,9 @@ and how far to trust it.
   4 and 5 come from search-result summaries of those pages. Every figure
   there needs checking on the provider's site before money is spent. Where a
   figure came only from a third party, it says so.
+- **Route Africa (in section 3) is the exception: first-hand.** Its reseller
+  hosting page for Tanzania was opened in a browser on 15 December 2026.
+  Nothing else on its site was read, and nothing was asked of it.
 - **The cPanel API reference (section 7) is first-hand.** It was read from
   cPanel's published API description, version 11.138. It has not been run
   against a live server. cPanel documents only successful answers; how an
@@ -94,6 +97,7 @@ for root only.
 | Krystal | UK | 25 accounts, 25 GB, £19.99 | Help pages describe a password, not a token | |
 | Truehost | Kenya claimed | 20 accounts, KSh 1,500 | Weak | |
 | Tanzanian hosts (DUHosting, Hostraha, NetPOA, Sakurahost, Zesha) | not found | from about TZS 40,000 a month | No evidence | Worth asking; none documents its API access. |
+| Route Africa | Not stated on its page; sells in Tanzania with a Tanzanian phone number | Any number of accounts, 15 GB, TZS 20,900 a month; 50 GB for TZS 30,000 | No evidence: the page does not mention the API | Read first-hand. Priced in TZS and paid by mobile money or card. See "Route Africa" below. |
 
 No host was found to document `Create User Session` for resellers. It has to
 be asked and then tried.
@@ -102,11 +106,62 @@ Distance matters for a WordPress site read in Dar es Salaam. One published
 measurement puts Johannesburg to Dar es Salaam at 45 ms and Johannesburg to
 London at 158 ms. No figure for Dar es Salaam to Europe was found.
 
+### Route Africa
+
+Added 15 December 2026, from `routeafrica.net/tz/reseller-hosting/`. The
+prices are loaded into the page from its billing system, so they are what a
+browser showed that day and not text in the page.
+
+| Plan | Storage | TZS a month | WHMCS licence |
+|---|---|---|---|
+| Starter | 15 GB | 20,900 | No |
+| Starter Lite | 50 GB | 30,000 | Yes |
+| Standard | 100 GB | 37,500 | Yes |
+| Standard Pro | 200 GB | 55,000 | Yes |
+| Business | 300 GB | 80,000 | Yes |
+
+What the page says of every plan:
+
+- WHM and cPanel, with any number of cPanel accounts: storage is the only
+  limit. "Unlimited" bandwidth, email accounts and subdomains.
+- "Set your own nameservers. Your clients see your brand".
+- Free SSL certificates. Node.js, Python, PHP 8.x, SSH, Git and a terminal
+  in cPanel.
+- Billed monthly, quarterly, half-yearly or yearly, in TZS, by M-Pesa, Tigo
+  Pesa, Airtel Money, HaloPesa, Visa or Mastercard.
+- "24/7 ticket & email support".
+
+Three things it gives away work only inside WHMCS, which the plan does not
+use: the WHMCS licence itself, a module for reselling domains (`.co.tz`
+among them, "at wholesale prices") and a mobile-money gateway it calls
+RaPESA. Whether domains can be resold through an API without WHMCS is a
+question for section 5.
+
+What the page does not say, which is everything that decides it:
+
+- Whether a reseller may make API tokens, or is granted Create User Session
+  (questions 1 and 2).
+- Where the servers are (question 4).
+- How much mail a domain may send, and whether outbound mail is filtered
+  (question 5). "Unlimited" email on a 15 GB shared plan is the claim to
+  test hardest, since a shared sending address is the main risk to business
+  email.
+- Backups (question 6), CloudLinux and LiteSpeed (question 7), an uptime
+  figure, and a refund period. A refund policy is linked in its footer and
+  was not read.
+
+Two places where the page disagrees with itself: the plans say "SSD" and the
+text below them "NVMe"; and the Starter plan lists the domain module and the
+gateway as free while one answer in its questions says they start from
+Starter Lite.
+
 ### Recommendation
 
-1. Write to **HostAfrica** and **domains.co.za** with the questions below.
-   Take whichever confirms both privileges in writing. Both are in
-   Johannesburg.
+1. Write to **HostAfrica**, **domains.co.za** and **Route Africa** with the
+   questions below. Take whichever confirms both privileges in writing. The
+   first two are in Johannesburg. Route Africa is the cheapest in the table,
+   has no limit on accounts and is paid in TZS, and does not say where its
+   servers are.
 2. If neither will, **Verpex** or **Brixly**: tokens are documented, the
    server is further away.
 3. If no host grants sessions and Open cPanel matters, a **small managed

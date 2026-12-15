@@ -5,11 +5,13 @@ import { activityFor } from '@/lib/console/activity';
 import { BILLING } from '@/lib/console/fee-labels';
 import { controlPanelSignIn, mailNames, protectedDomains, PROVIDER_PROBLEM } from '@/lib/console/integrations';
 import type { ProviderProblem } from '@/lib/console/integrations/types';
+import type { ServiceState } from '@/lib/console/service-rules';
 import { formatMoney, formatShortDate, formatTime } from '@/lib/console/money';
 import { formatMegabytes, isProtectedDomain, NOT_ON_SERVER, PROTECTED_DOMAIN, SERVICE_KIND_LABEL, storageWords } from '@/lib/console/service-rules';
-import { CPANEL_INACTIVE, removalFacts, serviceDetail } from '@/lib/console/services/managed-services';
-import { suspensionFacts } from '@/lib/console/services/hosting-suspension';
-import { ResumeAccountButton } from '@/components/services/ResumeAccountButton';
+import { PLATFORM_LABEL, runsOn, serviceDetail } from '@/lib/console/services/managed-services';
+import { CPANEL_INACTIVE, removalFacts } from '@/lib/console/services/accounts';
+import { stopFacts } from '@/lib/console/services/service-stop';
+import { ResumeServiceButton } from '@/components/services/ResumeServiceButton';
 import { ActivityFeed } from '@/components/console/ActivityFeed';
 import { Callout } from '@/components/console/Callout';
 import { ForgetParams } from '@/components/console/ForgetParams';
@@ -38,6 +40,16 @@ function asOf(at: Date | null): string {
   if (!at) return 'never';
   return at.toDateString() === new Date().toDateString() ? formatTime(at) : `${formatShortDate(at)}, ${formatTime(at)}`;
 }
+
+/** A part of a website, in the words its row in Parts uses. */
+const PART_STATE: Record<string, Pick<ServiceState, 'word' | 'tone'>> = {
+  provisioning: { word: 'Being set up', tone: 'live' },
+  active: { word: 'Running', tone: 'good' },
+  stopped: { word: 'Stopped', tone: 'bad' },
+  failed: { word: 'Could not be set up', tone: 'bad' },
+  removed: { word: 'Removed', tone: 'neutral' },
+};
+const PART_ROLE: Record<string, string> = { site: 'The site', server: 'Server', database: 'Database' };
 
 /** Why Open cPanel came back here, said in a sentence. */
 function cpanelProblem(code: string): string | null {
@@ -69,11 +81,15 @@ export default async function ServicePage({
   const { row, live, state } = detail;
   const account = row.hostingAccount;
   const owner = staff.role === 'owner';
+  const isApp = row.kind === 'website' || row.kind === 'app';
   const [activity, removal, suspension] = await Promise.all([
     activityFor(staff, [row.id], 60),
     owner && row.isActive ? removalFacts(staff, row.id) : null,
-    account && row.isActive && (account.status === 'active' || account.status === 'suspended') ? suspensionFacts(row.id, now) : null,
+    (account && row.isActive && (account.status === 'active' || account.status === 'suspended')) || (isApp && row.isActive)
+      ? stopFacts(row.id, now)
+      : null,
   ]);
+  const parts = row.hostedApps;
   const seesFees = can(staff, 'fees') || can(staff, 'invoices');
   const fee = row.lineItem;
   const name = account?.domain ?? row.identifier ?? row.label;
@@ -104,6 +120,22 @@ export default async function ServicePage({
     },
     { label: 'Kind', value: SERVICE_KIND_LABEL[row.kind] ?? row.kind },
   ];
+  if (isApp) {
+    facts.push(
+      {
+        label: 'Project',
+        value:
+          row.project && !row.project.deletedAt ? (
+            <Link href={`/projects/${row.project.slug}`} className={styles.inlineLink}>
+              {row.project.name}
+            </Link>
+          ) : (
+            'None'
+          ),
+      },
+      { label: 'Runs on', value: runsOn(row) ?? 'Nothing linked' },
+    );
+  }
   if (account) {
     facts.push(
       { label: 'Domain', value: account.domain },
@@ -169,6 +201,23 @@ export default async function ServicePage({
           }
         : { allowed: false, why: standing.reason }
       : null;
+  // Stop, for an owner while a website runs: the rule's answer, and what stopping does.
+  const stopOffer: SuspendOffer | null =
+    owner && isApp && row.isActive && suspension && !suspension.stopped && parts.length > 0
+      ? suspension.standing.allowed
+        ? {
+            allowed: true,
+            why: `${suspension.standing.invoice.number} has been overdue since ${formatShortDate(suspension.standing.invoice.dueAt)}, and the client was given notice on ${formatShortDate(suspension.standing.notice.givenAt)}.`,
+            consequences: [
+              `${row.label} stops on ${runsOn(row) ?? 'its platform'}: visitors see that it is unavailable until it is resumed.`,
+              'Nothing is deleted. Resume brings it back as it was.',
+              `The client’s main contact is emailed that it is stopped, with ${suspension.standing.invoice.number} to pay.`,
+              'It is recorded in Activity under your name.',
+            ],
+          }
+        : { allowed: false, why: suspension.standing.reason }
+      : null;
+  const websiteStopped = isApp && suspension?.stopped ? suspension : null;
   const limit = answered ? live.account.mailboxLimit : (account?.mailboxLimit ?? null);
   const counted =
     mailboxCount === null
@@ -236,7 +285,21 @@ export default async function ServicePage({
                 canChangePlan={usable ? null : (waiting ?? 'The server did not answer.')}
                 selfService={row.selfService}
                 canSelfService={Boolean(account)}
-                suspend={suspend}
+                suspend={isApp ? stopOffer : suspend}
+                stopWord={isApp ? 'Stop' : 'Suspend'}
+                resumable={owner && Boolean(websiteStopped)}
+                unlink={
+                  isApp
+                    ? {
+                        platform: runsOn(row) ?? 'the platform',
+                        blocked: websiteStopped
+                          ? 'It is stopped. Resume it before unlinking it.'
+                          : row.isBilled && fee
+                            ? `${fee.label} still bills this service. Pause or cancel that fee on its project’s Fees tab first.`
+                            : null,
+                      }
+                    : null
+                }
                 removal={
                   removal
                     ? {
@@ -270,8 +333,23 @@ export default async function ServicePage({
       )}
 
       {!row.isActive && (
-        <Callout kind="info" title="This service was removed.">
+        <Callout kind="info" title={isApp ? 'This website was unlinked.' : 'This service was removed.'}>
           It is kept here for its history.
+        </Callout>
+      )}
+
+      {websiteStopped && (
+        <Callout
+          kind="bad"
+          title={websiteStopped.stoppedAt ? `Stopped since ${formatShortDate(websiteStopped.stoppedAt)}.` : 'Stopped.'}
+          action={owner ? <ResumeServiceButton serviceId={row.id} label="Resume the website" /> : undefined}
+        >
+          {websiteStopped.stoppedReason ? `${websiteStopped.stoppedReason}. ` : ''}
+          Visitors see that it is unavailable. Nothing is deleted.
+          {websiteStopped.paidSince
+            ? ` A payment on ${websiteStopped.paidSince.invoiceNumber} was recorded on ${formatShortDate(websiteStopped.paidSince.receivedAt)}, after it was stopped.`
+            : ' No payment has been recorded since.'}
+          {!owner && ' Only an owner can resume it.'}
         </Callout>
       )}
 
@@ -304,8 +382,9 @@ export default async function ServicePage({
           title={account.suspendedAt ? `Suspended since ${formatShortDate(account.suspendedAt)}.` : 'Suspended.'}
           action={
             owner && row.isActive ? (
-              <ResumeAccountButton
+              <ResumeServiceButton
                 serviceId={row.id}
+                label="Resume the account"
                 waiting={live && !live.ok ? 'The hosting server is not answering the console just now, so this waits until it does.' : null}
               />
             ) : undefined
@@ -314,7 +393,7 @@ export default async function ServicePage({
           The website and its mail are stopped. Nothing on the account is deleted.
           {suspension?.paidSince
             ? ` A payment on ${suspension.paidSince.invoiceNumber} was recorded on ${formatShortDate(suspension.paidSince.receivedAt)}, after the suspension.`
-            : suspension?.account?.suspendedAt
+            : suspension?.stoppedAt
               ? ' No payment has been recorded since.'
               : ''}
           {!owner && ' Only an owner can resume it.'}
@@ -329,6 +408,61 @@ export default async function ServicePage({
       )}
 
       <div className={styles.stack}>
+        {isApp && (
+          <div className={table.frame}>
+            <div className={table.toolbar}>
+              <div className={table.toolbarText}>
+                <h2 className={table.title}>Parts</h2>
+                <span className={table.count}>
+                  {parts.length} {parts.length === 1 ? 'part' : 'parts'}
+                </span>
+              </div>
+            </div>
+            {parts.length === 0 ? (
+              <div className={styles.frameForm}>
+                <p className={styles.note}>Nothing on a platform is linked to it now.</p>
+              </div>
+            ) : (
+              <div className={table.scroll}>
+                <table className={table.table}>
+                  <thead>
+                    <tr>
+                      <th className={table.th} scope="col">Part</th>
+                      <th className={`${table.th} ${table.deskOnly}`} scope="col">Runs on</th>
+                      <th className={table.th} scope="col">State</th>
+                      <th className={`${table.th} ${table.deskOnly}`} scope="col">Address</th>
+                      <th className={`${table.th} ${table.deskOnly}`} scope="col">Last update</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {parts.map((part) => (
+                      <tr key={part.id} className={table.tr}>
+                        <td className={`${table.td} ${table.primary}`}>
+                          {part.name}
+                          <span className={table.sub}>
+                            {PART_ROLE[part.role] ?? part.role}, {part.externalId}
+                          </span>
+                          <span className={`${table.sub} ${table.phoneOnly}`}>{PLATFORM_LABEL[part.platform] ?? part.platform}</span>
+                        </td>
+                        <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>{PLATFORM_LABEL[part.platform] ?? part.platform}</td>
+                        <td className={table.td}>
+                          <ServiceStatus state={PART_STATE[part.status] ?? { word: part.status, tone: 'neutral' }} />
+                        </td>
+                        <td className={`${table.td} ${table.deskOnly}`}>
+                          {part.address ?? <span className={table.muted}>Not read yet</span>}
+                        </td>
+                        <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
+                          {part.lastDeployAt ? formatShortDate(part.lastDeployAt) : <span className={table.muted}>Not read yet</span>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
         <div className={table.frame}>
           <div className={table.toolbar}>
             <div className={table.toolbarText}>
@@ -347,8 +481,8 @@ export default async function ServicePage({
             <div className={styles.frameForm}>
               <p className={styles.note}>
                 This is a cPanel account on our hosting server: its mailboxes, and any PHP or WordPress site on it.
-                Suspending it stops all of them. A site we host on Vercel is not part of it, and is paused from the
-                Hosting section on its project’s page.
+                Suspending it stops all of them. A site we run on Vercel is not part of it: it is a website service of
+                its own, stopped from its own page.
               </p>
             </div>
           )}

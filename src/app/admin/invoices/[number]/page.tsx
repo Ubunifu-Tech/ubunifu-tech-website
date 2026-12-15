@@ -3,8 +3,7 @@ import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
 import { can, requirePermission } from '@/lib/console/auth';
 import { Callout } from '@/components/console/Callout';
-import { HostingPaused } from '@/components/console/HostingPaused';
-import { AccountSuspended } from '@/components/services/AccountSuspended';
+import { ServiceStopped } from '@/components/services/ServiceStopped';
 import { isOverdue, noticeChannelLabel, suspendNoticeWords } from '@/lib/console/hosting-rules';
 import { suspensionNotice } from '@/lib/console/services/notice-settings';
 import { activityFor } from '@/lib/console/activity';
@@ -265,12 +264,8 @@ export default async function InvoicePage({
         </Callout>
       )}
 
-      {!removedAt && invoice.project && (
-        <HostingPaused projectId={invoice.project.id} owner={staff.role === 'owner'} />
-      )}
-
-      {!removedAt && can(staff, 'services') && (
-        <AccountSuspended invoiceNumber={invoice.number} owner={staff.role === 'owner'} />
+      {!removedAt && (
+        <ServiceStopped invoiceNumber={invoice.number} owner={staff.role === 'owner'} seesServices={can(staff, 'services')} />
       )}
 
       <Figures

@@ -705,6 +705,8 @@ await (async () => {
     return;
   }
   const managed = await import('../src/lib/console/services/managed-services');
+  const accounts = await import('../src/lib/console/services/accounts');
+  const domains = await import('../src/lib/console/services/domains');
   const mailboxes = await import('../src/lib/console/services/mailboxes');
   const { PERMISSION_KEYS } = await import('../src/lib/console/permissions');
 
@@ -751,21 +753,21 @@ await (async () => {
 
     // Without the permission, nothing at all.
     expect('console: a member cannot list services', await managed.listServices(member, { view: 'all', query: '' }), null);
-    expect('console: nor create one', (await managed.createHostingService({ ...base, staff: member, kind: 'hosting', domain, plan: 'ubunifu_site', username: tag.slice(0, 8), contactEmail: 'a@check.example', later })).ok, false);
-    expect('console: nor link one', (await managed.linkHostingService({ ...base, staff: member, kind: 'hosting', username: 'pwanilod' })).ok, false);
+    expect('console: nor create one', (await accounts.createHostingService({ ...base, staff: member, kind: 'hosting', domain, plan: 'ubunifu_site', username: tag.slice(0, 8), contactEmail: 'a@check.example', later })).ok, false);
+    expect('console: nor link one', (await accounts.linkHostingService({ ...base, staff: member, kind: 'hosting', username: 'pwanilod' })).ok, false);
     expect('console: nothing was written for them', await db.managedService.count({ where: { clientId: client.id } }), 0);
 
     // Nothing on a protected domain.
-    const guardedTry = await managed.createHostingService({ ...base, staff: admin, kind: 'hosting', domain: 'shop.ubunifutech.com', plan: 'ubunifu_site', username: 'shopubun', contactEmail: 'a@check.example', later });
+    const guardedTry = await accounts.createHostingService({ ...base, staff: admin, kind: 'hosting', domain: 'shop.ubunifutech.com', plan: 'ubunifu_site', username: 'shopubun', contactEmail: 'a@check.example', later });
     expect('console: no account on our own domain', [guardedTry.ok, guardedTry.ok ? '' : guardedTry.message], [false, rules.PROTECTED_DOMAIN]);
     await server.createAccount({ username: 'ourshop', domain: 'shop.ubunifutech.com', plan: 'ubunifu_site', contactEmail: 'a@check.example' });
-    expect('console: an account on our domain cannot be linked', (await managed.linkHostingService({ ...base, staff: admin, kind: 'hosting', username: 'ourshop' })).ok, false);
-    expect('console: nor is it offered for linking', ((await managed.unlinkedAccounts(admin)) as { accounts?: { username: string }[] }).accounts?.some((account) => account.username === 'ourshop'), false);
+    expect('console: an account on our domain cannot be linked', (await accounts.linkHostingService({ ...base, staff: admin, kind: 'hosting', username: 'ourshop' })).ok, false);
+    expect('console: nor is it offered for linking', ((await accounts.unlinkedAccounts(admin)) as { accounts?: { username: string }[] }).accounts?.some((account) => account.username === 'ourshop'), false);
     expect('console: nothing was written for it', await db.managedService.count({ where: { clientId: client.id } }), 0);
 
     // Create, then the call to the server once the answer has gone back.
     const username = `c${tag}`.slice(0, 8);
-    const made = await managed.createHostingService({ ...base, staff: admin, kind: 'hosting', domain, plan: 'ubunifu_site', username, contactEmail: 'office@check.example', later });
+    const made = await accounts.createHostingService({ ...base, staff: admin, kind: 'hosting', domain, plan: 'ubunifu_site', username, contactEmail: 'office@check.example', later });
     expect('console: an admin creates an account', made.ok, true);
     if (!made.ok) throw new Error(made.message);
     serviceIds.push(made.serviceId);
@@ -773,7 +775,7 @@ await (async () => {
     await settle();
     expect('console: and active once the server answered', (await db.hostingAccount.findUnique({ where: { managedServiceId: made.serviceId }, select: { status: true } }))?.status, 'active');
     expect('console: it is on the server', (await server.getAccount(username)).ok, true);
-    expect('console: the same domain again is refused', (await managed.createHostingService({ ...base, staff: admin, kind: 'email', domain, plan: 'ubunifu_site', username: 'other123', contactEmail: 'a@check.example', later })).ok, false);
+    expect('console: the same domain again is refused', (await accounts.createHostingService({ ...base, staff: admin, kind: 'email', domain, plan: 'ubunifu_site', username: 'other123', contactEmail: 'a@check.example', later })).ok, false);
 
     // Mailboxes, by someone without the permission.
     expect('mailbox: a member cannot add one', (await mailboxes.addMailbox({ staff: member, serviceId: made.serviceId, name: 'sneak', domain, sizeMb: 1024, forWhom: '' })).ok, false);
@@ -804,31 +806,31 @@ await (async () => {
     expect('mailbox: the page reads no password back', passwords.some((password) => JSON.stringify(detail).includes(password)), false);
 
     // Plan, client management, cPanel.
-    expect('service: a member cannot change the plan', (await managed.changeHostingPlan({ staff: member, serviceId: made.serviceId, plan: 'ubunifu_business' })).ok, false);
-    expect('service: a plan the server does not have is refused', (await managed.changeHostingPlan({ staff: admin, serviceId: made.serviceId, plan: 'no_such_plan' })).ok, false);
-    expect('service: plan changed', (await managed.changeHostingPlan({ staff: admin, serviceId: made.serviceId, plan: 'ubunifu_business' })).ok, true);
+    expect('service: a member cannot change the plan', (await accounts.changeHostingPlan({ staff: member, serviceId: made.serviceId, plan: 'ubunifu_business' })).ok, false);
+    expect('service: a plan the server does not have is refused', (await accounts.changeHostingPlan({ staff: admin, serviceId: made.serviceId, plan: 'no_such_plan' })).ok, false);
+    expect('service: plan changed', (await accounts.changeHostingPlan({ staff: admin, serviceId: made.serviceId, plan: 'ubunifu_business' })).ok, true);
     expect('service: on the server too', ((await server.getAccount(username)) as { value?: { plan: string } }).value?.plan, 'ubunifu_business');
     expect('service: client may manage it', (await managed.setSelfService({ staff: admin, serviceId: made.serviceId, on: true })).ok, true);
-    expect('service: a member cannot open cPanel', (await managed.openStaffControlPanel({ staff: member, serviceId: made.serviceId })).ok, false);
-    const opened = await managed.openStaffControlPanel({ staff: admin, serviceId: made.serviceId });
+    expect('service: a member cannot open cPanel', (await accounts.openStaffControlPanel({ staff: member, serviceId: made.serviceId })).ok, false);
+    const opened = await accounts.openStaffControlPanel({ staff: admin, serviceId: made.serviceId });
     if (opened.ok) sessions.push(opened.url);
     expect('service: cPanel opens for an admin', opened.ok && opened.url.includes('/cpsess'), true);
 
     // Link an account that exists, once.
-    expect('link: a member cannot see unlinked accounts', (await managed.unlinkedAccounts(member)).ok, false);
+    expect('link: a member cannot see unlinked accounts', (await accounts.unlinkedAccounts(member)).ok, false);
     await server.createAccount({ username: 'linkme12', domain: `link.${domain}`, plan: 'ubunifu_email', contactEmail: 'a@check.example' });
-    const linked = await managed.linkHostingService({ ...base, staff: admin, kind: 'email', username: 'linkme12' });
+    const linked = await accounts.linkHostingService({ ...base, staff: admin, kind: 'email', username: 'linkme12' });
     expect('link: linked', linked.ok, true);
     if (linked.ok) serviceIds.push(linked.serviceId);
-    expect('link: not twice', (await managed.linkHostingService({ ...base, staff: admin, kind: 'email', username: 'linkme12' })).ok, false);
+    expect('link: not twice', (await accounts.linkHostingService({ ...base, staff: admin, kind: 'email', username: 'linkme12' })).ok, false);
 
     // An account not linked to a client here is never acted on: the actions
     // find the account through the service, so a service with none has none.
-    const bare = await managed.createDomainService({ ...base, staff: admin, name: `bare.${domain}`, registrar: '', registrant: '', expires: '', autoRenew: false });
+    const bare = await domains.createDomainService({ ...base, staff: admin, name: `bare.${domain}`, registrar: '', registrant: '', expires: '', autoRenew: false });
     if (bare.ok) serviceIds.push(bare.serviceId);
     const before = await serverBoxes('pwanilod');
     expect('unlinked: no mailbox through a service without an account', (await mailboxes.addMailbox({ staff: admin, serviceId: bare.ok ? bare.serviceId : '', name: 'x', domain: 'pwanilodge.example', sizeMb: 1024, forWhom: '' })).ok, false);
-    expect('unlinked: no cPanel either', (await managed.openStaffControlPanel({ staff: admin, serviceId: bare.ok ? bare.serviceId : '' })).ok, false);
+    expect('unlinked: no cPanel either', (await accounts.openStaffControlPanel({ staff: admin, serviceId: bare.ok ? bare.serviceId : '' })).ok, false);
     expect('unlinked: the account on the server is untouched', await serverBoxes('pwanilod'), before);
 
     // A linked account on a protected domain, as an older row might be.
@@ -840,16 +842,16 @@ await (async () => {
     await db.hostingAccount.create({ data: { clientId: client.id, managedServiceId: guardedService.id, username: 'ourshop', domain: 'shop.ubunifutech.com', status: 'active' } });
     const ourBefore = await serverBoxes('ourshop');
     expect('protected: no mailbox on it', (await mailboxes.addMailbox({ staff: owner, serviceId: guardedService.id, name: 'x', domain: 'shop.ubunifutech.com', sizeMb: 1024, forWhom: '' })).ok, false);
-    expect('protected: no cPanel', (await managed.openStaffControlPanel({ staff: owner, serviceId: guardedService.id })).ok, false);
-    expect('protected: no plan change', (await managed.changeHostingPlan({ staff: owner, serviceId: guardedService.id, plan: 'ubunifu_business' })).ok, false);
-    expect('protected: not removed', (await managed.removeService({ staff: owner, serviceId: guardedService.id, typed: 'shop.ubunifutech.com' })).ok, false);
+    expect('protected: no cPanel', (await accounts.openStaffControlPanel({ staff: owner, serviceId: guardedService.id })).ok, false);
+    expect('protected: no plan change', (await accounts.changeHostingPlan({ staff: owner, serviceId: guardedService.id, plan: 'ubunifu_business' })).ok, false);
+    expect('protected: not removed', (await accounts.removeService({ staff: owner, serviceId: guardedService.id, typed: 'shop.ubunifutech.com' })).ok, false);
     expect('protected: untouched on the server', [await serverBoxes('ourshop'), (await server.getAccount('ourshop')).ok], [ourBefore, true]);
 
     // Removing a whole service: owners only, with the domain typed.
-    expect('remove: not by an admin', (await managed.removeService({ staff: admin, serviceId: made.serviceId, typed: domain })).ok, false);
-    expect('remove: not without the domain typed', (await managed.removeService({ staff: owner, serviceId: made.serviceId, typed: 'yes' })).ok, false);
+    expect('remove: not by an admin', (await accounts.removeService({ staff: admin, serviceId: made.serviceId, typed: domain })).ok, false);
+    expect('remove: not without the domain typed', (await accounts.removeService({ staff: owner, serviceId: made.serviceId, typed: 'yes' })).ok, false);
     expect('remove: still on the server', (await server.getAccount(username)).ok, true);
-    expect('remove: by an owner with the domain typed', (await managed.removeService({ staff: owner, serviceId: made.serviceId, typed: domain })).ok, true);
+    expect('remove: by an owner with the domain typed', (await accounts.removeService({ staff: owner, serviceId: made.serviceId, typed: domain })).ok, true);
     expect('remove: gone from the server', ((await server.getAccount(username)) as { problem?: string }).problem, 'not_found');
 
     // Activity: every action is there, and nothing secret is.
@@ -877,6 +879,7 @@ await (async () => {
     // colleague without the switch, a colleague with it, and the main contact
     // of the other client. Every email sent is captured and searched.
     const clientSide = await import('../src/lib/console/services/client-services');
+    const clientMailboxes = await import('../src/lib/console/services/client-mailboxes');
     const { hashPassword } = await import('../src/lib/console/crypto');
     const portalPassword = `Check-${tag}-pass!`;
     const hash = await hashPassword(portalPassword);
@@ -942,14 +945,14 @@ await (async () => {
       const address = `info@${onDomain}`;
       return {
         detail: (await clientSide.clientServiceDetail(who, serviceId)) === null ? 'none' : 'shown',
-        settings: (await clientSide.clientMailSettings(who, serviceId)).ok,
-        choices: (await clientSide.clientMailboxChoices(who, serviceId)).ok,
-        add: (await clientSide.clientAddMailbox({ actor: who, serviceId, name: 'sneak', domain: onDomain, sizeMb: 1024, forWhom: '' })).ok,
-        reset: (await clientSide.clientResetMailboxPassword({ actor: who, serviceId, address, password: portalPassword })).ok,
-        size: (await clientSide.clientChangeMailboxSize({ actor: who, serviceId, address, sizeMb: 2048 })).ok,
-        signIn: (await clientSide.clientSetMailboxSignIn({ actor: who, serviceId, address, allowed: false })).ok,
-        remove: (await clientSide.clientRemoveMailbox({ actor: who, serviceId, address, typed: address, password: portalPassword })).ok,
-        ask: (await clientSide.clientAskToRemoveMailbox({ actor: who, serviceId, address })).ok,
+        settings: (await clientMailboxes.clientMailSettings(who, serviceId)).ok,
+        choices: (await clientMailboxes.clientMailboxChoices(who, serviceId)).ok,
+        add: (await clientMailboxes.clientAddMailbox({ actor: who, serviceId, name: 'sneak', domain: onDomain, sizeMb: 1024, forWhom: '' })).ok,
+        reset: (await clientMailboxes.clientResetMailboxPassword({ actor: who, serviceId, address, password: portalPassword })).ok,
+        size: (await clientMailboxes.clientChangeMailboxSize({ actor: who, serviceId, address, sizeMb: 2048 })).ok,
+        signIn: (await clientMailboxes.clientSetMailboxSignIn({ actor: who, serviceId, address, allowed: false })).ok,
+        remove: (await clientMailboxes.clientRemoveMailbox({ actor: who, serviceId, address, typed: address, password: portalPassword })).ok,
+        ask: (await clientMailboxes.clientAskToRemoveMailbox({ actor: who, serviceId, address })).ok,
         cpanel: (await clientSide.openClientControlPanel({ actor: who, serviceId, password: portalPassword })).ok,
       };
     };
@@ -969,7 +972,7 @@ await (async () => {
     };
     expect(
       'portal: refused as not found, not as anything that says it exists',
-      await refusalOf(clientSide.clientAddMailbox({ actor: main, serviceId: theirs, name: 'x', domain: `o.${domain}`, sizeMb: 1024, forWhom: '' })),
+      await refusalOf(clientMailboxes.clientAddMailbox({ actor: main, serviceId: theirs, name: 'x', domain: `o.${domain}`, sizeMb: 1024, forWhom: '' })),
       'not_found',
     );
 
@@ -977,54 +980,54 @@ await (async () => {
     const offTry = await tryAll(main, managedOnly, `m.${domain}`);
     expect('portal: self-service off, the page is shown', offTry.detail, 'shown');
     expect('portal: self-service off, nothing can be changed or opened', [offTry.choices, offTry.add, offTry.reset, offTry.size, offTry.signIn, offTry.remove, offTry.ask, offTry.cpanel], [false, false, false, false, false, false, false, false]);
-    expect('portal: self-service off says we look after it', await refusalOf(clientSide.clientAddMailbox({ actor: main, serviceId: managedOnly, name: 'x', domain: `m.${domain}`, sizeMb: 1024, forWhom: '' })), 'managed');
+    expect('portal: self-service off says we look after it', await refusalOf(clientMailboxes.clientAddMailbox({ actor: main, serviceId: managedOnly, name: 'x', domain: `m.${domain}`, sizeMb: 1024, forWhom: '' })), 'managed');
     expect('portal: self-service off, nothing reached the server', await serverBoxes(`m${tag}`.slice(0, 8)), []);
 
     // An account that is not active: suspended, or still being set up.
-    expect('portal: suspended, nothing changes', await refusalOf(clientSide.clientAddMailbox({ actor: main, serviceId: pausedId, name: 'x', domain: `s.${domain}`, sizeMb: 1024, forWhom: '' })), 'inactive');
+    expect('portal: suspended, nothing changes', await refusalOf(clientMailboxes.clientAddMailbox({ actor: main, serviceId: pausedId, name: 'x', domain: `s.${domain}`, sizeMb: 1024, forWhom: '' })), 'inactive');
     expect('portal: suspended, no cPanel', await refusalOf(clientSide.openClientControlPanel({ actor: main, serviceId: pausedId, password: portalPassword })), 'inactive');
-    expect('portal: being set up, nothing changes', await refusalOf(clientSide.clientAddMailbox({ actor: main, serviceId: settingUp, name: 'x', domain: `n.${domain}`, sizeMb: 1024, forWhom: '' })), 'inactive');
+    expect('portal: being set up, nothing changes', await refusalOf(clientMailboxes.clientAddMailbox({ actor: main, serviceId: settingUp, name: 'x', domain: `n.${domain}`, sizeMb: 1024, forWhom: '' })), 'inactive');
     expect('portal: a suspended account’s page is still shown', (await clientSide.clientServiceDetail(main, pausedId)) !== null, true);
 
     // Our own domain, whatever row points at it.
     const ourMailBefore = await serverBoxes('ourmail1');
-    expect('portal: an account on our domain is not changed', await refusalOf(clientSide.clientAddMailbox({ actor: main, serviceId: guardedClient.id, name: 'x', domain: 'webmail.ubunifutech.com', sizeMb: 1024, forWhom: '' })), 'protected');
+    expect('portal: an account on our domain is not changed', await refusalOf(clientMailboxes.clientAddMailbox({ actor: main, serviceId: guardedClient.id, name: 'x', domain: 'webmail.ubunifutech.com', sizeMb: 1024, forWhom: '' })), 'protected');
     expect('portal: nor opened', await refusalOf(clientSide.openClientControlPanel({ actor: main, serviceId: guardedClient.id, password: portalPassword })), 'protected');
-    expect('portal: nor are its settings read', (await clientSide.clientMailSettings(main, guardedClient.id)).ok, false);
+    expect('portal: nor are its settings read', (await clientMailboxes.clientMailSettings(main, guardedClient.id)).ok, false);
     expect('portal: it is untouched on the server', await serverBoxes('ourmail1'), ourMailBefore);
-    expect('portal: an address on our domain is refused on their own account', await refusalOf(clientSide.clientAddMailbox({ actor: main, serviceId: ours, name: 'x', domain: 'ubunifutech.com', sizeMb: 1024, forWhom: '' })), 'invalid');
+    expect('portal: an address on our domain is refused on their own account', await refusalOf(clientMailboxes.clientAddMailbox({ actor: main, serviceId: ours, name: 'x', domain: 'ubunifutech.com', sizeMb: 1024, forWhom: '' })), 'invalid');
 
     // A colleague without the switch reads, and changes nothing.
     const plainTry = await tryAll(plain, ours, `p.${domain}`);
     expect('portal: a colleague without the switch sees the page', plainTry.detail, 'shown');
     expect('portal: and changes nothing', [plainTry.choices, plainTry.add, plainTry.reset, plainTry.size, plainTry.signIn, plainTry.remove, plainTry.ask, plainTry.cpanel], [false, false, false, false, false, false, false, false]);
-    expect('portal: they are told who can let them', await refusalOf(clientSide.clientAddMailbox({ actor: plain, serviceId: ours, name: 'x', domain: `p.${domain}`, sizeMb: 1024, forWhom: '' })), 'not_allowed');
+    expect('portal: they are told who can let them', await refusalOf(clientMailboxes.clientAddMailbox({ actor: plain, serviceId: ours, name: 'x', domain: `p.${domain}`, sizeMb: 1024, forWhom: '' })), 'not_allowed');
     expect('portal: their page carries no username', (await clientSide.clientServiceDetail(plain, ours))?.username ?? null, null);
     expect('portal: only the main contact gives the switch', (await clientSide.setColleagueServicesAccess({ actor: trusted, contactId: plain.contact.id, on: true })).ok, false);
     expect('portal: and only to their own people', (await clientSide.setColleagueServicesAccess({ actor: main, contactId: strangerColleague.contact.id, on: false })).ok, false);
     expect('portal: the other client’s colleague kept theirs', (await db.clientContact.findUnique({ where: { id: strangerColleague.contact.id }, select: { canManageServices: true } }))?.canManageServices, true);
 
     // The main contact, and a colleague with the switch, do the work.
-    const addedByMain = await clientSide.clientAddMailbox({ actor: main, serviceId: ours, name: 'office', domain: `p.${domain}`, sizeMb: 1024, forWhom: 'the front desk' });
+    const addedByMain = await clientMailboxes.clientAddMailbox({ actor: main, serviceId: ours, name: 'office', domain: `p.${domain}`, sizeMb: 1024, forWhom: 'the front desk' });
     expect('portal: the main contact adds a mailbox', addedByMain.ok, true);
     if (addedByMain.ok) passwords.push(addedByMain.password);
     const officeAddress = `office@p.${domain}`;
-    const addedByColleague = await clientSide.clientAddMailbox({ actor: trusted, serviceId: ours, name: 'sales', domain: `p.${domain}`, sizeMb: 1024, forWhom: '' });
+    const addedByColleague = await clientMailboxes.clientAddMailbox({ actor: trusted, serviceId: ours, name: 'sales', domain: `p.${domain}`, sizeMb: 1024, forWhom: '' });
     expect('portal: a colleague with the switch adds one', addedByColleague.ok, true);
     if (addedByColleague.ok) passwords.push(addedByColleague.password);
     expect('portal: both are on the server', await serverBoxes(oursUser), [officeAddress, `sales@p.${domain}`]);
-    expect('portal: an address on a domain the account does not have is refused', await refusalOf(clientSide.clientAddMailbox({ actor: main, serviceId: ours, name: 'x', domain: `o.${domain}`, sizeMb: 1024, forWhom: '' })), 'invalid');
+    expect('portal: an address on a domain the account does not have is refused', await refusalOf(clientMailboxes.clientAddMailbox({ actor: main, serviceId: ours, name: 'x', domain: `o.${domain}`, sizeMb: 1024, forWhom: '' })), 'invalid');
 
     // Rule 12: the password again, within 15 minutes.
-    expect('password: a reset without it asks for it', await refusalOf(clientSide.clientResetMailboxPassword({ actor: trusted, serviceId: ours, address: officeAddress, password: null })), 'needs_password');
+    expect('password: a reset without it asks for it', await refusalOf(clientMailboxes.clientResetMailboxPassword({ actor: trusted, serviceId: ours, address: officeAddress, password: null })), 'needs_password');
     expect('password: so does cPanel', await refusalOf(clientSide.openClientControlPanel({ actor: trusted, serviceId: ours, password: null })), 'needs_password');
-    expect('password: a wrong one is refused', await refusalOf(clientSide.clientResetMailboxPassword({ actor: trusted, serviceId: ours, address: officeAddress, password: 'not-the-password' })), 'wrong_password');
+    expect('password: a wrong one is refused', await refusalOf(clientMailboxes.clientResetMailboxPassword({ actor: trusted, serviceId: ours, address: officeAddress, password: 'not-the-password' })), 'wrong_password');
     expect('password: and written to Activity', await db.auditEvent.count({ where: { actorId: trusted.contact.id, action: 'client.reauth_failed' } }), 1);
-    expect('password: another person’s session does not count', await refusalOf(clientSide.clientResetMailboxPassword({ actor: { contact: trusted.contact, sessionId: main.sessionId }, serviceId: ours, address: officeAddress, password: portalPassword })), 'not_found');
-    const resetByColleague = await clientSide.clientResetMailboxPassword({ actor: trusted, serviceId: ours, address: officeAddress, password: portalPassword });
+    expect('password: another person’s session does not count', await refusalOf(clientMailboxes.clientResetMailboxPassword({ actor: { contact: trusted.contact, sessionId: main.sessionId }, serviceId: ours, address: officeAddress, password: portalPassword })), 'not_found');
+    const resetByColleague = await clientMailboxes.clientResetMailboxPassword({ actor: trusted, serviceId: ours, address: officeAddress, password: portalPassword });
     expect('password: with it, the colleague resets the main contact’s mailbox', resetByColleague.ok, true);
     if (resetByColleague.ok) passwords.push(resetByColleague.password);
-    const resetAgain = await clientSide.clientResetMailboxPassword({ actor: trusted, serviceId: ours, address: officeAddress, password: null });
+    const resetAgain = await clientMailboxes.clientResetMailboxPassword({ actor: trusted, serviceId: ours, address: officeAddress, password: null });
     expect('password: and is not asked again within 15 minutes', resetAgain.ok, true);
     if (resetAgain.ok) passwords.push(resetAgain.password);
     const lastReset = await db.auditEvent.findFirst({ where: { actorId: trusted.contact.id, action: 'mailbox.password_reset' }, orderBy: { createdAt: 'desc' } });
@@ -1037,15 +1040,15 @@ await (async () => {
     expect('password: only the session that gave it is marked', (await db.session.findUnique({ where: { id: main.sessionId }, select: { reauthAt: true } }))?.reauthAt ?? null, null);
 
     // Removing: a client may ask us, or remove it themselves.
-    const asked = await clientSide.clientAskToRemoveMailbox({ actor: main, serviceId: ours, address: `sales@p.${domain}` });
+    const asked = await clientMailboxes.clientAskToRemoveMailbox({ actor: main, serviceId: ours, address: `sales@p.${domain}` });
     expect('remove: asking raises a request with the address in it', asked.ok, true);
     const askedTicket = asked.ok ? await db.ticket.findFirst({ where: { reference: asked.reference }, select: { clientId: true, kind: true, subject: true, managedServiceId: true } }) : null;
     expect('remove: the request is this client’s, about this service', askedTicket, { clientId: client.id, kind: 'email', subject: `Remove the mailbox sales@p.${domain}`, managedServiceId: ours });
     expect('remove: and nothing changed on the server', (await serverBoxes(oursUser) as string[]).includes(`sales@p.${domain}`), true);
-    expect('remove: removing it themselves needs the address typed', await refusalOf(clientSide.clientRemoveMailbox({ actor: main, serviceId: ours, address: `sales@p.${domain}`, typed: 'sales', password: portalPassword })), 'invalid');
+    expect('remove: removing it themselves needs the address typed', await refusalOf(clientMailboxes.clientRemoveMailbox({ actor: main, serviceId: ours, address: `sales@p.${domain}`, typed: 'sales', password: portalPassword })), 'invalid');
     await db.session.update({ where: { id: main.sessionId }, data: { reauthAt: null } });
-    expect('remove: and the password', await refusalOf(clientSide.clientRemoveMailbox({ actor: main, serviceId: ours, address: `sales@p.${domain}`, typed: `sales@p.${domain}`, password: null })), 'needs_password');
-    expect('remove: with both, it is removed', await refusalOf(clientSide.clientRemoveMailbox({ actor: main, serviceId: ours, address: `sales@p.${domain}`, typed: `SALES@p.${domain} `, password: portalPassword })), 'done');
+    expect('remove: and the password', await refusalOf(clientMailboxes.clientRemoveMailbox({ actor: main, serviceId: ours, address: `sales@p.${domain}`, typed: `sales@p.${domain}`, password: null })), 'needs_password');
+    expect('remove: with both, it is removed', await refusalOf(clientMailboxes.clientRemoveMailbox({ actor: main, serviceId: ours, address: `sales@p.${domain}`, typed: `SALES@p.${domain} `, password: portalPassword })), 'done');
     expect('remove: gone from the server', await serverBoxes(oursUser), [officeAddress]);
 
     // Limits, which refuse once reached: 20 changes an hour, 5 removals a day, 10 cPanel an hour.
@@ -1058,14 +1061,14 @@ await (async () => {
       return seen;
     };
     // The trusted colleague has used 3 changes (the add and two resets) so far.
-    const changes = await counted(18, () => clientSide.clientSetMailboxSignIn({ actor: trusted, serviceId: ours, address: officeAddress, allowed: true }));
+    const changes = await counted(18, () => clientMailboxes.clientSetMailboxSignIn({ actor: trusted, serviceId: ours, address: officeAddress, allowed: true }));
     expect('limit: twenty changes an hour, then refused', [changes.slice(0, 17).every((code) => code === 'done'), changes[17]], [true, 'limited']);
     expect('limit: cPanel ten an hour, then refused', (await counted(10, () => clientSide.openClientControlPanel({ actor: trusted, serviceId: ours, password: portalPassword }))).slice(8), ['done', 'limited']);
     for (let index = 0; index < 5; index += 1) {
       await server.createMailbox(oursUser, { address: `gone${index}@p.${domain}`, password: 'Gone-12345678901234', quotaMb: 1024 });
     }
     let removalIndex = 0;
-    const removals = await counted(6, () => clientSide.clientRemoveMailbox({ actor: main, serviceId: ours, address: `gone${removalIndex}@p.${domain}`, typed: `gone${removalIndex++}@p.${domain}`, password: portalPassword }));
+    const removals = await counted(6, () => clientMailboxes.clientRemoveMailbox({ actor: main, serviceId: ours, address: `gone${removalIndex}@p.${domain}`, typed: `gone${removalIndex++}@p.${domain}`, password: portalPassword }));
     expect('limit: five removals a day counting the one before, then refused', removals, ['done', 'done', 'done', 'done', 'limited', 'limited']);
     expect('limit: refused when it cannot count', await (await import('../src/lib/console/rate-limit')).allowOrRefuse('portal-service-change', null, { limit: 20, windowMinutes: 60 }), false);
 
@@ -1103,7 +1106,7 @@ await (async () => {
     // rule is the pause rule; here it is the service that is proved: owners
     // only, claimed first, put back when the server says no, recorded, the
     // main contact told, and the portal showing the invoice to pay.
-    const suspension = await import('../src/lib/console/services/hosting-suspension');
+    const suspension = await import('../src/lib/console/services/service-stop');
     const billedUser = `b${tag}`.slice(0, 8);
     const billedDomain = `b.${domain}`;
     const billed = await account(client.id, billedUser, billedDomain, true);
@@ -1127,7 +1130,7 @@ await (async () => {
     });
     const onServer = async () => ((await server.getAccount(billedUser)) as { value?: { suspended: boolean } }).value?.suspended;
     const stored = async () => db.hostingAccount.findUnique({ where: { managedServiceId: billed }, select: { status: true, suspendedAt: true, suspendedReason: true } });
-    const suspendedLines = () => db.auditEvent.count({ where: { entityId: billed, action: 'hosting_account.suspended' } });
+    const suspendedLines = () => db.auditEvent.count({ where: { entityId: billed, action: 'service.stopped' } });
     const said = async (result: Promise<{ ok: boolean; message: string }>) => {
       const read = await result;
       return read.ok ? 'done' : read.message;
@@ -1142,11 +1145,11 @@ await (async () => {
     // And with the automatic reminders off, until the cases that turn them on.
     await db.orgSettings.update({ where: { id: 'default' }, data: { overdueRemindersOn: false } });
 
-    expect('suspend: not by an admin', await said(suspension.suspendHostingAccount({ staff: admin, serviceId: billed })), 'Only an owner can do this.');
-    expect('suspend: not by a member', (await suspension.suspendHostingAccount({ staff: member, serviceId: billed })).ok, false);
-    expect('suspend: not without a notice on record', (await said(suspension.suspendHostingAccount({ staff: owner, serviceId: billed }))).includes(`${unpaid.number} is overdue, but no overdue notice is recorded`), true);
+    expect('suspend: not by an admin', await said(suspension.stopService({ staff: admin, serviceId: billed })), 'Only an owner can do this.');
+    expect('suspend: not by a member', (await suspension.stopService({ staff: member, serviceId: billed })).ok, false);
+    expect('suspend: not without a notice on record', (await said(suspension.stopService({ staff: owner, serviceId: billed }))).includes(`${unpaid.number} is overdue, but no overdue notice is recorded`), true);
     const notice = await db.overdueNotice.create({ data: { invoiceId: unpaid.id, givenAt: dayAgo(3), channel: 'email' }, select: { id: true } });
-    expect('suspend: not before the wait is over', (await said(suspension.suspendHostingAccount({ staff: owner, serviceId: billed }))).includes('The account can be suspended from'), true);
+    expect('suspend: not before the wait is over', (await said(suspension.stopService({ staff: owner, serviceId: billed }))).includes('The account can be suspended from'), true);
     expect('suspend: nothing was changed while refused', [await onServer(), (await stored())?.status], [false, 'active']);
     await db.overdueNotice.update({ where: { id: notice.id }, data: { givenAt: dayAgo(10) } });
 
@@ -1159,14 +1162,16 @@ await (async () => {
     expect('settings: saved again unchanged, nothing changed', (await saveNotice(owner, '14', '2')).message, 'Nothing changed.');
     const settingLines = await db.auditEvent.findMany({ where: { action: 'settings.hosting_saved', actorId: owner.id, createdAt: { gte: started } }, select: { summary: true } });
     expect('settings: recorded once, with what it was', settingLines.map((line) => line.summary), ['Before suspending an account or pausing a site, 14 days after the first of 2 notices (was 7 days after the client was given notice)']);
-    expect('settings: the next press reads them: one notice of two, refused', (await said(suspension.suspendHostingAccount({ staff: owner, serviceId: billed }))).includes(`1 of 2 notices about ${unpaid.number}`), true);
+    expect('settings: the next press reads them: one notice of two, refused', (await said(suspension.stopService({ staff: owner, serviceId: billed }))).includes(`1 of 2 notices about ${unpaid.number}`), true);
     const secondNotice = await db.overdueNotice.create({ data: { invoiceId: unpaid.id, givenAt: dayAgo(2), channel: 'whatsapp' }, select: { id: true } });
-    expect('settings: two notices, the first ten days ago, still inside fourteen days', (await said(suspension.suspendHostingAccount({ staff: owner, serviceId: billed }))).includes('The account can be suspended from'), true);
+    expect('settings: two notices, the first ten days ago, still inside fourteen days', (await said(suspension.stopService({ staff: owner, serviceId: billed }))).includes('The account can be suspended from'), true);
     expect('settings: nothing was changed while refused', [await onServer(), (await stored())?.status], [false, 'active']);
-    // Pausing the project's site on Vercel reads the same setting.
-    const pauseFacts = await import('../src/lib/console/services/hosting');
-    await db.project.update({ where: { id: project.id }, data: { vercelProjectId: 'prj_checkNotice01' } });
-    const pauseUnder = async () => (await pauseFacts.hostingFacts(project.id))?.standing;
+    // Stopping the project's website on Vercel reads the same setting.
+    const site = await db.managedService.create({
+      data: { clientId: client.id, projectId: project.id, kind: 'website', label: `Check site ${tag}`, hostedApps: { create: { clientId: client.id, platform: 'vercel', externalId: `prj_checkNotice${tag}`, name: 'check-notice', status: 'active' } } },
+      select: { id: true },
+    });
+    const pauseUnder = async () => (await suspension.stopFacts(site.id))?.standing;
     const strict = await pauseUnder();
     expect('settings: a pause is refused under the same fourteen days', [strict?.allowed, strict && !strict.allowed && strict.reason.includes('Hosting can be paused from')], [false, true]);
     await db.overdueNotice.delete({ where: { id: secondNotice.id } });
@@ -1174,11 +1179,12 @@ await (async () => {
     expect('settings: and needs the same two notices', oneOfTwo && !oneOfTwo.allowed && oneOfTwo.reason.includes(`1 of 2 notices about ${unpaid.number}`), true);
     await setNotice(7, 1);
     expect('settings: back at seven days and one notice, the pause is allowed', (await pauseUnder())?.allowed, true);
-    await db.project.update({ where: { id: project.id }, data: { vercelProjectId: null } });
-    expect('suspend: not a service no fee bills', await said(suspension.suspendHostingAccount({ staff: owner, serviceId: ours })), 'No fee bills this service, so there is no invoice to suspend it for.');
-    expect('suspend: never on our own domain', await said(suspension.suspendHostingAccount({ staff: owner, serviceId: guardedClient.id })), rules.PROTECTED_DOMAIN);
-    expect('suspend: never a service with no account', (await suspension.suspendHostingAccount({ staff: owner, serviceId: bare.ok ? bare.serviceId : '' })).ok, false);
-    expect('suspend: never another id', (await suspension.suspendHostingAccount({ staff: owner, serviceId: 'no-such-service' })).ok, false);
+    await db.hostedApp.updateMany({ where: { managedServiceId: site.id }, data: { status: 'removed', removedAt: new Date() } });
+    await db.managedService.update({ where: { id: site.id }, data: { isActive: false } });
+    expect('suspend: not a service no fee bills', await said(suspension.stopService({ staff: owner, serviceId: ours })), 'No fee bills this service, so there is no invoice to suspend it for.');
+    expect('suspend: never on our own domain', await said(suspension.stopService({ staff: owner, serviceId: guardedClient.id })), rules.PROTECTED_DOMAIN);
+    expect('suspend: never a service with no account', (await suspension.stopService({ staff: owner, serviceId: bare.ok ? bare.serviceId : '' })).ok, false);
+    expect('suspend: never another id', (await suspension.stopService({ staff: owner, serviceId: 'no-such-service' })).ok, false);
     expect('suspend: our domain and the other accounts are untouched on the server', [
       ((await server.getAccount('ourmail1')) as { value?: { suspended: boolean } }).value?.suspended,
       ((await server.getAccount(oursUser)) as { value?: { suspended: boolean } }).value?.suspended,
@@ -1187,58 +1193,58 @@ await (async () => {
     // The server says no: the row is put back, and the attempt is recorded.
     for (const fault of ['refused', 'unreachable'] as const) {
       env({ WHM_HOST: 'fake', FAKE_WHM_STATE: join(dbScratch, 'state.json'), FAKE_WHM_FAULT: fault });
-      const refused = await suspension.suspendHostingAccount({ staff: owner, serviceId: billed });
+      const refused = await suspension.stopService({ staff: owner, serviceId: billed });
       expect(`suspend: the server ${fault}, refused in our words`, [refused.ok, !refused.ok && refused.message === problemSentence({ problem: fault })], [false, true]);
       expect(`suspend: the server ${fault}, the row is put back`, await stored(), { status: 'active', suspendedAt: null, suspendedReason: null });
     }
     env({ WHM_HOST: 'fake', FAKE_WHM_STATE: join(dbScratch, 'state.json') });
-    expect('suspend: each failure is recorded', await db.auditEvent.count({ where: { entityId: billed, action: 'hosting_account.suspend_failed' } }), 2);
+    expect('suspend: each failure is recorded', await db.auditEvent.count({ where: { entityId: billed, action: 'service.stop_failed' } }), 2);
     expect('suspend: and the account still runs', await onServer(), false);
     expect('suspend: nobody was told of a suspension that did not happen', emails.some((email) => email.subject.includes('is suspended')), false);
 
     // Two presses at once: one suspends, once.
     const both = await Promise.all([
-      suspension.suspendHostingAccount({ staff: owner, serviceId: billed }),
-      suspension.suspendHostingAccount({ staff: owner, serviceId: billed }),
+      suspension.stopService({ staff: owner, serviceId: billed }),
+      suspension.stopService({ staff: owner, serviceId: billed }),
     ]);
     expect('suspend: two presses act once', both.filter((result) => result.ok).length, 1);
     expect('suspend: recorded once', await suspendedLines(), 1);
     expect('suspend: on the server', await onServer(), true);
     const afterSuspend = await stored();
     expect('suspend: stored with the day and the invoice', [afterSuspend?.status, Boolean(afterSuspend?.suspendedAt), afterSuspend?.suspendedReason], ['suspended', true, `Unpaid invoice ${unpaid.number}`]);
-    expect('suspend: not twice', (await said(suspension.suspendHostingAccount({ staff: owner, serviceId: billed }))).startsWith('The account has been suspended since'), true);
+    expect('suspend: not twice', (await said(suspension.stopService({ staff: owner, serviceId: billed }))).startsWith('The account has been suspended since'), true);
     const toldSuspended = emails.filter((email) => email.subject === `The hosting for ${billedDomain} is suspended`);
     expect('suspend: the main contact is told, once, with the invoice to pay', [toldSuspended.length, toldSuspended[0]?.to, toldSuspended[0]?.html.includes(unpaid.number), toldSuspended[0]?.html.includes('US$100.00')], [1, main.contact.email, true, true]);
     expect('suspend: the email says nothing is deleted, and nothing secret', [/Nothing is deleted/.test(toldSuspended[0]?.html ?? ''), (toldSuspended[0]?.html ?? '').includes(billedUser)], [true, false]);
     expect('suspend: nobody else is told', emails.filter((email) => email.subject.includes(billedDomain) && email.to !== main.contact.email).length, 0);
     const clientView = await clientSide.clientServiceDetail(main, billed);
     expect('suspend: the client sees it suspended, with the invoice to pay', [clientView?.state.key, clientView?.invoice?.number], ['suspended', unpaid.number]);
-    expect('suspend: and can change nothing on it', await refusalOf(clientSide.clientAddMailbox({ actor: main, serviceId: billed, name: 'x', domain: billedDomain, sizeMb: 1024, forWhom: '' })), 'inactive');
-    const onInvoice = await suspension.suspendedServiceFor(unpaid.number);
+    expect('suspend: and can change nothing on it', await refusalOf(clientMailboxes.clientAddMailbox({ actor: main, serviceId: billed, name: 'x', domain: billedDomain, sizeMb: 1024, forWhom: '' })), 'inactive');
+    const onInvoice = (await suspension.stoppedFor(unpaid.number))[0];
     expect('suspend: the invoice knows the account it stopped, with no payment since', [onInvoice?.service.id, onInvoice?.paidSince], [billed, null]);
-    expect('suspend: an invoice that bills nothing suspended knows of none', await suspension.suspendedServiceFor('no-such-invoice'), null);
+    expect('suspend: an invoice that bills nothing suspended knows of none', await suspension.stoppedFor('no-such-invoice'), []);
 
     // A payment is recorded. It resumes nothing by itself; the receipt offers Resume.
     await db.payment.create({ data: { invoiceId: unpaid.id, amountMinor: BigInt(10_000), receivedAt: new Date() } });
     expect('pay: a payment resumes nothing by itself', [(await stored())?.status, await onServer()], ['suspended', true]);
-    expect('pay: the receipt can say it was paid since', (await suspension.suspendedServiceFor(unpaid.number))?.paidSince?.invoiceNumber, unpaid.number);
+    expect('pay: the receipt can say it was paid since', (await suspension.stoppedFor(unpaid.number))[0]?.paidSince?.invoiceNumber, unpaid.number);
 
-    expect('resume: not by an admin', await said(suspension.resumeHostingAccount({ staff: admin, serviceId: billed })), 'Only an owner can do this.');
+    expect('resume: not by an admin', await said(suspension.resumeService({ staff: admin, serviceId: billed })), 'Only an owner can do this.');
     env({ WHM_HOST: 'fake', FAKE_WHM_STATE: join(dbScratch, 'state.json'), FAKE_WHM_FAULT: 'refused' });
-    expect('resume: the server refuses, refused', (await suspension.resumeHostingAccount({ staff: owner, serviceId: billed })).ok, false);
+    expect('resume: the server refuses, refused', (await suspension.resumeService({ staff: owner, serviceId: billed })).ok, false);
     expect('resume: and the suspension is put back as it was', await stored(), afterSuspend);
     env({ WHM_HOST: 'fake', FAKE_WHM_STATE: join(dbScratch, 'state.json') });
     const resumedBoth = await Promise.all([
-      suspension.resumeHostingAccount({ staff: owner, serviceId: billed }),
-      suspension.resumeHostingAccount({ staff: owner, serviceId: billed }),
+      suspension.resumeService({ staff: owner, serviceId: billed }),
+      suspension.resumeService({ staff: owner, serviceId: billed }),
     ]);
     expect('resume: two presses act once', resumedBoth.filter((result) => result.ok).length, 1);
     expect('resume: running again, here and on the server', [await stored(), await onServer()], [{ status: 'active', suspendedAt: null, suspendedReason: null }, false]);
-    const resumedLine = await db.auditEvent.findMany({ where: { entityId: billed, action: 'hosting_account.resumed' }, select: { summary: true } });
+    const resumedLine = await db.auditEvent.findMany({ where: { entityId: billed, action: 'service.resumed' }, select: { summary: true } });
     expect('resume: recorded once, saying it followed a payment', [resumedLine.length, resumedLine[0]?.summary?.includes(`after a payment on ${unpaid.number}`)], [1, true]);
     const toldResumed = emails.filter((email) => email.subject === `The hosting for ${billedDomain} is working again`);
     expect('resume: the main contact is told, once', [toldResumed.length, toldResumed[0]?.to], [1, main.contact.email]);
-    expect('resume: not when it is not suspended', await said(suspension.resumeHostingAccount({ staff: owner, serviceId: billed })), 'The account is not suspended.');
+    expect('resume: not when it is not suspended', await said(suspension.resumeService({ staff: owner, serviceId: billed })), 'The account is not suspended.');
     expect('resume: the client sees it active', (await clientSide.clientServiceDetail(main, billed))?.state.key, 'active');
     const suspendAudit = JSON.stringify(await db.auditEvent.findMany({ where: { entityId: billed } }));
     expect('suspend: Activity holds no password or session address', passwords.some((password) => suspendAudit.includes(password)) || /cpsess/.test(suspendAudit), false);
@@ -1246,7 +1252,7 @@ await (async () => {
     // The pages' answers carry no password and no session address.
     const pages = JSON.stringify([
       await clientSide.clientServiceDetail(main, ours),
-      await clientSide.clientMailSettings(main, ours),
+      await clientMailboxes.clientMailSettings(main, ours),
       await clientSide.clientServiceList(main.contact),
     ]);
     expect('portal: the page reads back no password or session address', passwords.some((password) => pages.includes(password)) || /cpsess/.test(pages), false);
@@ -1402,11 +1408,25 @@ await (async () => {
     expect('reminders: an owner does, and it is recorded', [(await turnOn(owner)).message, await hostingServer.remindersOn(), (await db.auditEvent.findFirst({ where: { action: 'settings.hosting_saved', actorId: owner.id }, orderBy: { createdAt: 'desc' }, select: { summary: true } }))?.summary?.endsWith('; notices now emailed automatically (were recorded by hand)')], ['Saved.', true, true]);
     expect('reminders: saved again unchanged, nothing changed', (await turnOn(owner)).message, 'Nothing changed.');
 
+    // A project with a website on Vercel: any invoice on it counts for the website.
+    const shop = await db.project.create({
+      data: { clientId: client.id, name: 'Shop', slug: `check-shop-${tag}`, reference: `CHK-${tag}-S`, serviceLine: 'web' },
+      select: { id: true },
+    });
+    const shopSite = await db.managedService.create({
+      data: { clientId: client.id, projectId: shop.id, kind: 'website', label: 'Shop', hostedApps: { create: { clientId: client.id, platform: 'vercel', externalId: `prj_checkShop${tag}`, name: 'shop', status: 'active' } } },
+      select: { id: true },
+    });
+    const running = await reminders.stopsFor({ clientId: client.id, lines: [{ lineItemId: fee.id }, { lineItemId: null }], projectId: shop.id });
+    await db.hostedApp.updateMany({ where: { managedServiceId: shopSite.id }, data: { status: 'stopped', stoppedAt: new Date() } });
+    const pausedShop = await reminders.stopsFor({ clientId: client.id, lines: [{ lineItemId: fee.id }], projectId: shop.id });
+    await db.hostedApp.updateMany({ where: { managedServiceId: shopSite.id }, data: { status: 'removed', removedAt: new Date() } });
+    await db.managedService.update({ where: { id: shopSite.id }, data: { isActive: false } });
     expect('reminders: what would be stopped, in the client’s words', [
-      await reminders.stopsFor({ clientId: client.id, lines: [{ lineItemId: fee.id }, { lineItemId: null }], project: { name: 'Shop', vercelProjectId: 'prj_check', hostingPausedAt: null } }),
-      await reminders.stopsFor({ clientId: client.id, lines: [{ lineItemId: fee.id }], project: { name: 'Shop', vercelProjectId: 'prj_check', hostingPausedAt: new Date() } }),
-      await reminders.stopsFor({ clientId: other.id, lines: [{ lineItemId: fee.id }], project: null }),
-      await reminders.stopsFor({ clientId: client.id, lines: [{ lineItemId: null }], project: { name: 'Shop', vercelProjectId: null, hostingPausedAt: null } }),
+      running,
+      pausedShop,
+      await reminders.stopsFor({ clientId: other.id, lines: [{ lineItemId: fee.id }], projectId: null }),
+      await reminders.stopsFor({ clientId: client.id, lines: [{ lineItemId: null }], projectId: shop.id }),
     ], [[`the website and email for ${billedDomain}`, 'the website for Shop'], [`the website and email for ${billedDomain}`], [], []]);
 
     const firstRun = await remindRun(at(0));
@@ -1521,6 +1541,7 @@ await (async () => {
     await db.session.deleteMany({ where: { id: { in: sessionIds } } });
     await db.emailLog.deleteMany({ where: { OR: [{ toAddress: { endsWith: `${tag}@check.example` } }, { entityId: { in: serviceIds } }, { template: 'hosting_sync_alert', createdAt: { gte: started } }] } });
     await db.hostingAccount.deleteMany({ where: { clientId: { in: clientIds } } });
+    await db.hostedApp.deleteMany({ where: { clientId: { in: clientIds } } });
     await db.managedService.deleteMany({ where: { clientId: { in: clientIds } } });
     const invoiceIds = (await db.invoice.findMany({ where: { clientId: { in: clientIds } }, select: { id: true } })).map((row) => row.id);
     await db.auditEvent.deleteMany({ where: { entityId: { in: invoiceIds } } });
@@ -1543,7 +1564,7 @@ function walk(folder: string): string[] {
 {
   const assistant = walk('src/lib/console/staff-agent');
   expect('assistant: its files were found', assistant.length >= 10, true);
-  const banned = /from ['"](@\/lib\/console\/|\.\.?\/(\.\.\/)*)(integrations(\/[\w-]+)?|services\/(mailboxes|managed-services|hosting-server|client-services|mailbox-notice|hosting-suspension|hosting-sync|overdue-reminders)|service-rules)['"]/;
+  const banned = /from ['"](@\/lib\/console\/|\.\.?\/(\.\.\/)*)(integrations(\/[\w-]+)?|services\/(mailboxes|managed-services|accounts|domains|hosting-server|client-services|client-mailboxes|mailbox-notice|hosting-suspension|service-stop|apps|hosting-sync|overdue-reminders)|service-rules)['"]/;
   expect(
     'assistant: no file imports the server connection or the services that use it',
     assistant.filter((file) => banned.test(readFileSync(file, 'utf8'))).map((file) => file),
@@ -1562,7 +1583,7 @@ function walk(folder: string): string[] {
     'src/app/api/portal/assistant/route.ts',
   ];
   const forbidden = (file: string) =>
-    /^src\/lib\/console\/(integrations\/|services\/(mailboxes|managed-services|hosting-server|client-services|mailbox-notice|hosting-suspension|hosting-sync|overdue-reminders)\.ts$|service-rules\.ts$)|^src\/components\/services\/|^src\/app\/(admin|portal)\/services\/|^src\/app\/api\/cron\//.test(file);
+    /^src\/lib\/console\/(integrations\/|services\/(mailboxes|managed-services|accounts|domains|hosting-server|client-services|client-mailboxes|mailbox-notice|hosting-suspension|service-stop|apps|hosting-sync|overdue-reminders)\.ts$|service-rules\.ts$)|^src\/components\/services\/|^src\/app\/(admin|portal)\/services\/|^src\/app\/api\/cron\//.test(file);
   const resolveImport = (from: string, spec: string): string | null => {
     const bare = spec.startsWith('@/') ? `src/${spec.slice(2)}` : spec.startsWith('.') ? join(from, '..', spec) : null;
     if (!bare) return null;

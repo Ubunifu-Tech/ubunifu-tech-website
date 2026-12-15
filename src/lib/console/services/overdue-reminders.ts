@@ -4,15 +4,23 @@ import { can, recordAudit, type StaffActor } from '@/lib/console/auth';
 import { NO_PERMISSION } from '@/lib/console/permissions';
 import { alertTeam } from '@/lib/console/alerts';
 import { consoleEnv } from '@/lib/console/env';
-import { protectedDomains } from '@/lib/console/integrations';
-import { pauseStanding, reminderStanding, type HostingInvoice, type ReminderStanding } from '@/lib/console/hosting-rules';
+import {
+  NOTICE_CHANNELS,
+  noticeChannelLabel,
+  noticeDayProblem,
+  pauseStanding,
+  reminderStanding,
+  type HostingInvoice,
+  type NoticeChannel,
+  type ReminderStanding,
+} from '@/lib/console/hosting-rules';
 import { liveInvoice } from '@/lib/console/live';
 import { sendConsoleEmail } from '@/lib/console/mailer';
-import { businessDay, formatMoney, formatShortDate, numbers } from '@/lib/console/money';
-import { isProtectedDomain } from '@/lib/console/service-rules';
+import { businessDay, formatMoney, formatShortDate, numbers, parseDateInput } from '@/lib/console/money';
 import { overdueReminderEmail } from '@/lib/emails';
 import { portalHref } from '@/lib/portal-path';
 import { tellOnce, type Alert } from './hosting-sync';
+import { stopsFor } from './service-stop';
 import { remindersOn, suspensionNotice } from './notice-settings';
 
 /**
@@ -20,9 +28,10 @@ import { remindersOn, suspensionNotice } from './notice-settings';
  * when an owner has turned that on in Settings, Hosting. With it off this
  * does nothing at all.
  *
- * Only for an invoice that something can be stopped for: one that bills the
- * fee of a client's active hosting or email account, or one on a project
- * whose site on Vercel is linked and running. The client's main contact is
+ * Only for an invoice that something can be stopped for, as service-stop.ts
+ * says: one that bills the fee of a client's active hosting or email
+ * account, or one a running website or app counts (its own fee, or any
+ * invoice on its project). The client's main contact is
  * emailed as many times as the owner set, spread across the notice period
  * (reminderOffsets), and each email is recorded as an overdue notice exactly
  * as if a person had recorded it, so the rule for stopping reads them the
@@ -75,32 +84,8 @@ const off: ReminderReport = {
   stoppable: 0,
 };
 
-/**
- * What would be stopped for an invoice, each as a phrase for the client: the
- * active accounts its fees bill, never on a protected domain, and its
- * project's site on Vercel while that is linked and running. Empty when
- * nothing would be, and then no reminder is ever sent about it.
- */
-export async function stopsFor(invoice: {
-  clientId: string;
-  lines: { lineItemId: string | null }[];
-  project: { name: string; vercelProjectId: string | null; hostingPausedAt: Date | null } | null;
-}): Promise<string[]> {
-  const feeIds = [...new Set(invoice.lines.flatMap((line) => (line.lineItemId ? [line.lineItemId] : [])))];
-  const services = feeIds.length
-    ? await db.managedService.findMany({
-        where: { clientId: invoice.clientId, isActive: true, lineItemId: { in: feeIds }, hostingAccount: { status: 'active' } },
-        select: { hostingAccount: { select: { domain: true } } },
-      })
-    : [];
-  const guarded = protectedDomains();
-  const domains = services.flatMap((service) => (service.hostingAccount ? [service.hostingAccount.domain] : []));
-  const stops = [...new Set(domains)]
-    .filter((domain) => !isProtectedDomain(domain, guarded))
-    .map((domain) => `the website and email for ${domain}`);
-  if (invoice.project?.vercelProjectId && !invoice.project.hostingPausedAt) stops.push(`the website for ${invoice.project.name}`);
-  return stops;
-}
+/** What would be stopped for an invoice: service-stop.ts answers, for every reader alike. */
+export { stopsFor };
 
 /**
  * For an invoice's page: whether reminders are on, whether this invoice gets
@@ -124,7 +109,7 @@ export async function reminderFacts(invoiceId: string, now = new Date()): Promis
         remindersHeld: true,
         overdueNotices: { select: { givenAt: true } },
         lines: { select: { lineItemId: true } },
-        project: { select: { name: true, vercelProjectId: true, hostingPausedAt: true } },
+        projectId: true,
       },
     }),
   ]);
@@ -204,7 +189,7 @@ export async function runOverdueReminders(
         client: { select: { name: true } },
         overdueNotices: { select: { givenAt: true } },
         lines: { select: { lineItemId: true } },
-        project: { select: { name: true, vercelProjectId: true, hostingPausedAt: true } },
+        projectId: true,
         payments: {
           where: { reversedAt: null, createdAt: { gt: new Date(now.getTime() - RECENT_PAYMENT_DAYS * DAY_MS) } },
           select: { id: true },
@@ -364,4 +349,52 @@ export async function runOverdueReminders(
   ].filter(Boolean);
   report.said = `${parts.join('; ')}.`;
   return report;
+}
+
+/**
+ * Writes down that the client was told an invoice is overdue. The console
+ * sends nothing here: a person gave the notice and records when and how.
+ */
+export async function recordOverdueNotice(input: {
+  staffId: string;
+  invoiceId: string;
+  givenAt: string;
+  channel: string;
+  note: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const invoice = numbers(
+    await db.invoice.findFirst({
+      where: { id: input.invoiceId, ...liveInvoice },
+      select: { id: true, number: true, status: true, dueAt: true, totalMinor: true, paidMinor: true },
+    }),
+  );
+  if (!invoice) return { ok: false, message: 'That invoice no longer exists.' };
+  if (invoice.status === 'draft' || invoice.status === 'void') {
+    return { ok: false, message: 'Only an issued invoice can be overdue.' };
+  }
+  if (invoice.paidMinor >= invoice.totalMinor) {
+    return { ok: false, message: 'This invoice is paid, so there is no overdue notice to record.' };
+  }
+
+  const givenAt = parseDateInput(input.givenAt.trim());
+  if (!givenAt) return { ok: false, message: 'Choose the day the client was told.' };
+  const problem = noticeDayProblem(invoice, givenAt, new Date());
+  if (problem) return { ok: false, message: problem };
+
+  const channel = NOTICE_CHANNELS.find((known) => known.value === input.channel)?.value as NoticeChannel | undefined;
+  if (!channel) return { ok: false, message: 'Choose how the client was told.' };
+  const note = input.note.trim().slice(0, 500);
+
+  await db.overdueNotice.create({
+    data: { invoiceId: invoice.id, givenAt, channel, note: note || null, recordedById: input.staffId },
+  });
+  await recordAudit({
+    actorType: 'staff',
+    actorId: input.staffId,
+    action: 'invoice.overdue_notice_recorded',
+    entityType: 'Invoice',
+    entityId: invoice.id,
+    summary: `${invoice.number}: given ${formatShortDate(givenAt)} by ${noticeChannelLabel(channel).toLowerCase()}`,
+  });
+  return { ok: true, message: 'Notice recorded.' };
 }

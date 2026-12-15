@@ -242,6 +242,12 @@ const ACTION_LABELS = {
   'service.updated': 'Service changed',
   'service.removed': 'Service removed',
   'service.self_service_changed': 'Who looks after a service changed',
+  'service.linked': 'Website linked',
+  'service.unlinked': 'Website unlinked',
+  'service.stopped': 'Service stopped',
+  'service.stop_failed': 'Service stop failed',
+  'service.resumed': 'Service resumed',
+  'service.resume_failed': 'Service resume failed',
   'hosting_account.created': 'Hosting account created',
   'hosting_account.linked': 'Hosting account linked',
   'hosting_account.failed': 'Hosting account could not be set up',
@@ -306,6 +312,8 @@ function auditTone(action: string): ActivityTone {
   if (action.endsWith('hosting_resumed')) return 'good';
   if (action === 'hosting_account.suspended') return 'bad';
   if (action === 'hosting_account.resumed') return 'good';
+  if (action === 'service.stopped') return 'bad';
+  if (action === 'service.resumed') return 'good';
   if (action === 'hosting_account.removed' || action === 'mailbox.removed') return 'bad';
   if (action.endsWith('.signed') || action.endsWith('.published') || action.endsWith('.uploaded')) {
     return 'good';
@@ -384,8 +392,8 @@ const SERVICE_ACTIONS = ['service.', 'hosting_account.', 'mailbox.'];
 /** Emails that carry amounts, and emails about documents, by template. */
 const MONEY_EMAILS = ['invoice_', 'receipt_', 'refund_', 'overdue_reminder_'];
 const DOCUMENT_EMAILS = ['document_'];
-/** The emails to a main contact about a mailbox or their hosting: the address or domain is in the subject. */
-const SERVICE_EMAILS = ['mailbox_', 'hosting_account_'];
+/** The emails to a main contact about a mailbox, their hosting or their website: the address, domain or site is in the subject. */
+const SERVICE_EMAILS = ['mailbox_', 'hosting_account_', 'website_'];
 
 /**
  * What this person may not see of the record: lines by action prefix, and

@@ -241,6 +241,7 @@ export type ServiceStateKey =
   | 'renewing_soon'
   | 'past_renewal'
   | 'suspended'
+  | 'stopped'
   | 'failed'
   | 'unknown'
   | 'removed';
@@ -262,13 +263,16 @@ export const RENEWING_SOON_DAYS = 30;
 /**
  * The one state a service shows, from the fixed list on both sides. The most
  * urgent wins: something that could not be set up, then being set up, then
- * suspended, then a renewal that has passed, then storage, then a renewal
+ * suspended or stopped, then a renewal that has passed, then storage, then a renewal
  * coming up, then a server that did not answer. A removed account is not in
  * the list the screens are built from; it is said plainly for the record.
  */
 export function serviceState(input: {
-  /** The HostingAccount's status, or null for a service with no account (a domain). */
-  status: 'provisioning' | 'active' | 'suspended' | 'failed' | 'removed' | null;
+  /**
+   * The HostingAccount's status; for a website or app, its parts' together
+   * (websiteStatus); null for a service with nothing behind it (a domain).
+   */
+  status: 'provisioning' | 'active' | 'suspended' | 'stopped' | 'failed' | 'removed' | null;
   renewsAt: Date | null;
   /** Used and limit, in megabytes, for the account and each mailbox. Null limits mean none. */
   storage?: { usedMb: number | null; limitMb: number | null }[];
@@ -281,6 +285,8 @@ export function serviceState(input: {
   if (status === 'failed') return { key: 'failed', word: 'Could not be set up', tone: 'bad' };
   if (status === 'provisioning') return { key: 'provisioning', word: 'Being set up', tone: 'live' };
   if (status === 'suspended') return { key: 'suspended', word: 'Suspended', tone: 'bad' };
+  // "Suspended" stays for an account; a website or app is stopped.
+  if (status === 'stopped') return { key: 'stopped', word: 'Stopped', tone: 'bad' };
   if (renewsAt && isPastDay(renewsAt, now)) return { key: 'past_renewal', word: 'Renewal overdue', tone: 'bad' };
 
   const shares = (input.storage ?? [])
@@ -431,14 +437,40 @@ export const SERVICE_KIND_LABEL: Record<string, string> = {
   ssl: 'Certificate',
   maintenance: 'Maintenance',
   other: 'Other',
+  website: 'Website',
+  app: 'App',
 };
+
+/**
+ * A website or app's one status, from its parts: the most urgent wins. A
+ * part that is removed no longer counts; with none left, it is removed.
+ */
+export function websiteStatus(
+  parts: readonly { status: 'provisioning' | 'active' | 'stopped' | 'failed' | 'removed' }[],
+): 'provisioning' | 'active' | 'stopped' | 'failed' | 'removed' {
+  const live = parts.filter((part) => part.status !== 'removed');
+  if (live.length === 0) return 'removed';
+  for (const status of ['failed', 'provisioning', 'stopped'] as const) {
+    if (live.some((part) => part.status === status)) return status;
+  }
+  return 'active';
+}
+
+/**
+ * What the portal says about a stopped website or app: when, why, that
+ * nothing is deleted, and what brings it back.
+ */
+export function stoppedSentence(stoppedAt: Date | null, invoiceNumber: string | null): string {
+  const when = stoppedAt ? `Stopped on ${formatShortDate(stoppedAt)}` : 'Stopped';
+  return `${when}${invoiceNumber ? ` because invoice ${invoiceNumber} is unpaid` : ' for an unpaid invoice'}. Nothing has been deleted. It comes back once the payment is recorded.`;
+}
 
 /** The kinds New service makes. Hosting and email-only are both a cPanel account. */
 export const CREATABLE_KINDS = ['hosting', 'email', 'domain'] as const;
 export type CreatableKind = (typeof CREATABLE_KINDS)[number];
 
 /** The states that put a service under Needs attention, and in the sidebar's count. */
-export const NEEDS_ATTENTION: readonly ServiceStateKey[] = ['failed', 'suspended', 'past_renewal', 'over_storage'];
+export const NEEDS_ATTENTION: readonly ServiceStateKey[] = ['failed', 'suspended', 'stopped', 'past_renewal', 'over_storage'];
 
 /** How much storage a mailbox may be given, in MB: 1, 2, 5 and 10 GB. */
 export const MAILBOX_SIZES_MB = [1024, 2048, 5120, 10240] as const;
@@ -509,7 +541,7 @@ export const PORTAL_LIMITS = {
 } as const;
 
 /** The states that put a service in front of the client: theirs to act on or ask about. */
-export const NEEDS_CLIENT: readonly ServiceStateKey[] = ['suspended', 'past_renewal', 'over_storage'];
+export const NEEDS_CLIENT: readonly ServiceStateKey[] = ['suspended', 'stopped', 'past_renewal', 'over_storage'];
 
 /**
  * Who may manage a service in the portal: the main contact always, a

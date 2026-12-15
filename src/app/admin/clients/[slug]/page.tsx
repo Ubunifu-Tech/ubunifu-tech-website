@@ -760,7 +760,7 @@ export default async function ClientPage({
           </div>
           {serviceRows.length === 0 ? (
             <div className={styles.frameForm}>
-              <p className={styles.note}>No hosting, email or domains for {client.name} yet.</p>
+              <p className={styles.note}>No hosting, email, websites or domains for {client.name} yet.</p>
             </div>
           ) : (
             <div className={table.scroll}>

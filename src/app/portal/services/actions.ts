@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { CLIENT_SIGNED_OUT, portalActorForAction } from '@/lib/console/auth';
 import { formText } from '@/lib/console/form';
 import { portalHref } from '@/lib/portal-path';
+import { setColleagueServicesAccess, type ClientResult } from '@/lib/console/services/client-services';
 import {
   clientAddMailbox,
   clientAskToRemoveMailbox,
@@ -12,9 +13,7 @@ import {
   clientRemoveMailbox,
   clientResetMailboxPassword,
   clientSetMailboxSignIn,
-  setColleagueServicesAccess,
-  type ClientResult,
-} from '@/lib/console/services/client-services';
+} from '@/lib/console/services/client-mailboxes';
 import type { FormState, ShownState } from '@/components/services/MailboxControls';
 
 /**

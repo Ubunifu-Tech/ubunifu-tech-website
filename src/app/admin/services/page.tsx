@@ -7,6 +7,7 @@ import { SERVICE_KIND_LABEL } from '@/lib/console/service-rules';
 import {
   capacityLine,
   listServices,
+  runsOn,
   SERVICE_VIEWS,
   type ServiceRow,
   type ServiceView,
@@ -63,7 +64,7 @@ export default async function ServicesPage({
           current={view}
           defaultView="all"
           query={query}
-          searchLabel="Search by domain or client"
+          searchLabel="Search by domain, client or project"
         />
         {rows.length === 0 ? (
           <div className={styles.frameForm}>
@@ -76,14 +77,18 @@ export default async function ServicesPage({
                     ? 'No domains are tracked yet.'
                     : view === 'hosting'
                       ? 'No hosting or email accounts yet.'
-                      : 'No services yet.'}
+                      : view === 'websites'
+                        ? 'No websites or apps yet.'
+                        : 'No services yet.'}
             </p>
             <p className={table.emptyHint}>
               {query
                 ? 'Try another view, or search for something else.'
                 : view === 'attention'
-                  ? 'Accounts that could not be set up, are suspended, are out of storage or past their renewal show here.'
-                  : 'Hosting, email and domains we look after for clients are listed here. Add one with Add a service.'}
+                  ? 'Accounts that could not be set up, are suspended, are out of storage or past their renewal, and websites that are stopped, show here.'
+                  : view === 'websites'
+                    ? 'A website we run on Vercel is added by linking its project, with Add a service.'
+                    : 'Hosting, email, websites and domains we look after for clients are listed here. Add one with Add a service.'}
             </p>
           </div>
         ) : (
@@ -93,7 +98,7 @@ export default async function ServicesPage({
                 <tr>
                   <th className={table.th} scope="col">Service</th>
                   <th className={`${table.th} ${table.deskOnly}`} scope="col">Client</th>
-                  <th className={`${table.th} ${table.deskOnly}`} scope="col">Plan and storage</th>
+                  <th className={`${table.th} ${table.deskOnly}`} scope="col">Runs on</th>
                   <th className={table.th} scope="col">Status</th>
                   <th className={`${table.th} ${table.deskOnly}`} scope="col">Renews</th>
                   {seesFees && (
@@ -143,13 +148,11 @@ function Row({ row, seesFees }: { row: ServiceRow; seesFees: boolean }) {
         </Link>
       </td>
       <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
-        {account ? (
-          <>
-            {account.plan ?? <span className={table.muted}>Plan not known</span>}
-            <span className={table.sub}>{row.usage ?? 'Not read yet'}</span>
-          </>
-        ) : (
-          <span className={table.muted}>No account</span>
+        {runsOn(row) ?? <span className={table.muted}>Nothing of ours</span>}
+        {account && (
+          <span className={table.sub}>
+            {account.plan ?? 'Plan not known'}, {row.usage ?? 'storage not read yet'}
+          </span>
         )}
       </td>
       <td className={table.td}>

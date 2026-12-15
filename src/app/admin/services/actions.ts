@@ -6,19 +6,19 @@ import { staffForAction } from '@/lib/console/auth';
 import { formText } from '@/lib/console/form';
 import { STAFF_SIGNED_OUT } from '@/lib/console/permissions';
 import { CREATABLE_KINDS, formatMegabytes, type CreatableKind } from '@/lib/console/service-rules';
+import { setSelfService, type ServiceResult } from '@/lib/console/services/managed-services';
 import {
   changeHostingPlan,
-  createDomainService,
   createHostingService,
   linkHostingService,
   plansOnServer,
   removeService,
   retryHostingAccount,
-  setSelfService,
   unlinkedAccounts,
-  type ServiceResult,
-} from '@/lib/console/services/managed-services';
-import { resumeHostingAccount, suspendHostingAccount } from '@/lib/console/services/hosting-suspension';
+} from '@/lib/console/services/accounts';
+import { createDomainService } from '@/lib/console/services/domains';
+import { linkWebsite, unlinkWebsite } from '@/lib/console/services/apps';
+import { resumeService, stopService } from '@/lib/console/services/service-stop';
 import {
   addMailbox,
   changeMailboxSize,
@@ -61,12 +61,14 @@ function refresh(serviceId?: string) {
 /** A task to run once the answer has gone back: the call that creates an account. */
 const later = (task: () => Promise<void>) => after(task);
 
-/** New service: create an account, link one, or track a domain. */
+/** New service: create an account, link one, link a website on Vercel, or track a domain. */
 export async function addService(_previous: FormState, formData: FormData): Promise<FormState> {
   const staff = await staffForAction();
   if (!staff) return signedOut;
-  const kind = formText(formData, 'kind') as CreatableKind;
-  if (!CREATABLE_KINDS.includes(kind)) return { status: 'error', message: 'Choose what kind of service it is.', field: 'kind' };
+  const kind = formText(formData, 'kind') as CreatableKind | 'website';
+  if (!CREATABLE_KINDS.includes(kind as CreatableKind) && kind !== 'website') {
+    return { status: 'error', message: 'Choose what kind of service it is.', field: 'kind' };
+  }
   const common = {
     staff,
     clientId: formText(formData, 'clientId'),
@@ -75,7 +77,13 @@ export async function addService(_previous: FormState, formData: FormData): Prom
   };
 
   let result: ServiceResult<{ serviceId: string }>;
-  if (kind === 'domain') {
+  if (kind === 'website') {
+    result = await linkWebsite({
+      ...common,
+      projectId: formText(formData, 'projectId'),
+      vercelProject: formText(formData, 'vercelProject'),
+    });
+  } else if (kind === 'domain') {
     result = await createDomainService({
       ...common,
       name: formText(formData, 'name'),
@@ -141,30 +149,42 @@ export async function removeWholeService(_previous: FormState, formData: FormDat
 }
 
 /**
- * Suspend and Resume, for owners. The rule is checked again in the service;
- * the invoices and receipts that offer Resume read the same state.
+ * Stop and Resume (Suspend and Resume for an account), for owners. The rule
+ * is checked again in the service; the invoices and receipts that offer
+ * Resume read the same state.
  */
 function refreshMoney(serviceId: string) {
   refresh(serviceId);
   revalidatePath('/admin/invoices/[number]', 'page');
   revalidatePath('/admin/receipts/[number]', 'page');
+  revalidatePath('/admin/projects/[slug]', 'page');
   revalidatePath('/admin');
 }
 
-export async function suspendAccount(_previous: FormState, formData: FormData): Promise<FormState> {
+/** Unlink a website from its Vercel project. Nothing changes on Vercel. */
+export async function unlinkWebsiteAction(_previous: FormState, formData: FormData): Promise<FormState> {
   const staff = await staffForAction();
   if (!staff) return signedOut;
   const serviceId = formText(formData, 'serviceId');
-  const result = await suspendHostingAccount({ staff, serviceId });
+  const result = await unlinkWebsite({ staff, serviceId });
+  if (result.ok) refresh(serviceId);
+  return said(result);
+}
+
+export async function stopServiceAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const staff = await staffForAction();
+  if (!staff) return signedOut;
+  const serviceId = formText(formData, 'serviceId');
+  const result = await stopService({ staff, serviceId });
   if (result.ok) refreshMoney(serviceId);
   return said(result);
 }
 
-export async function resumeAccount(_previous: FormState, formData: FormData): Promise<FormState> {
+export async function resumeServiceAction(_previous: FormState, formData: FormData): Promise<FormState> {
   const staff = await staffForAction();
   if (!staff) return signedOut;
   const serviceId = formText(formData, 'serviceId');
-  const result = await resumeHostingAccount({ staff, serviceId });
+  const result = await resumeService({ staff, serviceId });
   if (result.ok) refreshMoney(serviceId);
   return said(result);
 }

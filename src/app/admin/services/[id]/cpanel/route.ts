@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { getStaffActor } from '@/lib/console/auth';
 import { consoleEnv, isAdminHost } from '@/lib/console/env';
-import { openStaffControlPanel } from '@/lib/console/services/managed-services';
+import { openStaffControlPanel } from '@/lib/console/services/accounts';
 
 /**
  * Open cPanel, for staff. A form POST, never a link: a browser may prefetch a

@@ -1233,6 +1233,10 @@ Recommended here, and the owner's to confirm before the phase named:
    Vercel the console's own project is already refused by id; a separate
    team for client sites is safer and costs a second plan. The research has
    the prices.
+   **Decided, 14 December 2026:** separate on both. Client apps on Railway
+   go in a workspace of their own, and client sites on Vercel in a team of
+   their own, each with its token made there. The console's own project is
+   still refused by id as well. What this asks of the owner is in 12.11.
 5. **What can be stopped for which invoice** (before phase 6 ships). Today a
    site on Vercel can be paused for any overdue invoice on its project,
    which includes the invoice for building it, while a hosting or email
@@ -1507,8 +1511,9 @@ on the server, whatever a page showed.
    already refused) and the Railway project that holds its database
    (`RAILWAY_PROTECTED_PROJECTS`, new) cannot be linked, stopped, redeployed
    or given a domain. Refused in the service, and the list that offers
-   projects for linking leaves them out. On Railway the stronger control is
-   decision 4: a workspace token cannot reach another workspace at all.
+   projects for linking leaves them out. The stronger control is decision
+   4: a token made in the workspace or team that holds client work cannot
+   reach the one that holds ours at all.
 7. **A database is never stopped**, redeployed or rolled back from the
    console (decision 6).
 8. **Only what we linked.** Every call takes the platform's id from a
@@ -1703,6 +1708,50 @@ contacts a real platform: the tokens are `fake`.
   can be resumed); a member cannot link; another client's service is not
   found; no code reads the three old columns.
 
+Built. Where it differs from the text above:
+
+- Two migrations, not one: `20261215090000_website_app_kinds` adds
+  `website` and `app` to `ManagedServiceKind` alone, because Postgres cannot
+  use an enum value in the transaction that adds it;
+  `20261215090100_hosted_apps` adds `HostedApp` and its enums and moves the
+  links. `AppUsage` and `usageAllowanceMinor` wait for phase 9. The three
+  columns on `Project` stay, unread and unwritten. Where two projects named
+  the same Vercel project, the one changed last keeps it. The move is proved
+  by `check:apps` on a database it makes, deploys to the last migration
+  before phase 6, fills in the old shape (a linked project, a paused one, a
+  deleted one, one without a name) and then deploys the rest; running the
+  move again moves nothing twice.
+- `AppPlatformClient` is declared whole, as 12.4 has it; the calls phase 7
+  adds answer `not_allowed` and send nothing. The transport also has the
+  list of projects, for choosing one to link. The stand-in keeps its
+  projects in `.next/fake-vercel.json` (`FAKE_VERCEL_STATE`) and has the
+  faults `fake-whm.ts` has.
+- `service-stop.ts` has `stopService`, `resumeService`, `stopFacts`,
+  `stopsFor` and `stoppedFor`; linking and unlinking are in `apps.ts`.
+  Activity names are `service.stopped`, `service.stop_failed`,
+  `service.resumed`, `service.resume_failed` (not in the text above, but a
+  failed resume needed its own line), `service.linked` and
+  `service.unlinked`. A hosting account keeps its own words ("Suspend"),
+  emails and email templates; a website says "Stop" and has an email of its
+  own that does not name Vercel. A website's several parts are claimed in one
+  transaction, so a second press finds nothing to claim and changes nothing.
+- Renewals reads nothing about hosting, so it did not change. Home's "since"
+  for a stopped website is the part's `stoppedAt`.
+- Unlinking is in the service's menu and is refused while the website is
+  stopped or billed; it marks the service inactive and its part removed, and
+  changes nothing on Vercel. Remove is not offered for a website. A website
+  linked with no project takes the client's name, never the Vercel name. A Vercel project already paused when it is linked is stored as
+  stopped, with no invoice.
+- Settings, Hosting was not renamed to Platforms; it gained a "Vercel, for
+  websites" table (connection, team, the project that is never linked or
+  stopped).
+- The project page's Hosting box became a Services table of the services tied
+  to the project, with "Add a service".
+- The portal hides any `vercel.app` or Railway address, and a stopped
+  website's sentence names the oldest unpaid invoice that counts.
+- `check:assistant` lists the moved files; its A2 case fails before and after
+  this phase for a reason of its own (a blog address).
+
 **Phase 7: Vercel.** Create, deployments, publish again, roll back, domains.
 
 - The rest of the Vercel contract in 12.7, in the transport and the
@@ -1768,7 +1817,10 @@ never a client's:
 1. Vercel: create with a repository, publish again, roll back, see that
    publishing is held, publish the newest again, pause, see the 503, resume,
    add a domain and read its records, read a month of charges and find the
-   project in `Tags`. Confirm what scope and expiry the token page offers.
+   project in `Tags`. Confirm what scope and expiry the token page offers,
+   and that a token made for the client team cannot read a project in the
+   team the console runs in. Move a project from one team to the other and
+   write down whether it keeps its id and its domains.
 2. Railway: make a workspace token and confirm it cannot see another
    workspace. Stop a deployment and write down what a visitor gets, what is
    still billed, and whether `serviceInstanceRedeploy` brings it back with
@@ -1782,7 +1834,7 @@ never a client's:
 | What | Needed for | Notes |
 |---|---|---|
 | **Each platform's answer, in writing, on hosting client work** | Before the first sale | Both sets of terms, read plainly, do not allow it without their say (research 9.1). Agencies do this every day and both platforms publish guidance for it, but the terms are what binds. Ask. |
-| A Vercel team on the Pro plan for client sites | Phase 7 in production | The Hobby plan is for non-commercial use only. |
+| A second Vercel team on the Pro plan, for client sites only | Before `VERCEL_ACCESS_TOKEN` is set in production | Decision 4. The Hobby plan is for non-commercial use only. The token is made for that team and goes in `VERCEL_ACCESS_TOKEN`, with the team's id in `VERCEL_TEAM_ID`. A client site already in the team the console runs in is moved across on Vercel (the project's Settings, Transfer) before it is linked here; one linked already is checked again afterwards, in case its id changed. |
 | A Railway workspace for client apps, apart from our own | Phase 8 | A new workspace needs the Pro plan. Its token goes in `RAILWAY_API_TOKEN`. |
 | The GitHub organisation the repositories live in, with each platform's app installed | Creating from the console | |
 | A decision on plans and allowances | Phase 9 | Decision 7. |

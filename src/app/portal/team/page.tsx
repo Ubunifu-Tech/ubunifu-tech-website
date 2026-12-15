@@ -65,7 +65,7 @@ export default async function PortalTeam() {
           Everyone at {actor.clientName} who can use this portal. Anyone here can see your projects, documents,
           invoices{hasEmail ? ' and services, and read your mailboxes’ addresses and usage' : ''}.
           {hasEmail &&
-            ' Adding and removing mailboxes, resetting anyone’s email password, including a colleague’s, and opening cPanel are for the main contact and the people they let manage email.'}
+            ' Adding and removing mailboxes, resetting anyone’s email password, including a colleague’s, and opening the control panel are for the main contact and the people they let manage email.'}
         </p>
       </div>
 

@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { can, requireStaff } from '@/lib/console/auth';
 import { formText } from '@/lib/console/form';
 import { NO_PERMISSION } from '@/lib/console/permissions';
-import { recordOverdueNotice } from '@/lib/console/services/hosting';
+import { recordOverdueNotice } from '@/lib/console/services/overdue-reminders';
 import { setRemindersHeld } from '@/lib/console/services/overdue-reminders';
 import { db } from '@/lib/db';
 

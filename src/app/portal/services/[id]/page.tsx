@@ -40,13 +40,13 @@ function asOf(at: Date | null): string {
   return at.toDateString() === new Date().toDateString() ? formatTime(at) : `${formatShortDate(at)}, ${formatTime(at)}`;
 }
 
-/** Why Open cPanel came back here, in a sentence. */
+/** Why Open the control panel came back here, in a sentence. */
 const CPANEL_SAID: Record<string, string> = {
   needs_password: NEEDS_PASSWORD,
-  wrong_password: 'That was not your portal password, so cPanel did not open.',
-  limited: 'cPanel has been opened many times in the last hour. Try again later.',
-  server: 'The server did not open cPanel just now.',
-  inactive: 'cPanel opens once the account is active.',
+  wrong_password: 'That was not your portal password, so the control panel did not open.',
+  limited: 'The control panel has been opened many times in the last hour. Try again later.',
+  server: 'The server did not open the control panel just now.',
+  inactive: 'The control panel opens once the account is active.',
   managed: 'Ubunifu looks after this account for you.',
   not_allowed: 'Your main contact can let you manage email here, on the Team page.',
   protected: 'This account is looked after by Ubunifu alone.',
@@ -61,8 +61,10 @@ function requestHref(serviceId: string, kind: string, subject: string): string {
  * One of the client's services. A hosting or email account is read from the
  * server as the page opens; when it does not answer, what was read last is
  * shown with its time, and what needs the server waits. Whoever may manage it
- * gets each mailbox's menu, Add a mailbox and Open cPanel; anyone else reads
- * the same table and is offered a request.
+ * gets each mailbox's menu, Add a mailbox and Open the control panel; anyone
+ * else reads the same table and is offered a request. A website or app shows
+ * its state, its address and when it was last updated, and never where it
+ * runs.
  */
 export default async function PortalService({
   params,
@@ -112,7 +114,8 @@ export default async function PortalService({
   const allowed = answered ? live.diskLimitMb : (account?.diskLimitMb ?? null);
   const readAt = answered ? live.at : (account?.syncedAt ?? null);
   const plan = planWords(account?.plan ?? null);
-  const askHref = requestHref(row.id, row.kind === 'domain' ? 'domain' : 'email', `About ${row.name}`);
+  const website = detail.website;
+  const askHref = requestHref(row.id, row.kind === 'domain' ? 'domain' : website ? 'hosting' : 'email', `About ${row.name}`);
 
   const facts: { label: string; value: React.ReactNode }[] = [];
   if (account) {
@@ -125,6 +128,25 @@ export default async function PortalService({
       },
       { label: 'Renews', value: row.renews ? formatDate(row.renews) : 'Not set' },
       { label: 'Looked after by', value: row.lookedAfter },
+    );
+  } else if (website) {
+    facts.push(
+      { label: 'What it is', value: row.kindWord },
+      ...(website.address
+        ? [
+            {
+              label: 'Address',
+              value: (
+                <a href={website.address} target="_blank" rel="noreferrer noopener" className={forms.link}>
+                  {website.address.replace(/^https?:\/\//, '')}
+                </a>
+              ),
+            },
+          ]
+        : []),
+      ...(website.lastUpdated ? [{ label: 'Last updated', value: formatDate(website.lastUpdated) }] : []),
+      { label: 'Renews', value: row.renews ? formatDate(row.renews) : 'Not set' },
+      { label: 'Looked after by', value: 'Ubunifu' },
     );
   } else if (detail.domain) {
     facts.push(
@@ -187,10 +209,10 @@ export default async function PortalService({
         {cpanelSaid && (
           <>
             <ForgetParams names={['cpanel']} />
-            <Callout kind="bad" title="cPanel did not open.">
+            <Callout kind="bad" title="The control panel did not open.">
               {cpanelSaid}
               {cpanel === 'server' && signIn && detail.username
-                ? ` To sign in by hand, go to ${signIn} with the username ${detail.username} and the cPanel password we gave you.`
+                ? ` To sign in by hand, go to ${signIn} with the username ${detail.username} and the control panel password we gave you.`
                 : ''}
             </Callout>
           </>
@@ -208,6 +230,21 @@ export default async function PortalService({
                 </Link>
                 .
               </>
+            ) : (
+              <Link href={askHref} className={forms.link}>
+                Ask us why
+              </Link>
+            )}
+          </Callout>
+        )}
+
+        {website?.stopped && (
+          <Callout kind="bad">
+            {website.stopped}{' '}
+            {detail.invoice ? (
+              <Link href={`/invoices/${detail.invoice.number}`} className={forms.link}>
+                See {detail.invoice.number}
+              </Link>
             ) : (
               <Link href={askHref} className={forms.link}>
                 Ask us why

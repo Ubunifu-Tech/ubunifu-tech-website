@@ -249,34 +249,60 @@ the console at `admin.ubunifutech.com`. On a laptop it is
   the Vercel project and a CNAME at the DNS provider. Without it, every portal
   link redirects to an address that does not answer.
 
-### Hosting links
+### Websites on Vercel
 
-A console project can be linked to the Vercel project that serves the client's
-site, on the project page under Hosting. Owners can then pause that site for an
-unpaid invoice and resume it.
+A client's website on Vercel is a service like their hosting account: it is on
+Services (the "Websites and apps" view), on the client's Services tab, on the
+project it belongs to, and in the client's portal. Its page lists its parts
+(today one Vercel project; an app's web part and database fit the same table,
+`HostedApp`). Owners can stop it for an unpaid invoice and resume it, the same
+way and on the same page as a hosting account.
 
-- **Link**: an owner enters the Vercel project id (or its name). With
-  `VERCEL_ACCESS_TOKEN` set it is looked up on Vercel first. The project this
-  console itself runs on is refused.
+- **Link**: anyone with the Services permission chooses Add a service, then
+  "Website on Vercel", the project it belongs to (the client sees the
+  project's name; with none, the client's own name) and the Vercel project.
+  With `VERCEL_ACCESS_TOKEN` set the list comes from Vercel; without it an id
+  is typed and kept unchecked. The project this console runs on
+  (`VERCEL_PROJECT_ID`) and a project already linked are refused. Nothing
+  changes on Vercel. **Unlink** is in the service's menu; it is refused while
+  the website is stopped or billed, and changes nothing on Vercel either.
 - **Overdue notice**: on an overdue invoice's page, anyone who handles invoices
   records when and how the client was told (`OverdueNotice`). A call or a
   WhatsApp message is always recorded this way. The emails can be sent by
   the console instead: see "Overdue reminders" under Hosting and email.
-- **Pause** is offered only when an invoice on the project is overdue today and
-  the client was given notice after it fell due: as long ago, and as many
-  times, as the owner set on Settings, Hosting (7 days and 1 notice until
-  changed; the same setting a cPanel account's suspension reads). The first
-  notice starts the count; a later reminder does not restart it. It asks twice, then calls Vercel.
-- **Resume** is always there for an owner while a site is paused. Once a payment
-  is recorded after the pause, the invoice and the receipt offer it too. A
-  payment never resumes anything by itself: a person presses the button.
-- Linking, pausing, resuming and each failed attempt are in Activity.
+- **Stop** is offered only when an invoice on the website's project, or one
+  billing its own fee, is overdue today and the client was given notice after
+  it fell due: as long ago, and as many times, as the owner set on Settings,
+  Hosting (7 days and 1 notice until changed; the same setting a hosting
+  account's suspension reads). The first notice starts the count; a later
+  reminder does not restart it. It asks twice, then pauses the project on
+  Vercel. The main contact is emailed in plain words, without naming Vercel.
+- **Resume** is always there for an owner while a website is stopped. Once a
+  payment is recorded after the stop, the invoice and the receipt offer it
+  too. A payment never resumes anything by itself: a person presses the
+  button.
+- Both claim the rows first, so two presses act once, and put them back if
+  Vercel says no. Linking, unlinking, stopping, resuming and each failed
+  attempt are in Activity, which names the website, never the platform's ids.
+- **The portal** shows the website with its project's name, its address
+  (never a `vercel.app` one), when it last changed and, while stopped, since
+  when, which invoice to pay and that nothing has been deleted.
 
-The rule is `src/lib/console/hosting-rules.ts`, the Vercel calls are
-`src/lib/console/hosting.ts`, and both are covered by `npm run check:hosting`.
-The checks and writes are in `src/lib/console/services/hosting.ts`. The console
-assistant has no action for any of this, and the check fails if one is added.
-Railway is not linked: the console has no control over anything hosted there.
+The rule is `src/lib/console/hosting-rules.ts` (`pauseStanding`), the Vercel
+calls are `src/lib/console/integrations/vercel.ts` behind `AppPlatformClient`,
+with a stand-in in `fake-vercel.ts` for `VERCEL_ACCESS_TOKEN="fake"`. Stopping
+and resuming any service is `src/lib/console/services/service-stop.ts`; linking
+and unlinking is `src/lib/console/services/apps.ts`. `npm run check:hosting`
+covers the rule and the calls, `npm run check:apps` the move from the old
+project columns, the stop and resume on the stand-in and a scratch database,
+and what the portal shows. The console assistant has no action for any of
+this, and the check fails if one is added. Railway is not linked: the console
+has no control over anything hosted there.
+
+Client sites belong in a Vercel team of their own, apart from the team this
+console runs in, with `VERCEL_ACCESS_TOKEN` made for that team and its id in
+`VERCEL_TEAM_ID`. The token then cannot reach the console's own project at
+all; the refusal by id is kept as a second guard.
 
 ### Hosting server
 
@@ -433,7 +459,8 @@ sent is captured and searched for passwords and session addresses.
   act once, put it back if the server says no, are in Activity, and email the
   main contact in plain words with the invoice to pay. Never on a protected
   domain, and never on an account no service here points at. The rules and
-  calls are in `src/lib/console/services/hosting-suspension.ts`.
+  calls are in `src/lib/console/services/service-stop.ts`, shared with
+  websites since phase 6.
 - **Renewals** is one table with views (Past their date, Due soon, Further
   out, Invoiced), opening on the first with rows, and names the service each
   fee renews.
@@ -443,9 +470,8 @@ sent is captured and searched for passwords and session addresses.
   renewal or is full.
 - **A client's page** has tabs: Overview, Projects, Money, Services, People,
   Activity. **A project's header** has one main button, the rest in its menu,
-  and what that step warns of under the title. Its **Hosting** box is one line
-  and Link until a Vercel project is linked, and names the client's hosting or
-  email account.
+  and what that step warns of under the title. Its **Services** box lists the
+  services tied to the project (since phase 6; it was a Hosting box).
 
 `npm run check:services` repeats every pause case for a cPanel account, then
 suspends and resumes one on the stand-in and the database: who may, the
@@ -478,7 +504,8 @@ secret.
   automatically" on Settings, Hosting. The same daily run then emails the
   client's main contact about an overdue invoice that something can be
   stopped for: one that bills the fee of an active hosting or email account,
-  or one on a project whose site on Vercel is linked and running. It sends as
+  or one on a project, or billing the fee, of a website that is linked and
+  running. It sends as
   many as the owner set, spread across the notice period (14 days and 3
   notices: the day it is first overdue, day 7 and day 13), and records each
   on the invoice as a notice "Sent automatically", so the rule for suspending
@@ -512,7 +539,8 @@ once when the period is over, and no account touched.
 | `npm start` | Serve an existing production build. |
 | `npm run lint` | Run ESLint across the repository. |
 | `npm run typecheck` | Run TypeScript without emitting files. |
-| `npm run check` | Runs lint, typecheck, `check:typography`, `check:editor`, `check:diff`, `check:dates`, `check:css`, `check:hosting` and `check:services`. Only `check:services` uses a database, and skips that part without one. |
+| `npm run check` | Runs lint, typecheck, `check:typography`, `check:editor`, `check:diff`, `check:dates`, `check:css`, `check:hosting`, `check:apps` and `check:services`. Only `check:apps` and `check:services` use a database, and skip that part without one. |
+| `npm run check:apps` | Websites and apps: the data move, stopping and resuming on the Vercel stand-in, linking, and what the portal shows, on a scratch database it makes and drops. |
 | `npm run check:services` | The hosting server's rules and calls, against stand-ins, then the console's Services actions against the stand-in and the database; never a real server. |
 | `npm run check:signatures`, `check:renewals`, `check:blog-parity`, `check:links`, `check:assistant` | The checks that need the database in `.env`. `check:links` also needs the dev server on port 3001, and `check:assistant` needs `ANTHROPIC_API_KEY`. |
 | `npm run db:migrate` | Create and apply migrations on the local database. |

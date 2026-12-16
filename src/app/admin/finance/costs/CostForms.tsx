@@ -318,7 +318,6 @@ export function AddCost({
         <CheckField
           name="everyMonth"
           label="It comes every month"
-          hint="It will wait here each month for you to add that month's amount."
         />
         <div className={forms.actions}>
           <button type="submit" className={forms.button} disabled={pending}>

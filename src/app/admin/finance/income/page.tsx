@@ -165,9 +165,6 @@ export default async function IncomePage({
                   <tr>
                     <td className={table.emptyCell} colSpan={6}>
                       <p className={table.emptyTitle}>Nothing added for {monthLabel(month)}.</p>
-                      <p className={table.emptyHint}>
-                        Add what each product collected when the month closes.
-                      </p>
                     </td>
                   </tr>
                 ) : (

@@ -40,7 +40,6 @@ export default async function NewRequest({
           ← Requests
         </Link>
         <h1 className={styles.heading}>New request</h1>
-        <p className={styles.lead}>We read these every working day and reply on the request.</p>
       </div>
 
       <section className={forms.card}>

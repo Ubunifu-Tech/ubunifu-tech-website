@@ -107,7 +107,6 @@ export function NewClientForm({
               autoComplete="organization"
               invalid={invalid('name')}
               disabled={pending}
-              hint="Leave it blank for someone working on their own."
             />
             <TextField
               name="legalName"
@@ -116,7 +115,6 @@ export function NewClientForm({
               defaultValue={was('legalName')}
               maxLength={200}
               disabled={pending}
-              hint="If it differs. Agreements and invoices use it."
             />
             <TextField
               name="website"
@@ -136,7 +134,6 @@ export function NewClientForm({
               required
               invalid={invalid('country')}
               disabled={pending}
-              hint="Two letters, such as TZ."
             />
             <SelectField
               name="currency"
@@ -160,7 +157,6 @@ export function NewClientForm({
               defaultValue={was('notes', prefill?.notes)}
               maxLength={6000}
               disabled={pending}
-              hint="Only the team sees these."
             />
           </div>
         </fieldset>
@@ -187,7 +183,6 @@ export function NewClientForm({
               defaultValue={was('contactEmail', prefill?.contactEmail)}
               invalid={invalid('contactEmail')}
               disabled={pending}
-              hint="They sign in to the portal with it. Without one, share a setup link from their client page."
             />
             <TextField
               name="contactRole"
@@ -212,7 +207,6 @@ export function NewClientForm({
               key={sent ? `invite-${sent.sendInvite}` : 'invite'}
               name="sendInvite"
               label="Email them a portal invitation now"
-              hint="You can send it later from their client page."
               // Off until someone ticks it: nothing goes to a client by default.
               defaultChecked={sent ? sent.sendInvite : false}
               wide
@@ -318,7 +312,6 @@ export function NewClientForm({
                     defaultValue={was('summary')}
                     maxLength={2000}
                     disabled={pending}
-                    hint="The client sees this."
                   />
                   <SelectField
                     name="status"
@@ -326,7 +319,6 @@ export function NewClientForm({
                     defaultValue={was('status', 'lead')}
                     invalid={invalid('status')}
                     disabled={pending}
-                    hint="Mark it live or complete from the project once it is created."
                   >
                     {OPENING_CHOICES.map((choice) => (
                       <option key={choice.value} value={choice.value}>

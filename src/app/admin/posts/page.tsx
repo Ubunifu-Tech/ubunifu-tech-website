@@ -122,7 +122,6 @@ export default async function PostsPage({
           <h1 className={styles.heading}>
             The <span className={styles.headingAccent}>journal</span>
           </h1>
-          <p className={styles.lead}>Articles on the website, from first draft to published.</p>
         </div>
         <div className={styles.headActions}>
           <Link href="/posts/writers" className={`${forms.button} ${forms.quiet}`}>

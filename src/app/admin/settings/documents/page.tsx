@@ -32,7 +32,6 @@ export default async function DocumentSettingsPage() {
       <div className={styles.pageHead}>
         <div className={styles.headText}>
           <h1 className={styles.heading}>Settings</h1>
-          <p className={styles.lead}>Sections that go on every document of a kind.</p>
         </div>
       </div>
 

@@ -44,10 +44,6 @@ export default async function ImagesPage({
             ← Journal
           </Link>
           <h1 className={styles.heading}>Images</h1>
-          <p className={styles.lead}>
-            Everything uploaded for the website. An image no post or writer uses can be removed,
-            and its address stops working.
-          </p>
         </div>
       </div>
 
@@ -87,9 +83,6 @@ export default async function ImagesPage({
                 <tr>
                   <td className={table.emptyCell} colSpan={6}>
                     <p className={table.emptyTitle}>No images yet.</p>
-                    <p className={table.emptyHint}>
-                      Images added to a post or a writer&rsquo;s photo show here.
-                    </p>
                   </td>
                 </tr>
               ) : (

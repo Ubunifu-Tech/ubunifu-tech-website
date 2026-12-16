@@ -97,9 +97,6 @@ export async function ProjectDocuments({
               <tr>
                 <td className={table.emptyCell} colSpan={6}>
                   <p className={table.emptyTitle}>No documents yet</p>
-                  {mayDocs && (
-                    <p className={table.emptyHint}>Start a proposal or agreement on the right.</p>
-                  )}
                 </td>
               </tr>
             ) : (

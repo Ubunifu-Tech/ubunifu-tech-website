@@ -31,7 +31,6 @@ export default async function ProductsSettingsPage() {
       <div className={styles.pageHead}>
         <div className={styles.headText}>
           <h1 className={styles.heading}>Settings</h1>
-          <p className={styles.lead}>The products we build and sell ourselves.</p>
         </div>
       </div>
 
@@ -74,7 +73,6 @@ export default async function ProductsSettingsPage() {
                   <tr>
                     <td className={table.emptyCell} colSpan={6}>
                       <p className={table.emptyTitle}>No products yet.</p>
-                      <p className={table.emptyHint}>Add the first one below.</p>
                     </td>
                   </tr>
                 ) : (

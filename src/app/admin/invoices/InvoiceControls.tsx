@@ -216,7 +216,7 @@ export function PaymentMenu({
             required
             maxLength={500}
             placeholder="Recorded against the wrong invoice"
-            hint="For a payment recorded by mistake. Shown on the receipt, which the client can see. To fix an amount, reverse it, then record the right one."
+            hint="Shown on the receipt."
           />
           <div className={forms.actions}>
             <button
@@ -287,7 +287,7 @@ export function PaymentMenu({
             placeholder="Project cancelled before work started"
             value={refundReason}
             onChange={(event) => setRefundReason(event.target.value)}
-            hint="Shown on the refund note, which the client can see."
+            hint="Shown on the refund note."
           />
           <div className={forms.actions}>
             <button type="submit" className={forms.button} disabled={refunding}>
@@ -471,7 +471,6 @@ export function DraftInvoiceDetails({
         label="Due"
         optional
         defaultValue={dueAt}
-        hint="Leave it empty for due on receipt."
       />
       <TextAreaField
         name="notes"
@@ -480,7 +479,6 @@ export function DraftInvoiceDetails({
         rows={3}
         maxLength={2000}
         defaultValue={notes}
-        hint="Printed on the invoice."
       />
       <div className={forms.actions}>
         <button type="submit" className={forms.button} disabled={pending}>
@@ -550,7 +548,6 @@ export function IssuedInvoiceDetails({
           rows={3}
           maxLength={2000}
           defaultValue={notes}
-          hint="Printed on the invoice."
         />
       )}
       <div className={forms.actions}>
@@ -600,9 +597,6 @@ export function VoidInvoiceForm({ invoiceId }: { invoiceId: string }) {
           placeholder="Raised against the wrong project"
           disabled={pending}
         />
-        <p className={forms.hint}>
-          The invoice keeps its number, and the reason is added to its notes.
-        </p>
       </div>
       <div className={forms.actions}>
         <button type="submit" className={`${forms.button} ${forms.danger}`} disabled={pending}>

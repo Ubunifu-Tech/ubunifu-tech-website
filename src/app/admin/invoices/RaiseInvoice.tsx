@@ -89,7 +89,6 @@ export function RaiseInvoice({
   const wrong = picked.some(
     (line) => line.split && (amountOf(line) <= 0 || amountOf(line) > line.amountMinor),
   );
-  const canSplit = lines.some((line) => line.split);
 
   return (
     <form action={action} className={forms.form}>
@@ -204,13 +203,6 @@ export function RaiseInvoice({
           />
         </div>
       </div>
-
-      {canSplit && (
-        <p className={styles.note}>
-          To invoice a first part now and the rest later, lower the amount. What you leave stays
-          ready to invoice.
-        </p>
-      )}
 
       {mixed && (
         <p className={forms.error} role="alert">

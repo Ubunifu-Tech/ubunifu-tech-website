@@ -24,9 +24,6 @@ export default async function BillingSettingsPage() {
       <div className={styles.pageHead}>
         <div className={styles.headText}>
           <h1 className={styles.heading}>Settings</h1>
-          <p className={styles.lead}>
-            Billing details are shown on every invoice, receipt and agreement you send.
-          </p>
         </div>
       </div>
 
@@ -48,7 +45,6 @@ export default async function BillingSettingsPage() {
         </div>
 
         <aside className={styles.splitAside} aria-label="How this looks on an invoice">
-          <p className={styles.note}>How a client sees it, from what is saved.</p>
           <div className={styles.paper}>
             <div className={styles.paperHead}>
               <p className={styles.paperName}>

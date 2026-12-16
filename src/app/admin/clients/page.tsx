@@ -118,9 +118,6 @@ export default async function ClientsPage({
           <h1 className={styles.heading}>
             Clients <span className={styles.headingAccent}>and contacts</span>
           </h1>
-          <p className={styles.lead}>
-            Everyone we work for.
-          </p>
         </div>
         {can(staff, 'clients') && (
           <Link href="/clients/new" className={forms.button}>

@@ -22,7 +22,6 @@ export function BillingForm({ org, vatRate }: { org: Org; vatRate: string }) {
             <div className={forms.field}>
               <label className={forms.label} htmlFor="legalName">Registered name</label>
               <input id="legalName" name="legalName" defaultValue={org.legalName} className={forms.control} required maxLength={200} />
-              <p className={forms.hint}>Exactly as registered. This is what goes on the invoice.</p>
             </div>
             <div className={forms.field}>
               <label className={forms.label} htmlFor="tradingName">Trading as <span className={forms.optional}>(optional)</span></label>
@@ -31,7 +30,6 @@ export function BillingForm({ org, vatRate }: { org: Org; vatRate: string }) {
             <div className={forms.field}>
               <label className={forms.label} htmlFor="tin">TIN</label>
               <input id="tin" name="tin" defaultValue={org.tin ?? ''} className={forms.control} maxLength={40} />
-              <p className={forms.hint}>Taxpayer Identification Number. A client&rsquo;s accountant will ask for it.</p>
             </div>
             <div className={forms.field}>
               <label className={forms.label} htmlFor="vrn">VRN <span className={forms.optional}>(if registered)</span></label>
@@ -84,7 +82,6 @@ export function BillingForm({ org, vatRate }: { org: Org; vatRate: string }) {
             <div className={forms.field}>
               <label className={forms.label} htmlFor="mobileMoneyName">Mobile money name</label>
               <input id="mobileMoneyName" name="mobileMoneyName" defaultValue={org.mobileMoneyName ?? ''} className={forms.control} maxLength={120} />
-              <p className={forms.hint}>The name the transfer should be sent to.</p>
             </div>
             <div className={forms.field}>
               <label className={forms.label} htmlFor="mobileMoneyNumber">Mobile money number</label>
@@ -127,7 +124,6 @@ export function BillingForm({ org, vatRate }: { org: Org; vatRate: string }) {
                 max={100}
                 suffix="%"
                 placeholder="18"
-                hint="Stored as basis points, so 18 is exact rather than nearly."
               />
             )}
 
@@ -138,13 +134,11 @@ export function BillingForm({ org, vatRate }: { org: Org; vatRate: string }) {
               max={365}
               defaultValue={org.paymentTermsDays}
               suffix="days"
-              hint="Days from issue to due, unless changed on the invoice."
             />
 
             <div className={`${forms.field} ${forms.wide}`}>
               <label className={forms.label} htmlFor="invoiceFooter">Invoice footer <span className={forms.optional}>(optional)</span></label>
               <textarea id="invoiceFooter" name="invoiceFooter" defaultValue={org.invoiceFooter ?? ''} className={`${forms.control} ${forms.textarea}`} maxLength={500} />
-              <p className={forms.hint}>Printed at the foot of every invoice. Late-payment terms, or a thank you.</p>
             </div>
           </div>
         </fieldset>

@@ -358,7 +358,6 @@ export function RecordPaymentForm({
               label="Reference"
               optional
               maxLength={120}
-              hint="From the M-Pesa or bank message."
               value={reference}
               onChange={(event) => setReference(event.target.value)}
               disabled={pending}

@@ -17,7 +17,6 @@ export default async function ProfilePage() {
       <div className={styles.pageHead}>
         <div className={styles.headText}>
           <h1 className={styles.heading}>Your profile</h1>
-          <p className={styles.lead}>How you appear to the team and on work you are given.</p>
         </div>
       </div>
 

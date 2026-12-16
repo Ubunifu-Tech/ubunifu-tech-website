@@ -105,9 +105,6 @@ export default async function PortalDocuments() {
                 <tr>
                   <td className={table.emptyCell} colSpan={7}>
                     <p className={table.emptyTitle}>Nothing sent to you yet.</p>
-                    <p className={table.emptyHint}>
-                      Proposals and agreements we send you will appear here.
-                    </p>
                   </td>
                 </tr>
               ) : (

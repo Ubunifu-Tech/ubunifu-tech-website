@@ -187,11 +187,6 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
         {rows.length === 0 ? (
           <div className={styles.frameForm}>
             <p className={table.emptyTitle}>{renewals.length === 0 ? 'Nothing renews yet.' : EMPTY[view]}</p>
-            {renewals.length === 0 && (
-              <p className={table.emptyHint}>
-                A fee that renews, added on a project’s Fees tab, puts each of its periods here.
-              </p>
-            )}
           </div>
         ) : (
           <div className={table.scroll}>

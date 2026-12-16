@@ -130,9 +130,6 @@ export function TriageBox({
               options={Object.entries(TICKET_PRIORITY_LABEL).map(([value, label]) => ({ value, label }))}
               disabled={pending}
             />
-          <p className={forms.hint}>
-            Only the team sees this.
-          </p>
         </div>
       </div>
 

@@ -323,9 +323,6 @@ export default async function ActivityPage({
           <h1 className={styles.heading}>
             The <span className={styles.headingAccent}>record</span>
           </h1>
-          <p className={styles.lead}>
-            Every action and every email, newest first.
-          </p>
         </div>
       </div>
 

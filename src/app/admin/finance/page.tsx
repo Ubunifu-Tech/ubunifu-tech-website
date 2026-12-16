@@ -637,7 +637,6 @@ export default async function ReportsPage({
                 />
               ))}
             </div>
-            <p className={forms.hint}>Use the rate for the month, such as your bank&rsquo;s.</p>
           </section>
         )}
 

@@ -81,7 +81,6 @@ export function ClientDetails({
             optional
             defaultValue={client.legalName ?? ''}
             maxLength={200}
-            hint="As it should appear on invoices and agreements."
           />
           <TextField
             name="country"
@@ -89,7 +88,6 @@ export function ClientDetails({
             defaultValue={client.country}
             required
             maxLength={2}
-            hint="Two-letter code, such as TZ."
             invalid={invalid('country')}
           />
           <div className={forms.field}>
@@ -100,7 +98,6 @@ export function ClientDetails({
               aria-label="Billing currency"
               options={CURRENCIES.map((code) => ({ value: code, label: currencyLabel(code) }))}
             />
-            <p className={forms.hint}>For new projects. Projects already set up keep theirs.</p>
           </div>
           <TextField
             name="website"
@@ -118,7 +115,6 @@ export function ClientDetails({
             rows={4}
             defaultValue={client.notes ?? ''}
             maxLength={6000}
-            hint="For the team only."
           />
           <div className={forms.actions}>
             <button type="submit" className={forms.button} disabled={pending}>

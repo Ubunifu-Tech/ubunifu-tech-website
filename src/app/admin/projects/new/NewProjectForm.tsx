@@ -160,7 +160,6 @@ export function NewProjectForm({
               wide
               maxLength={2000}
               disabled={pending}
-              hint="The client sees this."
             />
 
             <SelectField
@@ -169,7 +168,6 @@ export function NewProjectForm({
               defaultValue={sent ? sent.status : 'lead'}
               invalid={invalid('status')}
               disabled={pending}
-              hint="Mark it live or complete from the project once it is created."
             >
               {OPENING_CHOICES.map((choice) => (
                 <option key={choice.value} value={choice.value}>

@@ -203,7 +203,6 @@ export function BrandKitEditor({
               rows={2}
               maxLength={2000}
               defaultValue={kit?.notes ?? ''}
-              hint="The client does not see these."
             />
           </div>
 

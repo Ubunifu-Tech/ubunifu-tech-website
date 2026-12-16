@@ -129,9 +129,6 @@ export default async function RequestsPage({
           <h1 className={styles.heading}>
             What clients have <span className={styles.headingAccent}>asked for</span>
           </h1>
-          <p className={styles.lead}>
-            Support, changes, content and questions from clients.
-          </p>
         </div>
       </div>
 

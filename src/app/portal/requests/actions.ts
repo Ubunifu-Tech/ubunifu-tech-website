@@ -77,10 +77,10 @@ export async function raiseRequest(
   if (serviceId) {
     const found = await db.managedService.findFirst({
       where: { id: serviceId, clientId: actor.clientId, isActive: true },
-      select: { id: true, label: true, identifier: true, hostingAccount: { select: { domain: true } } },
+      select: { id: true, label: true, identifier: true },
     });
     if (!found) return { status: 'error', message: 'That service is not one of yours.' };
-    service = { id: found.id, label: found.hostingAccount?.domain ?? found.identifier ?? found.label };
+    service = { id: found.id, label: found.identifier ?? found.label };
   }
 
   const ticket = await createTicket({

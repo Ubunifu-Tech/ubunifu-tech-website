@@ -31,7 +31,6 @@ export default async function NewDocumentPage({ searchParams }: { searchParams: 
             ← Documents
           </Link>
           <h1 className={styles.heading}>New document</h1>
-          <p className={styles.lead}>A proposal, an agreement or another document for a project. It starts as a draft.</p>
         </div>
       </div>
 

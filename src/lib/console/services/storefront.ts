@@ -119,9 +119,6 @@ export async function createStorefrontService(
         provider: STOREFRONT,
         notes: bought,
         autoRenew: input.autoRenew,
-        // They manage it themselves, in the storefront; the portal's own
-        // self-service is for an account on a server of ours.
-        selfService: false,
         renewsAt: renews.date ?? checked.fee?.nextDueAt ?? null,
       },
       select: { id: true },

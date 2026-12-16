@@ -92,7 +92,6 @@ export function WriterForm({ writer }: { writer?: WriterFields }) {
             maxLength={120}
             required
             invalid={invalid('name')}
-            hint="As it should appear in the byline."
           />
           <TextField
             name="role"
@@ -114,7 +113,6 @@ export function WriterForm({ writer }: { writer?: WriterFields }) {
             maxLength={600}
             rows={3}
             invalid={invalid('bio')}
-            hint="Two or three sentences, shown under their articles."
           />
           <TextField
             name="link"
@@ -126,7 +124,6 @@ export function WriterForm({ writer }: { writer?: WriterFields }) {
             maxLength={300}
             placeholder="https://"
             invalid={invalid('link')}
-            hint="Their site or a profile page."
           />
           <div className={forms.field}>
             <span className={forms.label}>
@@ -170,7 +167,6 @@ export function WriterForm({ writer }: { writer?: WriterFields }) {
 
       <fieldset className={forms.section}>
         <legend className={forms.sectionTitle}>For us</legend>
-        <p className={forms.hint}>Never shown on the site.</p>
         <div className={forms.grid}>
           <TextField
             name="email"

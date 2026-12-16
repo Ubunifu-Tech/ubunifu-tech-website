@@ -10,10 +10,8 @@ import { businessDay, daysBetween, formatShortDate, isPastDay } from './money';
  * NOTICE_DAYS ago: a recorded overdue notice, dated after the invoice fell
  * due. A person presses the button, and only an owner can.
  *
- * Suspending a cPanel account for non-payment is the same rule, read through
- * suspendStanding: the same invoices, the same notice, its own words. How
- * long after the first notice, and how many notices, are the owner's to set
- * on Settings, Hosting, for both (NOTICE_DAYS and one notice until they do).
+ * How long after the first notice, and how many notices, are the owner's to
+ * set on Settings, Hosting (NOTICE_DAYS and one notice until they do).
  */
 
 /**
@@ -165,7 +163,7 @@ export const PAUSE_WORDS: StandingWords = {
 };
 
 /**
- * Before a cPanel account may be suspended or a site on Vercel paused: how
+ * Before a site on Vercel may be paused: how
  * many days after the first notice, and how many notices the client must
  * have been given, each on a different day. The owner sets both on Settings,
  * Hosting; these are what applies until they do, and the bounds what they
@@ -191,13 +189,6 @@ export function suspendNoticeWords(notice: SuspendNotice): string {
   const days = `${notice.days} ${notice.days === 1 ? 'day' : 'days'}`;
   return notice.notices === 1 ? `${days} after the client was given notice` : `${days} after the first of ${notice.notices} notices`;
 }
-
-export const SUSPEND_WORDS: StandingWords = {
-  unlinked: 'This service has no hosting account.',
-  stopped: 'The account has been suspended',
-  nothingOverdue: 'No invoice for this service is overdue, so there is nothing to suspend it for.',
-  canStop: 'The account can be suspended',
-};
 
 /**
  * Whether hosting can be paused now, and for which invoice. Among overdue
@@ -269,31 +260,6 @@ export function pauseStanding(input: {
         ? `${numbers[0]} is overdue, but no overdue notice is recorded for it. ${then}`
         : `${numbers.join(', ')} are overdue, but no overdue notice is recorded for any of them. ${then}`,
   };
-}
-
-/**
- * Whether a client's cPanel account can be suspended now, and for which
- * invoice: pauseStanding with an account's words, and the wait and number of
- * notices the owner set (SUSPEND_DEFAULTS when none is passed). The invoices
- * are the ones that bill the service's own fee.
- */
-export function suspendStanding(input: {
-  hasAccount: boolean;
-  suspendedAt: Date | null;
-  invoices: HostingInvoice[];
-  now: Date;
-  notice?: SuspendNotice;
-}): PauseStanding {
-  const notice = input.notice ?? SUSPEND_DEFAULTS;
-  return pauseStanding({
-    linked: input.hasAccount,
-    pausedAt: input.suspendedAt,
-    invoices: input.invoices,
-    now: input.now,
-    words: SUSPEND_WORDS,
-    noticeDays: notice.days,
-    noticesNeeded: notice.notices,
-  });
 }
 
 /** Why a notice cannot be recorded as given on this day, or null when it can. */

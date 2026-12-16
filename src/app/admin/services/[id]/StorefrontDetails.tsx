@@ -40,7 +40,6 @@ export function StorefrontDetails({
           optional
           value={product}
           onChange={(event) => setProduct(event.target.value)}
-          hint="As the storefront names it."
           maxLength={80}
           disabled={pending}
         />
@@ -49,13 +48,13 @@ export function StorefrontDetails({
           label="Renews at the storefront"
           optional
           defaultValue={renews}
-          hint={feeSetsDate ? 'Kept for the record. The fee’s next date is the one the lists show.' : 'As the storefront shows it.'}
+          hint={feeSetsDate ? 'The fee’s next date is the one shown in lists.' : undefined}
           invalid={state.field === 'renews' ? true : undefined}
           disabled={pending}
         />
         <CheckField
           name="autoRenew"
-          label="The storefront renews it by itself"
+          label="Renews by itself"
           checked={autoRenew}
           onChange={(event) => setAutoRenew(event.target.checked)}
           disabled={pending}

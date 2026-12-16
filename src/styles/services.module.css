@@ -184,3 +184,10 @@
   overflow-wrap: anywhere;
   word-break: break-word;
 }
+
+/* A domain in a list stays in one piece where there is room for it. */
+@media (min-width: 40.0625rem) {
+  .whole {
+    white-space: nowrap;
+  }
+}

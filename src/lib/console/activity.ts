@@ -247,30 +247,13 @@ const ACTION_LABELS = {
   'service.dns_record_changed': 'DNS record changed',
   'service.dns_record_removed': 'DNS record removed',
   'service.registrar_facts_used': 'Domain updated from the registrar',
-  'service.self_service_changed': 'Who looks after a service changed',
   'service.linked': 'Website linked',
   'service.unlinked': 'Website unlinked',
   'service.stopped': 'Service stopped',
   'service.stop_failed': 'Service stop failed',
   'service.resumed': 'Service resumed',
   'service.resume_failed': 'Service resume failed',
-  'hosting_account.created': 'Hosting account created',
-  'hosting_account.linked': 'Hosting account linked',
-  'hosting_account.failed': 'Hosting account could not be set up',
-  'hosting_account.suspended': 'Hosting account suspended',
-  'hosting_account.suspend_failed': 'Hosting account suspension failed',
-  'hosting_account.resumed': 'Hosting account resumed',
-  'hosting_account.resume_failed': 'Hosting account resume failed',
-  'hosting_account.plan_changed': 'Hosting plan changed',
-  'hosting_account.removed': 'Hosting account removed',
-  'hosting_account.session_opened': 'cPanel opened',
   'service.team_alerted': 'Team told',
-  'mailbox.created': 'Mailbox added',
-  'mailbox.password_reset': 'Mailbox password reset',
-  'mailbox.quota_changed': 'Mailbox storage changed',
-  'mailbox.sign_in_changed': 'Mailbox sign-in changed',
-  'mailbox.removed': 'Mailbox removed',
-  'contact.services_access_changed': 'Permission to manage services changed',
 } satisfies Record<string, string>;
 
 /** Every action recordAudit accepts: an action without a label fails to compile. */
@@ -316,11 +299,9 @@ function auditTone(action: string): ActivityTone {
   if (action.includes('hash_mismatch')) return 'bad';
   if (action.endsWith('hosting_paused')) return 'bad';
   if (action.endsWith('hosting_resumed')) return 'good';
-  if (action === 'hosting_account.suspended') return 'bad';
-  if (action === 'hosting_account.resumed') return 'good';
   if (action === 'service.stopped') return 'bad';
   if (action === 'service.resumed') return 'good';
-  if (action === 'hosting_account.removed' || action === 'mailbox.removed') return 'bad';
+  if (action === 'service.removed') return 'bad';
   if (action.endsWith('.signed') || action.endsWith('.published') || action.endsWith('.uploaded')) {
     return 'good';
   }
@@ -351,7 +332,7 @@ export async function activityForClient(
     can(staff, 'invoices')
       ? db.invoice.findMany({ where: { clientId }, select: { id: true } })
       : [],
-    // Opening a client's cPanel is recorded on the service, and shows here.
+    // What was done to a client's service is recorded on the service, and shows here.
     can(staff, 'services')
       ? db.managedService.findMany({ where: { clientId }, select: { id: true } })
       : [],
@@ -394,12 +375,12 @@ export const actionStartsWith = (prefixes: string[]): Prisma.AuditEventWhereInpu
 /** Lines about documents, for those who do not handle them. */
 const DOCUMENT_ACTIONS = ['document.', 'document_defaults.'];
 /** Lines about clients' hosting, email and domains, for those who may not see them. */
-const SERVICE_ACTIONS = ['service.', 'hosting_account.', 'mailbox.'];
+const SERVICE_ACTIONS = ['service.'];
 /** Emails that carry amounts, and emails about documents, by template. */
 const MONEY_EMAILS = ['invoice_', 'receipt_', 'refund_', 'overdue_reminder_'];
 const DOCUMENT_EMAILS = ['document_'];
-/** The emails to a main contact about a mailbox, their hosting or their website: the address, domain or site is in the subject. */
-const SERVICE_EMAILS = ['mailbox_', 'hosting_account_', 'website_'];
+/** The emails to a main contact about their website: the site is in the subject. */
+const SERVICE_EMAILS = ['website_'];
 
 /**
  * What this person may not see of the record: lines by action prefix, and

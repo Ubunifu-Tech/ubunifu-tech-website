@@ -148,8 +148,7 @@ export async function linkWebsite(
           lineItemId: checked.fee?.id ?? null,
           kind: 'website',
           label,
-          selfService: input.selfService,
-          renewsAt: checked.fee?.nextDueAt ?? null,
+            renewsAt: checked.fee?.nextDueAt ?? null,
         },
         select: { id: true },
       });

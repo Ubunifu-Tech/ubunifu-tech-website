@@ -129,9 +129,6 @@ export default async function DocumentsPage({
           <h1 className={styles.heading}>
             Proposals and <span className={styles.headingAccent}>agreements</span>
           </h1>
-          <p className={styles.lead}>
-            Proposals and agreements, from draft to signed.
-          </p>
         </div>
       </div>
 

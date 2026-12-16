@@ -366,7 +366,6 @@ function SuggestWording({
         minHeight="tall"
         disabled={pending}
         onMarkdownChange={() => setTouched(true)}
-        hint="Edit only the parts you want to change."
       />
 
       <TextAreaField

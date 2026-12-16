@@ -32,13 +32,7 @@ export default async function PortalServices() {
             </div>
           )}
         </div>
-        {shop && (
-          <p className={styles.lead}>
-            Hosting, business email and domain names are bought and managed in our hosting shop. It opens in a new tab
-            and has its own sign-in, separate from this portal. To pay by mobile money instead, raise a request and we
-            will arrange it for you.
-          </p>
-        )}
+        {shop && <p className={styles.lead}>To pay by mobile money, raise a request.</p>}
       </div>
 
       {rows.length === 0 ? (

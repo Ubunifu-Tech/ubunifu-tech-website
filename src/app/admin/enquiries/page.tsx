@@ -112,7 +112,6 @@ export default async function EnquiriesPage({
       <div className={styles.pageHead}>
         <div className={styles.headText}>
           <h1 className={styles.heading}>Enquiries</h1>
-          <p className={styles.lead}>Messages from the website form and the chat.</p>
         </div>
       </div>
 
@@ -164,7 +163,6 @@ export default async function EnquiriesPage({
                           ? 'Nothing waiting.'
                           : 'Nothing here.'}
                     </p>
-                    {query && <p className={table.emptyHint}>Try another view, or search for something else.</p>}
                   </td>
                 </tr>
               ) : (

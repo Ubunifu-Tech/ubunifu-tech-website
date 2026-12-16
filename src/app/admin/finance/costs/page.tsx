@@ -338,7 +338,6 @@ export default async function CostsPage({
                   <tr>
                     <td className={table.emptyCell} colSpan={8}>
                       <p className={table.emptyTitle}>No costs added for {monthLabel(month)}.</p>
-                      <p className={table.emptyHint}>Add each bill as it arrives.</p>
                     </td>
                   </tr>
                 ) : (

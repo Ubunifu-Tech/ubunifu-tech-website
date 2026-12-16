@@ -434,9 +434,6 @@ export function UpdateComposer({
                 placeholder="Write it as you would say it on the phone. Leave a blank line between paragraphs."
                 disabled={pending}
               />
-              <p className={forms.hint}>
-                They read this in their portal, and in the email to anyone with an address.
-              </p>
             </div>
 
             <div className={`${forms.field} ${forms.wide}`}>

@@ -6,8 +6,7 @@ import { suspendNotice, type SuspendNotice } from '@/lib/console/hosting-rules';
  * The notice a client is given before anything of theirs is stopped for an
  * unpaid invoice, as the owner set it on Settings, Hosting: how many days
  * after the first overdue notice, and how many notices. One setting for
- * everything services/service-stop.ts stops: a cPanel account, and a
- * website or app's parts. Seven days and one notice until an owner changes
+ * everything services/service-stop.ts stops: a website or app's parts. Seven days and one notice until an owner changes
  * it.
  */
 export async function suspensionNotice(): Promise<SuspendNotice> {

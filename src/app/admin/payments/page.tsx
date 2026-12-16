@@ -229,7 +229,6 @@ export default async function PaymentsPage({
                     <p className={table.emptyTitle}>
                       {query ? `Nothing matches “${query}” here.` : `No ${noun[1]} yet.`}
                     </p>
-                    {query && <p className={table.emptyHint}>Try another view, or search for something else.</p>}
                   </td>
                 </tr>
               ) : (

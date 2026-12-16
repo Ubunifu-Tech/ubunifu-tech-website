@@ -5,7 +5,6 @@ import { BILLING } from '@/lib/console/fee-labels';
 import { formatMoney, formatShortDate } from '@/lib/console/money';
 import { SERVICE_KIND_LABEL } from '@/lib/console/service-rules';
 import {
-  capacityLine,
   listServices,
   runsOn,
   SERVICE_VIEWS,
@@ -39,7 +38,7 @@ export default async function ServicesPage({
   const query = searchText(q);
   const seesFees = can(staff, 'fees') || can(staff, 'invoices');
 
-  const [listed, capacity] = await Promise.all([listServices(staff, { view, query }), capacityLine(staff)]);
+  const listed = await listServices(staff, { view, query });
   if (!listed) notFound();
   const { rows, counts } = listed;
 
@@ -48,7 +47,6 @@ export default async function ServicesPage({
       <div className={styles.pageHead}>
         <div className={styles.headText}>
           <h1 className={styles.heading}>Services</h1>
-          {capacity && <p className={styles.lead}>{capacity}</p>}
         </div>
         <div className={styles.headActions}>
           <Link href="/services/new" className={forms.button}>
@@ -76,19 +74,10 @@ export default async function ServicesPage({
                   : view === 'domains'
                     ? 'No domains are tracked yet.'
                     : view === 'hosting'
-                      ? 'No hosting or email accounts yet.'
+                      ? 'No hosting or email yet.'
                       : view === 'websites'
                         ? 'No websites or apps yet.'
                         : 'No services yet.'}
-            </p>
-            <p className={table.emptyHint}>
-              {query
-                ? 'Try another view, or search for something else.'
-                : view === 'attention'
-                  ? 'Accounts that could not be set up, are suspended, are out of storage or past their renewal, and websites that are stopped, show here.'
-                  : view === 'websites'
-                    ? 'A website we run on Vercel is added by linking its project, with Add a service.'
-                    : 'Hosting, email, websites and domains we look after for clients are listed here. Add one with Add a service.'}
             </p>
           </div>
         ) : (
@@ -121,21 +110,17 @@ export default async function ServicesPage({
 }
 
 function Row({ row, seesFees }: { row: ServiceRow; seesFees: boolean }) {
-  const account = row.hostingAccount;
   const fee = row.lineItem;
   return (
     <tr className={table.tr}>
       <td className={`${table.td} ${table.primary}`}>
-        <Link href={`/services/${row.id}`} className={table.link}>
+        <Link href={`/services/${row.id}`} className={`${table.link} ${services.whole}`}>
           {row.label}
         </Link>
         {(() => {
           const parts = [
             SERVICE_KIND_LABEL[row.kind] ?? row.kind,
             row.identifier && row.identifier !== row.label ? row.identifier : null,
-            account && account.mailboxCount !== null
-              ? `${account.mailboxCount} ${account.mailboxCount === 1 ? 'mailbox' : 'mailboxes'}`
-              : null,
           ].filter(Boolean);
           return parts.length > 0 ? <span className={table.sub}>{parts.join(', ')}</span> : null;
         })()}
@@ -148,18 +133,13 @@ function Row({ row, seesFees }: { row: ServiceRow; seesFees: boolean }) {
         </Link>
       </td>
       <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
-        {runsOn(row) ?? <span className={table.muted}>Nothing of ours</span>}
-        {account && (
-          <span className={table.sub}>
-            {account.plan ?? 'Plan not known'}, {row.usage ?? 'storage not read yet'}
-          </span>
-        )}
+        {runsOn(row) ?? <span className={table.muted}>—</span>}
       </td>
       <td className={table.td}>
         <ServiceStatus state={row.state} />
       </td>
       <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
-        {row.renews ? formatShortDate(row.renews) : <span className={table.muted}>Not set</span>}
+        {row.renews ? formatShortDate(row.renews) : <span className={table.muted}>—</span>}
       </td>
       {seesFees && (
         <td className={`${table.td} ${table.numeric} ${table.deskOnly}`}>

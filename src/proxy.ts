@@ -153,13 +153,9 @@ function isWebsitePage(pathname: string): boolean {
   return WEBSITE_PAGES.includes(pathname) || WEBSITE_SECTIONS.some((prefix) => pathname.startsWith(prefix));
 }
 
-function harden(
-  response: NextResponse,
-  privateHost: boolean,
-  referrer: 'strict-origin-when-cross-origin' | 'no-referrer' = 'strict-origin-when-cross-origin',
-): NextResponse {
+function harden(response: NextResponse, privateHost: boolean): NextResponse {
   response.headers.set('X-Content-Type-Options', 'nosniff');
-  response.headers.set('Referrer-Policy', referrer);
+  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   response.headers.set('X-Frame-Options', 'DENY');
 
   if (privateHost) {
@@ -180,15 +176,6 @@ function withPortalPath(request: NextRequest, portalPathname: string, search: st
   query.delete('_rsc');
   headers.set('x-portal-path', portalPathname + (query.size ? `?${query}` : ''));
   return headers;
-}
-
-/**
- * Open cPanel in the portal, as the browser addresses it. Like the console's,
- * it redirects to an address that signs whoever follows it in, so the page it
- * leads to is told nothing about where it came from.
- */
-function opensPortalCpanel(pathname: string): boolean {
-  return /^\/services\/[^/]+\/cpanel$/.test(pathname);
 }
 
 export function proxy(request: NextRequest) {
@@ -222,10 +209,7 @@ export function proxy(request: NextRequest) {
     const query = new URLSearchParams(search);
     query.delete('_rsc');
     headers.set('x-console-path', pathname + (query.size ? `?${query}` : ''));
-    // Open cPanel redirects to an address that signs whoever follows it in:
-    // the page it leads to is told nothing about where it came from.
-    const opensCpanel = /^\/services\/[^/]+\/cpanel$/.test(pathname);
-    return harden(NextResponse.rewrite(url, { request: { headers } }), true, opensCpanel ? 'no-referrer' : undefined);
+    return harden(NextResponse.rewrite(url, { request: { headers } }), true);
   }
 
   const reading = request.method === 'GET' || request.method === 'HEAD';
@@ -253,11 +237,7 @@ export function proxy(request: NextRequest) {
         clean.pathname = withoutPortal(pathname);
         return harden(NextResponse.redirect(clean, 307), true);
       }
-      return harden(
-        NextResponse.next({ request: { headers: withPortalPath(request, pathname, search) } }),
-        true,
-        opensPortalCpanel(withoutPortal(pathname)) ? 'no-referrer' : undefined,
-      );
+      return harden(NextResponse.next({ request: { headers: withPortalPath(request, pathname, search) } }), true);
     }
 
     // A page of the website, linked from the help chat or typed here.
@@ -273,11 +253,7 @@ export function proxy(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = `/portal${pathname === '/' ? '' : pathname}`;
     url.search = search;
-    return harden(
-      NextResponse.rewrite(url, { request: { headers: withPortalPath(request, url.pathname, search) } }),
-      true,
-      opensPortalCpanel(pathname) ? 'no-referrer' : undefined,
-    );
+    return harden(NextResponse.rewrite(url, { request: { headers: withPortalPath(request, url.pathname, search) } }), true);
   }
 
   // Public hosts: the console is not served here, but a visit is sent on to

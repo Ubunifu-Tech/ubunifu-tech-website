@@ -209,7 +209,6 @@ export function RowActions({
             defaultValue={email}
             required
             maxLength={254}
-            hint="They sign in with this address."
           />
           <TextField
             name="title"

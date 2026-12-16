@@ -28,9 +28,6 @@ export default async function CopilotSettingsPage() {
       <div className={styles.pageHead}>
         <div className={styles.headText}>
           <h1 className={styles.heading}>Settings</h1>
-          <p className={styles.lead}>
-            What {COPILOT.name} and the other agents are told, and what {COPILOT.short} keeps in mind.
-          </p>
         </div>
         <div className={styles.headActions}>
           <Link href="/copilot?view=chats" className={`${forms.button} ${forms.quiet}`}>
@@ -67,10 +64,6 @@ export default async function CopilotSettingsPage() {
                   <tr>
                     <td className={table.emptyCell} colSpan={5}>
                       <p className={table.emptyTitle}>Nothing kept in mind yet.</p>
-                      <p className={table.emptyHint}>
-                        Add a note below, or tell {COPILOT.short} in a chat to remember something. It asks you to
-                        confirm before it keeps anything.
-                      </p>
                     </td>
                   </tr>
                 ) : (

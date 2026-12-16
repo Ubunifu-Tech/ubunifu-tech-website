@@ -6,7 +6,7 @@ import { requireClient } from '@/lib/console/auth';
 import { awaitingSignature, liveInvoice, liveTicket } from '@/lib/console/live';
 import { formatDate, formatMoney, formatShortDate, numbers } from '@/lib/console/money';
 import { portalProjects } from '@/lib/console/portal-projects';
-import { clientServiceList, clientServiceNeeds, mayManageServices } from '@/lib/console/services/client-services';
+import { clientServiceList, clientServiceNeeds } from '@/lib/console/services/client-services';
 import { Figures, type Figure } from '@/components/console/Figures';
 import { ServicesTable } from '@/components/services/ServicesTable';
 import { ProjectsTable } from './ProjectsTable';
@@ -174,11 +174,6 @@ export default async function PortalHome() {
     },
   ];
 
-  // Add a mailbox goes to the first account this person may add to.
-  const mayManage = services.length > 0 && (await mayManageServices(actor));
-  const addTo = mayManage
-    ? services.find((service) => service.hasAccount && service.selfService && service.state.key !== 'suspended' && service.state.key !== 'removed')
-    : undefined;
   const toPay = invoices[0];
 
   return (
@@ -192,11 +187,6 @@ export default async function PortalHome() {
           <Link href="/requests/new" className={`${forms.button} ${forms.quiet}`}>
             New request
           </Link>
-          {addTo && (
-            <Link href={`/services/${addTo.id}?add=1`} className={`${forms.button} ${forms.quiet}`}>
-              Add a mailbox
-            </Link>
-          )}
           {toPay && (
             <Link href={`/invoices/${toPay.number}`} className={`${forms.button} ${forms.quiet}`}>
               Pay {toPay.number}

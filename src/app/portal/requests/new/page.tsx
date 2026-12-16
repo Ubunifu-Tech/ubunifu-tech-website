@@ -29,7 +29,7 @@ export default async function NewRequest({
     db.managedService.findMany({
       where: { clientId: actor.clientId, isActive: true },
       orderBy: [{ kind: 'asc' }, { label: 'asc' }],
-      select: { id: true, kind: true, label: true, identifier: true, hostingAccount: { select: { domain: true } } },
+      select: { id: true, kind: true, label: true, identifier: true },
     }),
   ]);
 
@@ -40,7 +40,6 @@ export default async function NewRequest({
           ← Requests
         </Link>
         <h1 className={styles.heading}>New request</h1>
-        <p className={styles.lead}>We read these every working day and reply on the request.</p>
       </div>
 
       <section className={forms.card}>
@@ -72,9 +71,8 @@ function serviceName(service: {
   kind: string;
   label: string;
   identifier: string | null;
-  hostingAccount: { domain: string } | null;
 }): string {
-  const what = service.hostingAccount?.domain ?? service.identifier;
+  const what = service.identifier;
   const word = KIND_WORD[service.kind] ?? service.label;
   return what && what !== word ? `${word}, ${what}` : word;
 }

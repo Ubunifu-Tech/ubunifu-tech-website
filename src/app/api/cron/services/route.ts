@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { syncHostingServices } from '@/lib/console/services/hosting-sync';
+import { tellRenewals } from '@/lib/console/services/renewal-alerts';
 import { runOverdueReminders } from '@/lib/console/services/overdue-reminders';
 
 /**
@@ -9,15 +9,14 @@ import { runOverdueReminders } from '@/lib/console/services/overdue-reminders';
  *
  * Two things, each on its own: the overdue reminders, when an owner has
  * turned them on (src/lib/console/services/overdue-reminders.ts), and the
- * read of the hosting server (hosting-sync.ts), which reads and records and
- * changes nothing on the server. Neither stops a service: a person does.
+ * renewals coming up (renewal-alerts.ts), told to the team from what is
+ * stored. Neither stops a service or asks anything outside: a person does.
  *
  * The proxy answers 404 for /api on the console's and the portal's hosts, so
  * this is reachable only on the public host, which is where Vercel calls it.
  * It is not a page: it answers GET with JSON and nothing else.
  */
 export const dynamic = 'force-dynamic';
-/** The reads stop starting at 40 seconds (BUDGET_MS); this leaves room for the rest. */
 export const maxDuration = 60;
 
 const HEADERS = { 'Cache-Control': 'no-store' };
@@ -42,8 +41,8 @@ export async function GET(request: Request): Promise<Response> {
     return Response.json({ error: 'Not allowed.' }, { status: 401, headers: HEADERS });
   }
 
-  // The reminders first, on their own: the server being down is no reason a
-  // client is not told, and a reminder failing is no reason the read is skipped.
+  // The reminders first, on their own: a reminder failing is no reason the
+  // renewals are skipped.
   let reminders: Awaited<ReturnType<typeof runOverdueReminders>> | { on: null; said: string };
   try {
     reminders = await runOverdueReminders();
@@ -55,16 +54,15 @@ export async function GET(request: Request): Promise<Response> {
   console.info(`[cron/services] ${reminders.said}`);
 
   try {
-    const report = await syncHostingServices();
+    const report = await tellRenewals();
     console.info(`[cron/services] ${report.said}`);
-    // A server that could not be read, or reminders that stopped, is a failed
-    // run in Vercel's cron log (502); no server connected is not a failure.
+    // Reminders that stopped, or an email that did not send, is a failed run in Vercel's cron log (502).
     return Response.json(
       { ...report, reminders },
-      { status: report.failed || reminders.on === null ? 502 : 200, headers: HEADERS },
+      { status: report.alerts.email === 'failed' || reminders.on === null ? 502 : 200, headers: HEADERS },
     );
   } catch (error) {
     console.error('[cron/services] the run stopped:', error instanceof Error ? error.name : 'unknown error');
-    return Response.json({ error: 'The run stopped. Nothing on the server was changed.' }, { status: 500, headers: HEADERS });
+    return Response.json({ error: 'The run stopped.' }, { status: 500, headers: HEADERS });
   }
 }

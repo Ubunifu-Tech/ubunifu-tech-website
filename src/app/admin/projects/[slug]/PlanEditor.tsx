@@ -227,7 +227,6 @@ export function ProjectDetailsCard({
               rows={3}
               defaultValue={details.summary}
               maxLength={2000}
-              hint="The client reads this in their portal."
               invalid={state.field === 'summary'}
             />
             <DateField name="startDate" label="Start" optional defaultValue={details.startDate} />
@@ -268,7 +267,6 @@ export function ProjectDetailsCard({
                 name="currency"
                 label="Currency"
                 defaultValue={details.currency}
-                hint="Fees and invoices on this project are charged in it."
                 invalid={state.field === 'currency'}
               >
                 {CURRENCIES.map((code) => (
@@ -284,7 +282,6 @@ export function ProjectDetailsCard({
                 label="One of our products"
                 optional
                 defaultValue={details.productId}
-                hint="Pick one when this client uses one of our products."
                 invalid={state.field === 'productId'}
               >
                 <option value="">None</option>
@@ -481,7 +478,6 @@ export function AddTask({ phaseId }: { phaseId: string }) {
         <CheckField
           name="private"
           label="Only the team sees it"
-          hint="Leave it unticked and the client sees it in their plan."
         />
       </div>
       <Buttons pending={pending} label="Add" onCancel={() => setOpen(false)} cancel="Done" />
@@ -576,7 +572,6 @@ function AssetRequestForm({
         rows={2}
         defaultValue={request?.detail}
         maxLength={1000}
-        hint="They can write an answer or attach files."
         invalid={state.field === 'detail'}
       />
       <Buttons

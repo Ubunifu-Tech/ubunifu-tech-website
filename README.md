@@ -304,251 +304,26 @@ console runs in, with `VERCEL_ACCESS_TOKEN` made for that team and its id in
 `VERCEL_TEAM_ID`. The token then cannot reach the console's own project at
 all; the refusal by id is kept as a second guard.
 
-### Hosting server
-
-The first part of hosting, email and domains for clients
-([`HOSTING_SERVICES_PLAN.md`](docs/HOSTING_SERVICES_PLAN.md), phase 1): the
-console can reach the cPanel and WHM server we resell, and an owner can see
-what it may do there. No client sees any of it yet.
-
-- **One interface, one server behind it.** `src/lib/console/integrations/`
-  is where every outside system goes from now on. `types.ts` is what the
-  screens will ask of a hosting server; `whm.ts` turns that into WHM's JSON
-  API; `index.ts` hands out the provider for `WHM_HOST`. Every call answers
-  with a result and never throws, and a failure is one of a few problems,
-  each with its own sentence (`PROVIDER_PROBLEM`).
-- **The token stays in one file.** `WHM_API_TOKEN` is read only in `whm.ts`,
-  sent in one header, and taken out of anything logged by `redact()`. Every
-  call is a `POST` with its parameters in the body, because an address ends
-  up in the server's access log and some calls carry a password. The raw text
-  `createacct` answers with, which holds the account's password, is dropped
-  unread.
-- **The stand-in.** `WHM_HOST="fake"` uses `integrations/fake-whm.ts`, which
-  stands in for `fetch` and answers in the shapes cPanel documents, so the
-  code that reads a real server is what runs. It starts with two accounts and
-  three plans and keeps what is done to it in `.next/fake-whm.json`; delete
-  the file to start again. `FAKE_WHM_FAULT` makes it fail (`unreachable`,
-  `refused`, `slow`, `no_sessions`). It is refused in production, and a
-  production build with it stops.
-- **The rules** that need no server are `src/lib/console/service-rules.ts`:
-  mailbox addresses, cPanel usernames, passwords, the server's numbers, the
-  one state a service shows, what a token may do in words, and redaction.
-- **Settings, Hosting** (owners only) says whether the connection is set,
-  never the token. Test connection asks the server what the token may do and
-  says it row by row, warns about a token that can do too much, and gives one
-  line on how full the server is, measured against what our plan with the
-  host allows, which an owner types in. It also shows the plans on the
-  server, the mail names clients will be given, and the domains nothing is
-  ever made on (`WHM_PROTECTED_DOMAINS`, our own by default).
-- **The token's privileges** are exactly these: `basic-whm-functions`,
-  `list-accts`, `acct-summary`, `list-pkgs`, `create-acct`, `suspend-acct`,
-  `upgrade-account`, `kill-acct`, `cpanel-api` and `create-user-session`.
-  Never `all`, `passwd` or `manage-api-tokens`.
-- **Rotating the token:** make a new one in WHM with the same privileges,
-  replace `WHM_API_TOKEN` in Vercel, redeploy, press Test connection, then
-  delete the old token in WHM.
-- **Hosting and email** is a permission on the Team page, on for admins and
-  off for members. A permission list saved before it existed does not turn it
-  off for admins.
-- **The data** is in place for the screens that follow: `HostingAccount`,
-  and on `ManagedService`, `ClientContact`, `OrgSettings` and `Session` the
-  columns the plan names. Mailboxes are not stored: the server is the truth.
-
-**The console's Services** (staff with the Hosting and email permission;
-without it the pages answer Not found and the nav item, the client page's
-section, the Activity lines and the search results are not there):
-
-- **Services** lists every client's hosting, email and domains from what was
-  stored when each was last read. It never asks the server, so it opens at
-  once; the capacity line at the top is from the same stored figures.
-- **Add a service** creates a cPanel account, links one that already exists
-  on the server, or records a domain. A new account is written as being set
-  up and the server is asked once the page has answered; opening the service
-  finishes any that were left waiting more than two minutes.
-- **A service's page** reads the account and its mailboxes from the server
-  (three calls at most). Add a mailbox shows its password once; Reset
-  password the same. Change storage, Stop and Allow sign-in, and Remove with
-  the address typed. The menu has Change plan, who manages it, and, for
-  owners, Remove with the domain typed, refused while a fee still bills it.
-- **Open cPanel** is a form `POST` to `/services/<id>/cpanel`, which checks
-  the rules, records the opening and redirects with `no-store` and
-  `no-referrer`. The address it redirects to is not kept anywhere.
-- **Nothing is made or changed on a protected domain**, and the actions find
-  an account only through its service, so an account not linked to a client
-  here is never touched. Passwords and session addresses are never stored,
-  logged or written to Activity.
-
-`npm run check:services` covers the rules, every provider call against a
-stand-in for `fetch` (the address, the header, the body, how each failure is
-read), the same calls through the stand-in server, that nothing secret is
-logged, and that nothing the assistants import, however far down, reaches the
-server connection or the Services pages. Then it runs every console action
-against the stand-in and the database, as people with and without the
-permission, on a client it makes and removes, and searches Activity and the
-log for the passwords and session addresses it was given. With no
-`DATABASE_URL` (in the environment or `.env`) that part is skipped and says
-so. The assistants get no action for any of this.
-
-`npm run db:seed:demo` fills a laptop's database with five clients, projects
-at different stages, invoices in every state, requests, renewals, and two
-hosting accounts and three domains read from the stand-in. Run the plain seed
-first. It refuses a database that is not on this computer, and running it
-again starts the demo clients afresh. Judge a screen with it, and judge the
-empty states with the plain seed.
-
-**The portal's Services** (phase 3): a client sees their own services, and
-the people allowed to can manage their email themselves.
-
-- **Navigation** is Home, Projects, Services, Invoices, Documents, Requests,
-  on one row that scrolls sideways on a phone. Services is there only for a
-  client who has one, with a number for those that need them (suspended,
-  storage full, renewal overdue). Team is in the profile menu.
-- **Home** says how things stand in one sentence, lists what needs them
-  (service lines included), then a row of figures, the projects and the
-  first five services. New request, Add a mailbox and Pay sit under the
-  greeting. **Projects** has its own page, finished ones under a view.
-- **A service's page** reads the account from the server as it opens, and
-  says when it last could when it cannot. Add a mailbox, and from each
-  mailbox's menu Reset password, Change storage, Stop or Allow sign-in, Remove
-  and Ask us to remove it. Open webmail is a plain link; Open cPanel is a form
-  `POST` to `/services/<id>/cpanel` on the portal host, same-origin,
-  `no-store` and `no-referrer`. **Set up a phone or computer** has the mail
-  app settings with Copy.
-- **Who may:** the main contact always; a colleague once the main contact
-  turns on Manages email for them on the Team page; nobody when Ubunifu looks
-  after the service (self-service off), when the account is not active, or on
-  a protected domain. Everyone at the client can read the page. The rules are
-  in `src/lib/console/services/client-services.ts`, which finds the account
-  through the service and the signed-in contact's own client, never through
-  anything the browser sent.
-- **Rule 12:** Reset password, Remove and Open cPanel ask for the portal
-  password, then not again for 15 minutes on that sign-in
-  (`Session.reauthAt`). A wrong one is in Activity.
-- **Limits, refused when they cannot be counted:** 20 changes an hour, 5
-  removals a day and 10 cPanel openings an hour for each person.
-- **Removing a mailbox** is the client's to do, with the address typed and
-  the password, and the main contact is emailed. Ask us to remove it is
-  offered beside it, and raises a request naming the address.
-- **Rule 15:** every password reset and removal, from the portal or by
-  staff, emails the client's main contact what was done, to which address,
-  by whom and when. Never the password.
-- **Requests** lists first; New request opens `/requests/new`, which can be
-  about a project, a service, or both. Kinds now include Email, Hosting and
-  A domain name.
-- **The Help assistant** knows the client's services from its own reading of
-  the database (counts and dates, never mailbox addresses, usernames or
-  passwords) and can explain how things are done. It can do none of it.
-
-`npm run check:services` now also runs every portal action against two
-clients: each refusal (another client's service, self-service off, an
-account not active, a protected domain, a colleague without the switch) is
-proved with an id that is real but someone else's; the password step, the
-limits, removing a mailbox and asking us to; and every email
-sent is captured and searched for passwords and session addresses.
-
-**Money** (phase 4):
-
-- **Suspend** a client's hosting account from its service's menu, owners
-  only, on the same rule as pausing a site on Vercel: an invoice that bills
-  the service's own fee overdue, and notice given after it fell due. How long
-  ago the first notice must be, and how many notices on different days, are
-  the owner's to set on Settings, Hosting (7 days and 1 notice until they
-  do; `suspendStanding` in `hosting-rules.ts`). The website and every mailbox on the account stop together;
-  nothing is deleted. **Resume** brings it back, from the service or from the
-  receipt once a payment is recorded. Both claim the row first so two presses
-  act once, put it back if the server says no, are in Activity, and email the
-  main contact in plain words with the invoice to pay. Never on a protected
-  domain, and never on an account no service here points at. The rules and
-  calls are in `src/lib/console/services/service-stop.ts`, shared with
-  websites since phase 6.
-- **Renewals** is one table with views (Past their date, Due soon, Further
-  out, Invoiced), opening on the first with rows, and names the service each
-  fee renews.
-- **Home** has four figures above its list (open projects, owed to us,
-  renewals in 45 days, services needing attention), and the list has a row
-  for each service that could not be set up, is suspended, is past its
-  renewal or is full.
-- **A client's page** has tabs: Overview, Projects, Money, Services, People,
-  Activity. **A project's header** has one main button, the rest in its menu,
-  and what that step warns of under the title. Its **Services** box lists the
-  services tied to the project (since phase 6; it was a Hosting box).
-
-`npm run check:services` repeats every pause case for a cPanel account, then
-suspends and resumes one on the stand-in and the database: who may, the
-notice and the wait, a fee that is not billed, a protected domain, each
-refusal from the server putting the row back, two presses at once acting
-once, what the client's portal shows, and the emails, searched for anything
-secret.
-
-**Keeping it true** (phase 5):
-
-- **A daily read**, `GET /api/cron/services`, scheduled in `vercel.json` at
-  03:17 UTC. Vercel sends `Authorization: Bearer <CRON_SECRET>`; without
-  `CRON_SECRET` set, or with any other value, it answers 401 and does
-  nothing. Set `CRON_SECRET` in Vercel's Production environment once a server
-  is connected; a build without it only warns. With no server connected it
-  does nothing and says so.
-- It updates the stored figures of every linked account, marks an account
-  the server no longer has (never deletes it, never changes its status), and
-  emails the team once about storage at 85%, renewals within 30 days or past,
-  accounts on the server that no service points at, and accounts that are
-  gone. Each is in Activity as "Team told" and is told again only after 30
-  days. It changes nothing on the server. The work is in
-  `src/lib/console/services/hosting-sync.ts`.
-- To run it by hand on a laptop, start the dev server with `CRON_SECRET` set
-  and call `curl -H "Authorization: Bearer $CRON_SECRET"
-  http://localhost:3001/api/cron/services`. Running it twice tells nothing new.
-- **A service's page** waits five seconds for the server, then shows what was
-  stored and when. The lists only ever read what is stored.
-- **Overdue reminders**, off until an owner ticks "Email the notices
-  automatically" on Settings, Hosting. The same daily run then emails the
-  client's main contact about an overdue invoice that something can be
-  stopped for: one that bills the fee of an active hosting or email account,
-  or one on a project, or billing the fee, of a website that is linked and
-  running. It sends as
-  many as the owner set, spread across the notice period (14 days and 3
-  notices: the day it is first overdue, day 7 and day 13), and records each
-  on the invoice as a notice "Sent automatically", so the rule for suspending
-  reads them like any other. A notice recorded by hand counts in its place.
-  Nothing is sent while "Hold reminders" is on for the invoice, within two
-  days of a payment being recorded on it, or twice in a day; an email that
-  does not send leaves no notice and is tried the next day. With no main
-  contact to email, the team is told instead. When the period is over and the
-  invoice is still unpaid, the team is told once that the service can be
-  stopped. Nothing is ever suspended or paused by the run: an owner presses
-  the button. The work is in `src/lib/console/services/overdue-reminders.ts`.
-  It needs `RESEND_API_KEY` and `CRON_SECRET` in production.
-
-`npm run check:services` runs the daily read on its own clients against the
-stand-in: nothing done with no server, nothing marked when the list cannot be
-read, figures updated, a missing account marked and kept and the mark cleared
-when it returns, each alert told once, again a month later, once when two
-runs meet, and nothing changed on the server. It calls the route with no,
-wrong and right secrets, and checks a production build passes without
-`CRON_SECRET`. The reminders are run the same way on its own client: nothing
-while off, one email a day at most, the schedule, a notice by hand counted, a
-hold, a recent payment, an email that fails, two runs at once, the team told
-once when the period is over, and no account touched.
-
-### The storefront, and no server of our own
+### Hosting and email: the storefront, and no server of our own
 
 Decided on 16 December 2026 ([plan, section 13](docs/HOSTING_SERVICES_PLAN.md)):
-we do not run a hosting server for now. Hosting and business email are sold
-through a white-label reseller storefront, which takes payment and gives the
-client the control panel. The console keeps clients, projects, billing and
-the websites on Vercel. Everything built for a cPanel server stays in the
-code and comes back the moment `WHM_HOST` is set.
+we do not run a hosting server. Hosting and business email are sold through
+a white-label reseller storefront, which takes payment and gives the client
+the control panel. The console keeps clients, projects, billing, domains and
+the websites on Vercel.
 
-- **Switched off by one fact.** `hostingConnection().kind === 'none'` is the
-  switch. With no server, Settings, Hosting shows one "Switched off" card in
-  place of the connection, limits and mail names, and Add a service offers
-  no cPanel account. Nothing is deleted and no setting is changed.
+Everything that was built for a cPanel and WHM server of our own was removed
+the same day (plan, section 14): the connection, accounts, mailboxes, Open
+cPanel, the daily read of the server, and the portal's self-service for
+mailboxes. The tables it used (`HostingAccount` and the columns beside it)
+stay in the schema, empty and unread, because migrations only add.
+
 - **The storefront address** is `OrgSettings.storefrontUrl`, typed by an
   owner in Settings, Hosting. `readStorefrontUrl` in `service-rules.ts`
   takes `https` only, a real host, no sign-in details in the address. With
   no address nothing about a storefront shows anywhere.
 - **A storefront service** is a `ManagedService` of kind hosting or email
-  with `provider = 'storefront'` and no `HostingAccount` (`isStorefront`).
+  with `provider = 'storefront'` (`isStorefront`).
   Staff record the domain, the plan in their own words and the renewal date
   by hand (`services/storefront.ts`); Renewals reads it like any other. The
   console never signs in to the storefront and asks it nothing.
@@ -559,8 +334,25 @@ code and comes back the moment `WHM_HOST` is set.
 - **What the client reads** never names the company behind it
   (`STOREFRONT_CLIENT`): it is "our hosting shop", with its own sign-in.
   A client who pays by mobile money raises a request and we pay for them.
-- `npm run check:services` covers the address rules, who may save it, and
-  that a storefront service makes no account, mailbox or call to a server.
+- **Removing a service** (`services/removal.ts`) takes it off our record
+  and touches nothing outside: owners only, with its name typed, refused
+  while a fee still bills it. A website is unlinked instead.
+- **The portal reads and changes nothing** about a service
+  (`services/client-services.ts`). What was bought in the hosting shop is
+  managed there; for anything else a client raises a request.
+- **Our own domains** (`PROTECTED_DOMAINS`, `ubunifutech.com` when empty)
+  are never recorded as a client's service and their DNS records are never
+  changed from here.
+- **The daily run** (`GET /api/cron/services`, `vercel.json`, needs
+  `CRON_SECRET`) emails the team which services renew within 30 days or are
+  past their date, each once and again after 30 days
+  (`services/renewal-alerts.ts`), and sends the overdue reminders when an
+  owner has turned them on (`services/overdue-reminders.ts`). A reminder
+  goes only for an invoice a website would be stopped for.
+- `npm run check:services` covers the rules for domains, the storefront's
+  address and a service's state; who may record, correct and remove a
+  service; what the portal shows; the renewals email and the reminders; and
+  that no code reads a hosting server and no assistant reaches a service.
 
 ### The domain registrar
 
@@ -597,7 +389,7 @@ change a domain's DNS records without leaving the service's page.
   the registrar's expiry date or auto-renew differs from our record, "Use
   the registrar's dates" copies them, since Renewals reads our record.
 - **Guards.** Changing a record needs the `services` permission and is one
-  line in Activity. Our own domains (`WHM_PROTECTED_DOMAINS`) are refused
+  line in Activity. Our own domains (`PROTECTED_DOMAINS`) are refused
   before the registrar is asked. Clients see none of this in the portal,
   and neither assistant can reach it.
 - **Settings, Hosting** (owners) lists every domain in the account, with
@@ -614,7 +406,7 @@ change a domain's DNS records without leaving the service's page.
 | `npm run typecheck` | Run TypeScript without emitting files. |
 | `npm run check` | Runs lint, typecheck, `check:typography`, `check:editor`, `check:diff`, `check:dates`, `check:css`, `check:hosting`, `check:apps` and `check:services`. Only `check:apps` and `check:services` use a database, and skip that part without one. |
 | `npm run check:apps` | Websites and apps: the data move, stopping and resuming on the Vercel stand-in, linking, and what the portal shows, on a scratch database it makes and drops. |
-| `npm run check:services` | The hosting server's rules and calls, against stand-ins, then the console's Services actions against the stand-in and the database; never a real server. |
+| `npm run check:services` | The rules for the services we record, then the console's Services actions, the portal, the daily run and the reminders against the database; and that no hosting server is left in the code. |
 | `npm run check:signatures`, `check:renewals`, `check:blog-parity`, `check:links`, `check:assistant` | The checks that need the database in `.env`. `check:links` also needs the dev server on port 3001, and `check:assistant` needs `ANTHROPIC_API_KEY`. |
 | `npm run db:migrate` | Create and apply migrations on the local database. |
 | `npm run db:seed` | Load an owner, plan templates, standard terms, products and one sample client into the local database. |

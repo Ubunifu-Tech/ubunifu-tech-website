@@ -524,113 +524,8 @@ export function passwordChangedEmail(input: { name: string; when: Date }): strin
 }
 
 /**
- * To a client's main contact when one of their mailboxes has its password
- * reset or is removed, by anyone, from either side. Resetting a password is
- * the power to read that mailbox, so it is never done quietly. It says who
- * and when, and never the password.
- */
-export function mailboxChangedEmail(input: {
-  name: string;
-  address: string;
-  change: 'password_reset' | 'removed';
-  /** Who did it, as a person reads it: "Baraka Msuya", or "Asha Said at Ubunifu". */
-  who: string;
-  when: Date;
-  url: string;
-}): string {
-  const name = escapeHtml(input.name.split(' ')[0] ?? input.name);
-  const when = new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'Africa/Dar_es_Salaam',
-    timeZoneName: 'short',
-  }).format(input.when);
-  const address = `<strong style="color:#1D1B22;">${escapeHtml(input.address)}</strong>`;
-  const what =
-    input.change === 'password_reset'
-      ? `The password for ${address} was reset by ${escapeHtml(input.who)} on ${escapeHtml(when)}. Whoever reads that mailbox needs the new password on every phone and computer they use it on.`
-      : `The mailbox ${address} was removed by ${escapeHtml(input.who)} on ${escapeHtml(when)}, with every message in it.`;
-
-  const body = `
-    <h1 style="margin:0 0 14px;font-size:22px;font-weight:800;letter-spacing:-0.02em;color:#1D1B22;">${
-      input.change === 'password_reset' ? 'A mailbox password was reset' : 'A mailbox was removed'
-    }</h1>
-    <p style="margin:0 0 18px;color:#4A4753;font-size:15px;line-height:1.7;">
-      Hello ${name}. ${what}
-    </p>
-    <p style="margin:0 0 18px;color:#4A4753;font-size:15px;line-height:1.7;">
-      You are told because you are the main contact. If you expected it, there is nothing to do.
-      If you did not, reply to this email straight away and we will look into it.
-    </p>
-    ${button(input.url, 'See your email')}`;
-
-  return shell(
-    input.change === 'password_reset'
-      ? `The password for ${input.address} was reset.`
-      : `${input.address} was removed.`,
-    body,
-  );
-}
-
-/**
- * To a client's main contact when we suspend their hosting account for an
- * unpaid invoice, and when we bring it back. Plain words: what stopped, that
- * nothing is deleted, and the invoice that brings it back. Nothing secret:
- * no username, no server, no password.
- */
-export function hostingSuspensionEmail(input: {
-  name: string;
-  domain: string;
-  change: 'suspended' | 'resumed';
-  /** The invoice it was suspended for, with what is still owed on it. */
-  invoice: { number: string; outstanding: string | null } | null;
-  url: string;
-}): string {
-  const name = escapeHtml(input.name.split(' ')[0] ?? input.name);
-  const domain = `<strong style="color:#1D1B22;">${escapeHtml(input.domain)}</strong>`;
-  const invoice = input.invoice ? `<strong style="color:#1D1B22;">${escapeHtml(input.invoice.number)}</strong>` : null;
-  const owed = input.invoice?.outstanding ? ` (${escapeHtml(input.invoice.outstanding)} still to pay)` : '';
-
-  const body =
-    input.change === 'suspended'
-      ? `
-    <h1 style="margin:0 0 14px;font-size:22px;font-weight:800;letter-spacing:-0.02em;color:#1D1B22;">Your website and email are suspended</h1>
-    <p style="margin:0 0 18px;color:#4A4753;font-size:15px;line-height:1.7;">
-      Hello ${name}. We have suspended the hosting for ${domain}${invoice ? ` because invoice ${invoice}${owed} is still unpaid` : ' for an unpaid invoice'}.
-      The website and every mailbox on it are stopped until it is resumed.
-    </p>
-    <p style="margin:0 0 18px;color:#4A4753;font-size:15px;line-height:1.7;">
-      Nothing is deleted. Your website, your mailboxes and the mail in them are kept as they are.
-      Once we have recorded your payment, we will bring everything back and tell you.
-    </p>
-    <p style="margin:0 0 24px;color:#4A4753;font-size:15px;line-height:1.7;">
-      If you have already paid, or think this is a mistake, reply to this email and we will look at it straight away.
-    </p>
-    ${button(input.url, invoice ? 'View the invoice' : 'Open your portal')}`
-      : `
-    <h1 style="margin:0 0 14px;font-size:22px;font-weight:800;letter-spacing:-0.02em;color:#1D1B22;">Your website and email are back</h1>
-    <p style="margin:0 0 18px;color:#4A4753;font-size:15px;line-height:1.7;">
-      Hello ${name}. The hosting for ${domain} is working again. The website is back, and mail reaches its mailboxes as before.
-    </p>
-    <p style="margin:0 0 24px;color:#4A4753;font-size:15px;line-height:1.7;">
-      If anything does not work as it did, reply to this email and we will put it right.
-    </p>
-    ${button(input.url, 'See your services')}`;
-
-  return shell(
-    input.change === 'suspended'
-      ? `The hosting for ${input.domain} is suspended.`
-      : `The hosting for ${input.domain} is working again.`,
-    body,
-  );
-}
-
-/**
  * To a client's main contact when we stop their website for an unpaid
- * invoice, and when we bring it back. As hostingSuspensionEmail: what
+ * invoice, and when we bring it back. In plain words: what
  * stopped, that nothing is deleted, and the invoice that brings it back.
  * Nothing of where it runs: no platform, no project name, no id.
  */
@@ -724,23 +619,23 @@ export function overdueReminderEmail(input: {
   return shell(`Invoice ${input.number} is overdue.`, body);
 }
 
-export type SyncAlertSection = { title: string; lines: { text: string; url: string }[] };
+export type TeamAlertSection = { title: string; lines: { text: string; url: string }[] };
 
 /**
- * To the team, from the daily read of the hosting server: what needs someone,
+ * To the team, from the daily read of what we record: what needs someone,
  * by kind, each line linking to where it is dealt with. Names and dates only;
  * never a password or a token.
  */
-export function hostingSyncAlertEmail(input: {
-  sections: SyncAlertSection[];
+export function teamAlertEmail(input: {
+  sections: TeamAlertSection[];
   url: string;
-  /** For the daily run's other email, about overdue invoices. The read of the server's words when left out. */
+  /** For the daily run's other email, about overdue invoices. The renewals email's words when left out. */
   words?: { heading: string; lead: string; button: string };
 }): string {
   const words = input.words ?? {
-    heading: 'Hosting: what needs looking at',
-    lead: 'From today’s read of the hosting server. Each is told once, and again in 30 days if it is still true.',
-    button: 'Open Services',
+    heading: 'Services: what is renewing',
+    lead: 'From today’s read of the services we record. Each is told once, and again in 30 days if it is still true.',
+    button: 'Open Renewals',
   };
   const sections = input.sections
     .map(

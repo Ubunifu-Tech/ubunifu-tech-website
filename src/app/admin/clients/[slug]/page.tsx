@@ -783,12 +783,6 @@ export default async function ClientPage({
                         <Link href={`/services/${service.id}`} className={table.link}>
                           {service.label}
                         </Link>
-                        {service.hostingAccount?.mailboxCount != null && (
-                          <span className={table.sub}>
-                            {service.hostingAccount.mailboxCount}{' '}
-                            {service.hostingAccount.mailboxCount === 1 ? 'mailbox' : 'mailboxes'}
-                          </span>
-                        )}
                       </td>
                       <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
                         {SERVICE_KIND_LABEL[service.kind] ?? service.kind}

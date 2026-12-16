@@ -1193,7 +1193,6 @@ export default async function ProjectPage({
                         <tr>
                           <td className={table.emptyCell} colSpan={5}>
                             <p className={table.emptyTitle}>No invoices yet</p>
-                            <p className={table.emptyHint}>Raise one above once a fee is due.</p>
                           </td>
                         </tr>
                       ) : (

@@ -99,7 +99,6 @@ export default async function WriterPage({ params }: { params: Promise<{ id: str
                     <tr>
                       <td className={table.emptyCell} colSpan={3}>
                         <p className={table.emptyTitle}>No articles yet.</p>
-                        <p className={table.emptyHint}>Choose them as the byline on a post.</p>
                       </td>
                     </tr>
                   ) : (

@@ -398,7 +398,6 @@ export function PostStudio({
               }}
               minHeight="tall"
               uploadImage={uploadWebsiteImage}
-              hint="Headings, lists, quotes, links, code and images. The image button uploads a picture."
             />
           </div>
         </form>
@@ -955,9 +954,7 @@ function Byline({
             </Link>
           </span>
         </div>
-      ) : isCompany || !typed ? (
-        <p className={forms.hint}>The company byline. Type a person&rsquo;s name to credit them.</p>
-      ) : adding ? (
+      ) : isCompany || !typed ? null : adding ? (
         <div className={styles.addWriter}>
           <p className={forms.hint}>
             Adds {typed} to the writers list, so their role shows with the article.
@@ -1052,7 +1049,6 @@ function SearchPreview({
           {excerpt.trim() && <span className={styles.cardSummary}>{excerpt.trim()}</span>}
         </div>
       </div>
-      <p className={forms.hint}>How a link to it looks when shared.</p>
     </div>
   );
 }

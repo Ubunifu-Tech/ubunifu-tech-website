@@ -152,9 +152,6 @@ export default async function CopilotPage({
                   <tr>
                     <td className={table.emptyCell} colSpan={everyone ? 5 : 4}>
                       <p className={table.emptyTitle}>No chats yet.</p>
-                      <p className={table.emptyHint}>
-                        Open {COPILOT.short} and ask it something. Every chat is kept here.
-                      </p>
                     </td>
                   </tr>
                 ) : (
@@ -216,10 +213,6 @@ export default async function CopilotPage({
                   <tr>
                     <td className={table.emptyCell} colSpan={everyone ? 5 : 4}>
                       <p className={table.emptyTitle}>No plans yet.</p>
-                      <p className={table.emptyHint}>
-                        When {COPILOT.short} is asked to set something up, it lays the steps out as a plan. Each one
-                        is listed here with who confirmed it and what it made.
-                      </p>
                     </td>
                   </tr>
                 ) : (
@@ -318,10 +311,6 @@ export default async function CopilotPage({
               </div>
             </div>
           ))}
-          <p className={styles.note}>
-            Tokens are what the provider bills by. The cost in money is on the provider’s invoice, which is the
-            figure that counts.
-          </p>
         </div>
       )}
     </main>

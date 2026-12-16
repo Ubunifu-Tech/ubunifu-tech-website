@@ -55,10 +55,6 @@ export default async function WritersPage() {
             ← Journal
           </Link>
           <h1 className={styles.heading}>Writers</h1>
-          <p className={styles.lead}>
-            Everyone who writes for the journal. Their role, bio and photo show with their articles;
-            contact details stay here.
-          </p>
         </div>
       </div>
 
@@ -102,10 +98,6 @@ export default async function WritersPage() {
                   <tr>
                     <td className={table.emptyCell} colSpan={7}>
                       <p className={table.emptyTitle}>Nobody yet.</p>
-                      <p className={table.emptyHint}>
-                        Add a writer here, or from a post&rsquo;s byline. Articles by the company
-                        need no one.
-                      </p>
                     </td>
                   </tr>
                 ) : (

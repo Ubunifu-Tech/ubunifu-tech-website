@@ -267,17 +267,6 @@ export async function clientForAction(): Promise<ClientActor | null> {
 }
 
 /**
- * The signed-in client and the session they act through, for the portal's
- * services: some actions there need to know whether this session gave its
- * password again recently (Session.reauthAt). Null when signed out.
- */
-export async function portalActorForAction(): Promise<{ contact: ClientActor; sessionId: string } | null> {
-  const [contact, session] = await Promise.all([clientForAction(), readSession('portal')]);
-  if (!contact || !session || session.actorType !== 'client_contact' || session.actorId !== contact.id) return null;
-  return { contact, sessionId: session.sessionId };
-}
-
-/**
  * Said when a client's form is sent after their session ended, from an action
  * that uses clientForAction. The action also returns signedOut: true, and the
  * form shows a Sign in link that opens in a new tab (SignInAgain), so what

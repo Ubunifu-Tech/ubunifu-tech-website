@@ -48,7 +48,7 @@ export default async function PortalRequests({
       createdAt: true,
       updatedAt: true,
       project: { select: { name: true } },
-      managedService: { select: { label: true, identifier: true, hostingAccount: { select: { domain: true } } } },
+      managedService: { select: { label: true, identifier: true } },
     },
   });
 
@@ -125,9 +125,7 @@ export default async function PortalRequests({
                         {[
                           ticket.project?.name,
                           ticket.managedService
-                            ? (ticket.managedService.hostingAccount?.domain ??
-                              ticket.managedService.identifier ??
-                              ticket.managedService.label)
+                            ? (ticket.managedService.identifier ?? ticket.managedService.label)
                             : null,
                         ]
                           .filter(Boolean)

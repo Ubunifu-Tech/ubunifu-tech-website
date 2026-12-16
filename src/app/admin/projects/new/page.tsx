@@ -158,7 +158,6 @@ async function ChooseClient({ mayAddClients, enquiryId }: { mayAddClients: boole
             ← Projects
           </Link>
           <h1 className={styles.heading}>New project</h1>
-          <p className={styles.lead}>Choose the client.</p>
         </div>
         {mayAddClients && (
           <div className={styles.headActions}>

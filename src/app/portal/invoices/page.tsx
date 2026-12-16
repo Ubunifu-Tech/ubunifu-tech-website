@@ -120,9 +120,6 @@ export default async function PortalInvoices() {
                 <tr>
                   <td className={table.emptyCell} colSpan={8}>
                     <p className={table.emptyTitle}>Nothing invoiced yet.</p>
-                    <p className={table.emptyHint}>
-                      Invoices we send you will appear here, each with its receipt once paid.
-                    </p>
                   </td>
                 </tr>
               ) : (

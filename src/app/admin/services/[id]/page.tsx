@@ -6,11 +6,12 @@ import { BILLING } from '@/lib/console/fee-labels';
 import { controlPanelSignIn, mailNames, protectedDomains, PROVIDER_PROBLEM } from '@/lib/console/integrations';
 import type { ProviderProblem } from '@/lib/console/integrations/types';
 import type { ServiceState } from '@/lib/console/service-rules';
-import { formatMoney, formatShortDate, formatTime } from '@/lib/console/money';
-import { formatMegabytes, isProtectedDomain, NOT_ON_SERVER, PROTECTED_DOMAIN, SERVICE_KIND_LABEL, storageWords } from '@/lib/console/service-rules';
+import { formatMoney, formatShortDate, formatTime, toDateInputValue } from '@/lib/console/money';
+import { formatMegabytes, isProtectedDomain, isStorefront, NOT_ON_SERVER, PROTECTED_DOMAIN, SERVICE_KIND_LABEL, storageWords } from '@/lib/console/service-rules';
 import { PLATFORM_LABEL, runsOn, serviceDetail } from '@/lib/console/services/managed-services';
 import { CPANEL_INACTIVE, removalFacts } from '@/lib/console/services/accounts';
 import { stopFacts } from '@/lib/console/services/service-stop';
+import { storefrontUrl } from '@/lib/console/services/storefront';
 import { ResumeServiceButton } from '@/components/services/ResumeServiceButton';
 import { ActivityFeed } from '@/components/console/ActivityFeed';
 import { Callout } from '@/components/console/Callout';
@@ -27,6 +28,7 @@ import {
   signInAction,
 } from '../actions';
 import { RetryButton, ServiceMenu, WhileSettingUp, type SuspendOffer } from './ServiceMenu';
+import { StorefrontDetails } from './StorefrontDetails';
 import styles from '../../Admin.module.css';
 import forms from '@/styles/forms.module.css';
 import table from '@/styles/table.module.css';
@@ -62,7 +64,9 @@ function cpanelProblem(code: string): string | null {
  * One service: what it is, who pays for it, how it stands on the server now,
  * its mailboxes, and everything done to it. An account in use is read from
  * the server as the page opens; when the server does not answer, the page
- * shows what was read last and the actions that need the server wait.
+ * shows what was read last and the actions that need the server wait. One
+ * bought in the storefront has nothing of ours behind it: the page keeps what
+ * was bought and when it renews, and opens the storefront in a new tab.
  */
 export default async function ServicePage({
   params,
@@ -82,7 +86,9 @@ export default async function ServicePage({
   const account = row.hostingAccount;
   const owner = staff.role === 'owner';
   const isApp = row.kind === 'website' || row.kind === 'app';
-  const [activity, removal, suspension] = await Promise.all([
+  const inShop = isStorefront(row);
+  const [shop, activity, removal, suspension] = await Promise.all([
+    inShop ? storefrontUrl() : null,
     activityFor(staff, [row.id], 60),
     owner && row.isActive ? removalFacts(staff, row.id) : null,
     (account && row.isActive && (account.status === 'active' || account.status === 'suspended')) || (isApp && row.isActive)
@@ -148,6 +154,13 @@ export default async function ServicePage({
         }`,
       },
     );
+  } else if (inShop) {
+    facts.push(
+      { label: 'Domain', value: row.identifier ?? row.label },
+      { label: 'Bought in', value: 'The storefront' },
+      { label: 'Plan', value: row.notes ?? 'Not noted' },
+      { label: 'Renews automatically', value: row.autoRenew ? 'Yes, at the storefront' : 'No' },
+    );
   } else if (row.kind === 'domain') {
     facts.push(
       { label: 'Registrar', value: row.provider ?? 'Not noted' },
@@ -175,6 +188,8 @@ export default async function ServicePage({
   }
   if (account) {
     facts.push({ label: 'Looked after by', value: row.selfService ? `${row.client.name} and Ubunifu` : 'Ubunifu' });
+  } else if (inShop) {
+    facts.push({ label: 'Looked after by', value: `${row.client.name}, in the storefront` });
   }
 
   const mailboxCount = answered ? live.mailboxes.length : (account?.mailboxCount ?? null);
@@ -257,6 +272,11 @@ export default async function ServicePage({
           </div>
           {row.isActive && (
             <div className={styles.headActions}>
+              {inShop && shop && (
+                <a href={shop} target="_blank" rel="noreferrer noopener" className={forms.button}>
+                  Open the storefront
+                </a>
+              )}
               {account && (
                 usable && live.sessions ? (
                   <form action={`/services/${row.id}/cpanel`} method="post" target="_blank">
@@ -312,7 +332,12 @@ export default async function ServicePage({
                                 : 'Any mailboxes on it go with it.',
                               'This cannot be undone. Its history stays on record here.',
                             ]
-                          : [`${name} is no longer tracked here. Nothing changes at the registrar.`, 'Its history stays on record here.'],
+                          : inShop
+                            ? [
+                                `${name} is no longer recorded here. Nothing changes at the storefront: cancel it there too if it should end.`,
+                                'Its history stays on record here.',
+                              ]
+                            : [`${name} is no longer tracked here. Nothing changes at the registrar.`, 'Its history stays on record here.'],
                       }
                     : null
                 }
@@ -477,6 +502,16 @@ export default async function ServicePage({
               </div>
             ))}
           </dl>
+          {inShop && (
+            <div className={styles.frameForm}>
+              <p className={styles.note}>
+                {row.client.name} bought this in the storefront and manages it there, with a sign-in of their own:
+                the control panel, the mailboxes and the renewal. Nothing here reaches it, so what is on this page is
+                what we typed.
+                {shop ? '' : ' The storefront’s address is not set yet. An owner enters it under Settings, Hosting.'}
+              </p>
+            </div>
+          )}
           {account && (
             <div className={styles.frameForm}>
               <p className={styles.note}>
@@ -562,6 +597,21 @@ export default async function ServicePage({
               </div>
             )}
           </div>
+        )}
+
+        {inShop && row.isActive && (
+          <section className={forms.card}>
+            <div className={forms.cardHeader}>
+              <h2 className={forms.cardTitle}>Kept by hand</h2>
+            </div>
+            <StorefrontDetails
+              serviceId={row.id}
+              product={row.notes ?? ''}
+              renews={toDateInputValue(row.renewsAt)}
+              autoRenew={row.autoRenew}
+              feeSetsDate={row.isBilled}
+            />
+          </section>
         )}
 
         <section className={forms.card}>

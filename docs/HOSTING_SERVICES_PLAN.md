@@ -1851,3 +1851,42 @@ never a client's:
 | The move of existing Vercel links goes wrong | Additive: the old columns stay. Proved on a copy first; the check compares before and after. |
 | The platforms change their APIs | Each is behind one file with a stand-in. Railway's is "the same API that powers the Railway dashboard", so it moves when they do: the daily read failing is the alarm. |
 | Stopping a Railway app loses something | Databases are never stopped; 12.10 point 2 before it is offered at all. |
+
+---
+
+## 13. No server of our own, for now (16 December 2026)
+
+The owner's decision, after reading what the suppliers offer: a server is
+too much to look after long term. Sections 1 to 11 stay as written and as
+built; they are switched off, not removed, and return when `WHM_HOST` is set.
+
+| Decision | Why |
+|---|---|
+| Hosting and business email are sold through a white-label reseller storefront | It takes payment, renews, and gives the client the control panel and mailboxes, with nothing for us to patch or keep off blocklists. |
+| Two sign-ins are acceptable | The client signs in to the portal for projects, invoices and requests, and to the storefront for hosting and email. |
+| A client who pays by mobile money pays us, and we pay the storefront by card | The storefront takes cards only. |
+| The console keeps clients, projects, billing, and websites and apps on Vercel and Railway | Section 12 is unchanged. |
+| The storefront opens in a new tab | It refuses to be shown inside another site's page. |
+
+What was built for it: the switch on `hostingConnection()`, the storefront
+address in Settings, storefront services recorded by hand with a renewal
+date, and the link in the portal. The README section "The storefront, and no
+server of our own" describes the code.
+
+What was found about the suppliers (prices as read on 16 December 2026):
+
+- GoDaddy reseller programme: Basic, up to 25 customers, $53.88 the first
+  year then $8.99 a month; Pro, unlimited, $89.88 then $14.99 a month.
+  Wholesale .com $13.19 or $11.59; Professional Email $2.01 or $1.61 a
+  month. Support in English. No .tz.
+- GoDaddy's developer API (domains, DNS, email plans and mailboxes, on one
+  GoDaddy account of ours, charged to its saved card) is the route to doing
+  more inside the console. It is the next build, behind the provider
+  interface with a stand-in, domains and DNS first.
+- .tz names still need a Tanzanian registrar. Route Africa is accredited
+  and takes resellers by application; nobody has written to them yet.
+- WHMCS Cloud takes only pre-approved modules and gives no file access, so
+  it cannot carry a Tanzanian registrar's or gateway's module.
+
+Open: whether a name bought through the API can be registered in the
+client's own name, and which registrar carries .tz.

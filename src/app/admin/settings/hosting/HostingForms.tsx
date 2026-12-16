@@ -2,8 +2,8 @@
 
 import { useActionState } from 'react';
 import { Callout } from '@/components/console/Callout';
-import { CheckField, NumberField } from '@/components/console/Fields';
-import { saveLimits, saveNotice, testConnection, type LimitsState, type TestState } from './actions';
+import { CheckField, NumberField, TextField } from '@/components/console/Fields';
+import { saveLimits, saveNotice, saveStorefront, testConnection, type LimitsState, type TestState } from './actions';
 import styles from '../../Admin.module.css';
 import forms from '@/styles/forms.module.css';
 import table from '@/styles/table.module.css';
@@ -134,6 +134,43 @@ export function ConnectionPanel({
         </div>
       </div>
     </>
+  );
+}
+
+/** Where clients buy and manage hosting and email: the storefront's address, or empty for none. */
+export function StorefrontForm({ url }: { url: string }) {
+  const [state, action, pending] = useActionState(saveStorefront, { status: 'idle' } as LimitsState);
+  return (
+    <form action={action} className={forms.form}>
+      <div className={forms.grid}>
+        <TextField
+          name="url"
+          label="Address"
+          optional
+          type="url"
+          inputMode="url"
+          defaultValue={url}
+          placeholder="https://shop.ubunifutech.com"
+          hint="In full, as a client would open it. Empty means the portal sends nobody anywhere."
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={300}
+          invalid={state.status === 'error' ? true : undefined}
+          disabled={pending}
+          wide
+        />
+      </div>
+      <div className={forms.actions}>
+        <button type="submit" className={forms.button} disabled={pending}>
+          {pending ? 'Saving…' : 'Save'}
+        </button>
+        {state.message && (
+          <p className={state.status === 'error' ? forms.error : forms.hint} role="status" aria-live="polite">
+            {state.message}
+          </p>
+        )}
+      </div>
+    </form>
   );
 }
 

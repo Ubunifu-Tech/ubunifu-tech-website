@@ -530,6 +530,38 @@ while off, one email a day at most, the schedule, a notice by hand counted, a
 hold, a recent payment, an email that fails, two runs at once, the team told
 once when the period is over, and no account touched.
 
+### The storefront, and no server of our own
+
+Decided on 16 December 2026 ([plan, section 13](docs/HOSTING_SERVICES_PLAN.md)):
+we do not run a hosting server for now. Hosting and business email are sold
+through a white-label reseller storefront, which takes payment and gives the
+client the control panel. The console keeps clients, projects, billing and
+the websites on Vercel. Everything built for a cPanel server stays in the
+code and comes back the moment `WHM_HOST` is set.
+
+- **Switched off by one fact.** `hostingConnection().kind === 'none'` is the
+  switch. With no server, Settings, Hosting shows one "Switched off" card in
+  place of the connection, limits and mail names, and Add a service offers
+  no cPanel account. Nothing is deleted and no setting is changed.
+- **The storefront address** is `OrgSettings.storefrontUrl`, typed by an
+  owner in Settings, Hosting. `readStorefrontUrl` in `service-rules.ts`
+  takes `https` only, a real host, no sign-in details in the address. With
+  no address nothing about a storefront shows anywhere.
+- **A storefront service** is a `ManagedService` of kind hosting or email
+  with `provider = 'storefront'` and no `HostingAccount` (`isStorefront`).
+  Staff record the domain, the plan in their own words and the renewal date
+  by hand (`services/storefront.ts`); Renewals reads it like any other. The
+  console never signs in to the storefront and asks it nothing.
+- **Where a person is sent.** A staff member gets "Open the storefront" on
+  the service; a client gets "Open the hosting shop" on Services and on the
+  service. Both open a new tab. The storefront cannot sit inside our pages:
+  it refuses to be framed (`X-Frame-Options: SAMEORIGIN`).
+- **What the client reads** never names the company behind it
+  (`STOREFRONT_CLIENT`): it is "our hosting shop", with its own sign-in.
+  A client who pays by mobile money raises a request and we pay for them.
+- `npm run check:services` covers the address rules, who may save it, and
+  that a storefront service makes no account, mailbox or call to a server.
+
 ### Available scripts
 
 | Command | Purpose |

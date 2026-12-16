@@ -13,6 +13,7 @@ import {
   describePrivileges,
   formatMegabytes,
   isProtectedDomain,
+  isStorefront,
   NEEDS_ATTENTION,
   PROTECTED_DOMAIN,
   SERVICE_KIND_LABEL,
@@ -602,8 +603,9 @@ export const PLATFORM_LABEL: Record<string, string> = { vercel: 'Vercel', railwa
 
 /**
  * Where a service runs, for staff: the hosting server for an account, the
- * platforms of a website's parts, the registrar for a domain. Null when
- * nothing of ours runs it.
+ * platforms of a website's parts, the registrar for a domain, the
+ * storefront for hosting or email bought there. Null when nothing of ours
+ * runs it.
  */
 export function runsOn(row: Pick<Row, 'kind' | 'provider' | 'hostingAccount' | 'hostedApps'>): string | null {
   if (row.hostingAccount) return 'Our hosting server';
@@ -612,6 +614,7 @@ export function runsOn(row: Pick<Row, 'kind' | 'provider' | 'hostingAccount' | '
     return names.length ? names.join(' and ') : null;
   }
   if (row.kind === 'domain') return row.provider ? `${row.provider}, the registrar` : null;
+  if (isStorefront(row)) return 'The storefront';
   return null;
 }
 

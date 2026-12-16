@@ -4,7 +4,7 @@ import { requireClient } from '@/lib/console/auth';
 import { controlPanelSignIn } from '@/lib/console/integrations';
 import { formatDate, formatShortDate, formatTime } from '@/lib/console/money';
 import { readSession } from '@/lib/console/session';
-import { formatMegabytes, planWords, storageWords } from '@/lib/console/service-rules';
+import { formatMegabytes, planWords, STOREFRONT_CLIENT, storageWords } from '@/lib/console/service-rules';
 import { clientServiceDetail, NEEDS_PASSWORD } from '@/lib/console/services/client-services';
 import { Callout } from '@/components/console/Callout';
 import { ForgetParams } from '@/components/console/ForgetParams';
@@ -64,7 +64,8 @@ function requestHref(serviceId: string, kind: string, subject: string): string {
  * gets each mailbox's menu, Add a mailbox and Open the control panel; anyone
  * else reads the same table and is offered a request. A website or app shows
  * its state, its address and when it was last updated, and never where it
- * runs.
+ * runs. One bought in the hosting shop says it is managed there and opens
+ * the shop in a new tab; nothing about it is read from anywhere.
  */
 export default async function PortalService({
   params,
@@ -115,6 +116,7 @@ export default async function PortalService({
   const readAt = answered ? live.at : (account?.syncedAt ?? null);
   const plan = planWords(account?.plan ?? null);
   const website = detail.website;
+  const shop = detail.shop;
   const askHref = requestHref(row.id, row.kind === 'domain' ? 'domain' : website ? 'hosting' : 'email', `About ${row.name}`);
 
   const facts: { label: string; value: React.ReactNode }[] = [];
@@ -147,6 +149,13 @@ export default async function PortalService({
       ...(website.lastUpdated ? [{ label: 'Last updated', value: formatDate(website.lastUpdated) }] : []),
       { label: 'Renews', value: row.renews ? formatDate(row.renews) : 'Not set' },
       { label: 'Looked after by', value: 'Ubunifu' },
+    );
+  } else if (shop) {
+    facts.push(
+      { label: 'Domain', value: row.name },
+      { label: 'What it is', value: row.kindWord },
+      { label: 'Renews', value: row.renews ? formatDate(row.renews) : 'Not set' },
+      { label: 'Looked after by', value: row.lookedAfter },
     );
   } else if (detail.domain) {
     facts.push(
@@ -184,6 +193,13 @@ export default async function PortalService({
                 )}
               </p>
             </div>
+            {shop?.url && (
+              <div className={styles.headActions}>
+                <a href={shop.url} target="_blank" rel="noreferrer noopener" className={forms.button}>
+                  Open the hosting shop
+                </a>
+              </div>
+            )}
             {account && (
               <div className={styles.headActions}>
                 <Link href={setupHref} className={forms.link}>
@@ -216,6 +232,13 @@ export default async function PortalService({
                 : ''}
             </Callout>
           </>
+        )}
+
+        {shop && (
+          <Callout kind="info" title="Managed in the hosting shop.">
+            {STOREFRONT_CLIENT}
+            {shop.url ? '' : ' Ask us for its address.'}
+          </Callout>
         )}
 
         {account?.status === 'suspended' && (

@@ -238,9 +238,11 @@ const ACTION_LABELS = {
   'project.hosting_resumed': 'Hosting resumed',
   'project.hosting_resume_failed': 'Hosting resume failed',
   'settings.hosting_saved': 'Hosting limits changed',
+  'settings.storefront_saved': 'Storefront address changed',
   'service.created': 'Service added',
   'service.updated': 'Service changed',
   'service.removed': 'Service removed',
+  'service.storefront_updated': 'Storefront service updated',
   'service.self_service_changed': 'Who looks after a service changed',
   'service.linked': 'Website linked',
   'service.unlinked': 'Website unlinked',
@@ -408,7 +410,7 @@ export function hiddenFrom(staff: StaffActor): { actions: string[]; emails: stri
       ...(mayDocs ? [] : DOCUMENT_ACTIONS),
       ...(can(staff, 'services') ? [] : SERVICE_ACTIONS),
       // The server connection is an owner's page, and so are its lines.
-      ...(staff.role === 'owner' ? [] : ['settings.hosting_saved']),
+      ...(staff.role === 'owner' ? [] : ['settings.hosting_saved', 'settings.storefront_saved']),
     ],
     emails: [
       ...(can(staff, 'invoices') ? [] : MONEY_EMAILS),

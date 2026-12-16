@@ -64,6 +64,16 @@ for (const level of ['warn', 'error', 'log', 'info'] as const) {
   };
 }
 
+// ── The storefront's address ─────────────────────────────────────────────────
+expect('storefront: empty clears it', rules.readStorefrontUrl('  '), { ok: true, url: null });
+expect('storefront: kept whole, with what follows the ?', rules.readStorefrontUrl(' https://www.shop.example/?plid=123 '), { ok: true, url: 'https://www.shop.example/?plid=123' });
+expect(
+  'storefront: refused without https, with a sign-in in it, with no real host, or with a space',
+  ['http://shop.example', 'https://me:pw@shop.example', 'https://localhost', 'shop.example', 'javascript:alert(1)', 'https://shop.example/a b'].map((typed) => rules.readStorefrontUrl(typed).ok),
+  [false, false, false, false, false, false],
+);
+expect('storefront: a row with an account behind it is not one', [rules.isStorefront({ provider: 'storefront' }), rules.isStorefront({ provider: 'storefront', hostingAccount: {} }), rules.isStorefront({ provider: 'Some registrar' })], [true, false, false]);
+
 // ── Domains and addresses ────────────────────────────────────────────────────
 expect('domain: written as a link', rules.normaliseDomain(' HTTPS://Example.co.tz/contact '), 'example.co.tz');
 expect('domain: a good one', rules.domainProblem('example.co.tz'), null);
@@ -745,6 +755,10 @@ await (async () => {
   let abandonedReadEnds = 0;
   /** The owner's notice settings as this check found them, put back at the end. */
   let noticeFound: { suspendNoticeDays: number; suspendNoticesNeeded: number; overdueRemindersOn: boolean } | null = null;
+  // The storefront's address as this database had it, put back at the end.
+  let restoreShop: (() => Promise<void>) | null = null;
+  let shopServiceId = '';
+  let shopUrl = '';
   /** Set while a case needs the mail provider to refuse. */
   let mailFails = false;
   try {
@@ -832,6 +846,52 @@ await (async () => {
     expect('unlinked: no mailbox through a service without an account', (await mailboxes.addMailbox({ staff: admin, serviceId: bare.ok ? bare.serviceId : '', name: 'x', domain: 'pwanilodge.example', sizeMb: 1024, forWhom: '' })).ok, false);
     expect('unlinked: no cPanel either', (await accounts.openStaffControlPanel({ staff: admin, serviceId: bare.ok ? bare.serviceId : '' })).ok, false);
     expect('unlinked: the account on the server is untouched', await serverBoxes('pwanilod'), before);
+
+    // Bought in the storefront: a record and nothing else. No server is asked,
+    // and nothing that acts on an account finds one through it.
+    const storefront = await import('../src/lib/console/services/storefront');
+    const shopFound = (await db.orgSettings.findUnique({ where: { id: 'default' }, select: { storefrontUrl: true } }))?.storefrontUrl ?? null;
+    restoreShop = () => db.orgSettings.update({ where: { id: 'default' }, data: { storefrontUrl: shopFound } }).then(() => undefined);
+    await db.orgSettings.upsert({ where: { id: 'default' }, update: { storefrontUrl: null }, create: { id: 'default' } });
+    const shopAddress = 'https://shop.check.example/?plid=1';
+    expect('storefront: only an owner saves its address', [(await storefront.saveStorefrontUrl({ staff: admin, url: shopAddress })).ok, (await storefront.saveStorefrontUrl({ staff: member, url: shopAddress })).ok, await storefront.storefrontUrl()], [false, false, null]);
+    expect('storefront: not an address that is not https', [(await storefront.saveStorefrontUrl({ staff: owner, url: 'http://shop.check.example' })).ok, await storefront.storefrontUrl()], [false, null]);
+    expect('storefront: an owner saves it', [(await storefront.saveStorefrontUrl({ staff: owner, url: shopAddress })).ok, await storefront.storefrontUrl()], [true, shopAddress]);
+    expect('storefront: saved again unchanged, nothing changed', (await storefront.saveStorefrontUrl({ staff: owner, url: shopAddress })).message, 'Nothing changed.');
+    const shopBase = { ...base, kind: 'email', domain: `Shop.${domain}`, product: 'Professional <b>Email</b>, 3 mailboxes', renews: '2027-06-30', autoRenew: true };
+    expect('storefront: not recorded by a member', (await storefront.createStorefrontService({ ...shopBase, staff: member })).ok, false);
+    expect('storefront: not a kind it does not sell', (await storefront.createStorefrontService({ ...shopBase, staff: admin, kind: 'domain' })).ok, false);
+    expect('storefront: not on a name that is not a domain', (await storefront.createStorefrontService({ ...shopBase, staff: admin, domain: 'no dots' })).ok, false);
+    expect('storefront: not on our own domain', (await storefront.createStorefrontService({ ...shopBase, staff: admin, domain: 'mail.ubunifutech.com' })).ok, false);
+    expect('storefront: not with a date that is not one', (await storefront.createStorefrontService({ ...shopBase, staff: admin, renews: '30/06/2027' })).ok, false);
+    const accountsBefore = await db.hostingAccount.count({ where: { clientId: client.id } });
+    const bought = await storefront.createStorefrontService({ ...shopBase, staff: admin });
+    expect('storefront: recorded by an admin', bought.ok, true);
+    const boughtId = bought.ok ? bought.serviceId : '';
+    if (bought.ok) serviceIds.push(boughtId);
+    expect('storefront: not twice for the same domain', (await storefront.createStorefrontService({ ...shopBase, staff: admin })).ok, false);
+    const shopRow = await db.managedService.findUnique({ where: { id: boughtId }, select: { kind: true, label: true, identifier: true, provider: true, notes: true, autoRenew: true, selfService: true, renewsAt: true } });
+    expect(
+      'storefront: kept as typed, tidied, with nothing that looks like markup',
+      shopRow && { ...shopRow, renewsAt: shopRow.renewsAt?.toISOString().slice(0, 10) },
+      { kind: 'email', label: `shop.${domain}`, identifier: `shop.${domain}`, provider: 'storefront', notes: 'Professional bEmail/b, 3 mailboxes', autoRenew: true, selfService: false, renewsAt: '2027-06-30' },
+    );
+    expect('storefront: no account was made for it', await db.hostingAccount.count({ where: { clientId: client.id } }), accountsBefore);
+    const shopDetail = await managed.serviceDetail(admin, boughtId);
+    expect('storefront: its page asks no server, and it is active', [shopDetail?.live ?? null, shopDetail?.state.key, shopDetail && managed.runsOn(shopDetail.row)], [null, 'active', 'The storefront']);
+    expect('storefront: no mailbox through it', (await mailboxes.addMailbox({ staff: admin, serviceId: boughtId, name: 'x', domain: `shop.${domain}`, sizeMb: 1024, forWhom: '' })).ok, false);
+    expect('storefront: no cPanel through it', (await accounts.openStaffControlPanel({ staff: admin, serviceId: boughtId })).ok, false);
+    expect('storefront: not corrected by a member', (await storefront.updateStorefrontService({ staff: member, serviceId: boughtId, product: 'x', renews: '', autoRenew: false })).ok, false);
+    expect('storefront: a domain we track is not corrected as if it were one', (await storefront.updateStorefrontService({ staff: admin, serviceId: bare.ok ? bare.serviceId : '', product: 'x', renews: '', autoRenew: false })).ok, false);
+    expect('storefront: saved unchanged, nothing changed', (await storefront.updateStorefrontService({ staff: admin, serviceId: boughtId, product: 'Professional bEmail/b, 3 mailboxes', renews: '2027-06-30', autoRenew: true })).message, 'Nothing changed.');
+    expect('storefront: the renewal date is corrected by hand', (await storefront.updateStorefrontService({ staff: admin, serviceId: boughtId, product: 'Professional Email, 5 mailboxes', renews: '2028-06-30', autoRenew: false })).message, 'Saved.');
+    expect(
+      'storefront: and that is what is kept',
+      await db.managedService.findUnique({ where: { id: boughtId }, select: { notes: true, autoRenew: true, renewsAt: true } }).then((row) => row && { ...row, renewsAt: row.renewsAt?.toISOString().slice(0, 10) }),
+      { notes: 'Professional Email, 5 mailboxes', autoRenew: false, renewsAt: '2028-06-30' },
+    );
+    shopServiceId = boughtId;
+    shopUrl = shopAddress;
 
     // A linked account on a protected domain, as an older row might be.
     const guardedService = await db.managedService.create({
@@ -1003,6 +1063,20 @@ await (async () => {
     expect('portal: and changes nothing', [plainTry.choices, plainTry.add, plainTry.reset, plainTry.size, plainTry.signIn, plainTry.remove, plainTry.ask, plainTry.cpanel], [false, false, false, false, false, false, false, false]);
     expect('portal: they are told who can let them', await refusalOf(clientMailboxes.clientAddMailbox({ actor: plain, serviceId: ours, name: 'x', domain: `p.${domain}`, sizeMb: 1024, forWhom: '' })), 'not_allowed');
     expect('portal: their page carries no username', (await clientSide.clientServiceDetail(plain, ours))?.username ?? null, null);
+
+    // One bought in the storefront: the client is told where it is managed
+    // and given the address, never our note of what they bought.
+    const shopSeen = await clientSide.clientServiceDetail(main, shopServiceId);
+    expect(
+      'portal: a storefront service says where it is managed, and gives the address',
+      shopSeen && { inShop: shopSeen.row.inShop, word: shopSeen.row.kindWord, lookedAfter: shopSeen.row.lookedAfter, shop: shopSeen.shop, account: shopSeen.account, live: shopSeen.live, may: shopSeen.manage.may },
+      { inShop: true, word: 'Business email', lookedAfter: 'You, in the hosting shop', shop: { url: shopUrl }, account: null, live: null, may: false },
+    );
+    expect('portal: our note of what they bought is not in it', JSON.stringify(shopSeen).includes('5 mailboxes'), false);
+    expect('portal: another client’s people are not shown it', await clientSide.clientServiceDetail(stranger, shopServiceId), null);
+    await db.orgSettings.update({ where: { id: 'default' }, data: { storefrontUrl: null } });
+    expect('portal: with no address set, none is given', (await clientSide.clientServiceDetail(main, shopServiceId))?.shop, { url: null });
+    await db.orgSettings.update({ where: { id: 'default' }, data: { storefrontUrl: shopUrl } });
     expect('portal: only the main contact gives the switch', (await clientSide.setColleagueServicesAccess({ actor: trusted, contactId: plain.contact.id, on: true })).ok, false);
     expect('portal: and only to their own people', (await clientSide.setColleagueServicesAccess({ actor: main, contactId: strangerColleague.contact.id, on: false })).ok, false);
     expect('portal: the other client’s colleague kept theirs', (await db.clientContact.findUnique({ where: { id: strangerColleague.contact.id }, select: { canManageServices: true } }))?.canManageServices, true);
@@ -1538,6 +1612,7 @@ await (async () => {
     // The daily read's record of what it told, written by the runs above (some dated ahead).
     await db.auditEvent.deleteMany({ where: { action: 'service.team_alerted', createdAt: { gte: started }, OR: [{ entityId: { in: serviceIds } }, { entityType: 'HostingServer' }] } });
     if (noticeFound) await db.orgSettings.update({ where: { id: 'default' }, data: noticeFound }).catch(() => undefined);
+    if (restoreShop) await restoreShop().catch(() => undefined);
     await db.session.deleteMany({ where: { id: { in: sessionIds } } });
     await db.emailLog.deleteMany({ where: { OR: [{ toAddress: { endsWith: `${tag}@check.example` } }, { entityId: { in: serviceIds } }, { template: 'hosting_sync_alert', createdAt: { gte: started } }] } });
     await db.hostingAccount.deleteMany({ where: { clientId: { in: clientIds } } });

@@ -1581,6 +1581,11 @@ model OrgSettings {
   hostingAccountLimit Int?
   hostingDiskLimitMb  Int?
 
+  /// Where clients buy and manage hosting and email under our name: the
+  /// storefront's address, typed by an owner on Settings, Hosting. Null
+  /// means there is none, and nobody is sent anywhere.
+  storefrontUrl String?
+
   /// Before a client's hosting account may be suspended for an unpaid
   /// invoice: days after the first overdue notice, and how many notices the
   /// client must have been given, each on a different day. Set by an owner

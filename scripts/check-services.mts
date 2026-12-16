@@ -306,7 +306,7 @@ await (async () => {
     serviceIds.push(tracked.serviceId);
     expect('domain: not twice', (await domains.createDomainService({ ...base, staff: admin, name: `d.${domain}`, registrar: '', registrant: '', expires: '', autoRenew: false })).ok, false);
     const trackedDetail = await managed.serviceDetail(admin, tracked.serviceId);
-    expect('domain: kept tidied, and it says where it is registered', trackedDetail && [trackedDetail.row.identifier, trackedDetail.row.provider, trackedDetail.row.registrant, trackedDetail.state.key, managed.runsOn(trackedDetail.row)], [`d.${domain}`, 'A registrar', 'Check Ltd', 'active', 'A registrar, the registrar']);
+    expect('domain: kept tidied, and it says where it is registered', trackedDetail && [trackedDetail.row.identifier, trackedDetail.row.provider, trackedDetail.row.registrant, trackedDetail.state.key, managed.runsOn(trackedDetail.row)], [`d.${domain}`, 'A registrar', 'Check Ltd', 'active', 'A registrar']);
     expect('domain: a member is not shown it', await managed.serviceDetail(member, tracked.serviceId), null);
 
     // Bought in the storefront: a record and nothing else.
@@ -334,7 +334,7 @@ await (async () => {
       { kind: 'email', label: `shop.${domain}`, identifier: `shop.${domain}`, provider: 'storefront', notes: 'Professional bEmail/b, 3 mailboxes', autoRenew: true, renewsAt: '2027-06-30' },
     );
     const shopDetail = await managed.serviceDetail(admin, boughtId);
-    expect('storefront: it is active, and runs in the storefront', [shopDetail?.state.key, shopDetail && managed.runsOn(shopDetail.row)], ['active', 'The storefront']);
+    expect('storefront: it is active, and runs in the storefront', [shopDetail?.state.key, shopDetail && managed.runsOn(shopDetail.row)], ['active', 'Storefront']);
     expect('storefront: not corrected by a member', (await storefront.updateStorefrontService({ staff: member, serviceId: boughtId, product: 'x', renews: '', autoRenew: false })).ok, false);
     expect('storefront: a domain we track is not corrected as if it were one', (await storefront.updateStorefrontService({ staff: admin, serviceId: tracked.serviceId, product: 'x', renews: '', autoRenew: false })).ok, false);
     expect('storefront: saved unchanged, nothing changed', (await storefront.updateStorefrontService({ staff: admin, serviceId: boughtId, product: 'Professional bEmail/b, 3 mailboxes', renews: '2027-06-30', autoRenew: true })).message, 'Nothing changed.');

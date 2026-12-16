@@ -19,14 +19,6 @@ export type DnsType = (typeof DNS_TYPES)[number];
 export const EDITABLE_DNS_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT'] as const;
 export type EditableDnsType = (typeof EDITABLE_DNS_TYPES)[number];
 
-export const DNS_TYPE_HINT: Record<EditableDnsType, string> = {
-  A: 'Points a name at a server, by its IPv4 address.',
-  AAAA: 'Points a name at a server, by its IPv6 address.',
-  CNAME: 'Makes a name another name for a different one.',
-  MX: 'Says which server takes the mail for the domain.',
-  TXT: 'Text other services read: proof of ownership, and who may send mail.',
-};
-
 /** What the registrar allows, in seconds. */
 export const DNS_TTL_MIN = 600;
 export const DNS_TTL_MAX = 86_400;

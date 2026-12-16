@@ -336,8 +336,8 @@ export function runsOn(row: Pick<Row, 'kind' | 'provider' | 'hostedApps'>): stri
     const names = [...new Set(row.hostedApps.map((part) => PLATFORM_LABEL[part.platform] ?? part.platform))];
     return names.length ? names.join(' and ') : null;
   }
-  if (row.kind === 'domain') return row.provider ? `${row.provider}, the registrar` : null;
-  if (isStorefront(row)) return 'The storefront';
+  if (row.kind === 'domain') return row.provider || null;
+  if (isStorefront(row)) return 'Storefront';
   return null;
 }
 

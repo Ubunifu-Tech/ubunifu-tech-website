@@ -1,8 +1,7 @@
 import { Suspense } from 'react';
 import { requireStaffRole } from '@/lib/console/auth';
-import { protectedDomains } from '@/lib/console/integrations';
 import { remindersOn, suspensionNotice } from '@/lib/console/services/hosting-server';
-import { SUSPEND_BOUNDS, suspendNoticeWords } from '@/lib/console/hosting-rules';
+import { SUSPEND_BOUNDS } from '@/lib/console/hosting-rules';
 import { ownVercelProjectId, vercelConnection } from '@/lib/console/integrations/vercel';
 import { godaddyConnection, REGISTRAR_STATUS_LABEL } from '@/lib/console/integrations/godaddy';
 import { registrarAccount } from '@/lib/console/services/registrar';
@@ -33,19 +32,18 @@ export default async function HostingSettingsPage() {
   const ownProject = ownVercelProjectId();
   const vercelState =
     vercel.kind === 'none'
-      ? 'Not connected. Websites can be linked by their project id, and are checked once it is.'
+      ? 'Not connected'
       : vercel.kind === 'fake_refused'
-        ? 'Refused: the stand-in is never used in production.'
+        ? 'Stand-in, refused in production'
         : vercel.kind === 'fake'
-          ? `The stand-in, on this computer${vercel.faults.length ? `, told to fail (${vercel.faults.join(', ')})` : ''}`
-          : 'Connected. The token is never shown here.';
+          ? `Stand-in${vercel.faults.length ? `, told to fail (${vercel.faults.join(', ')})` : ''}`
+          : 'Connected';
 
   return (
     <main className={styles.page}>
       <div className={styles.pageHead}>
         <div className={styles.headText}>
           <h1 className={styles.heading}>Settings</h1>
-          <p className={styles.lead}>Where clients&rsquo; hosting and email come from, and what the console may do there.</p>
         </div>
       </div>
 
@@ -54,27 +52,18 @@ export default async function HostingSettingsPage() {
       <div className={styles.stack}>
         <section className={forms.card}>
           <div className={forms.cardHeader}>
-            <h2 className={forms.cardTitle}>The storefront</h2>
+            <h2 className={forms.cardTitle}>Storefront</h2>
           </div>
           <div className={styles.hosting}>
-            <p className={styles.note}>
-              The shop under our name where clients buy hosting and email, pay, and manage what they bought with a
-              sign-in of their own. The portal sends them there in a new tab, and a service bought there is recorded
-              with Add a service. Nothing in the console reaches it.
-            </p>
             <StorefrontForm url={shop ?? ''} />
           </div>
         </section>
 
         <section className={forms.card}>
           <div className={forms.cardHeader}>
-            <h2 className={forms.cardTitle}>Before stopping a website for an unpaid invoice</h2>
+            <h2 className={forms.cardTitle}>Unpaid invoices</h2>
           </div>
           <div className={styles.hosting}>
-            <p className={styles.note}>
-              An owner can stop a client’s website on Vercel, {suspendNoticeWords(notice)},
-              while the invoice for it is still overdue.
-            </p>
             <NoticeForm days={notice.days} notices={notice.notices} reminders={reminders} bounds={SUSPEND_BOUNDS} />
           </div>
         </section>
@@ -86,7 +75,7 @@ export default async function HostingSettingsPage() {
         <div className={table.frame}>
           <div className={table.toolbar}>
             <div className={table.toolbarText}>
-              <h2 className={table.title}>Vercel, for websites</h2>
+              <h2 className={table.title}>Vercel</h2>
             </div>
           </div>
           <div className={table.scroll}>
@@ -112,10 +101,9 @@ export default async function HostingSettingsPage() {
                   </td>
                 </tr>
                 <tr className={table.tr}>
-                  <td className={`${table.td} ${table.primary}`}>Never linked or stopped</td>
+                  <td className={`${table.td} ${table.primary}`}>This console’s own project</td>
                   <td className={table.td}>
                     {ownProject ?? 'Not known here'}
-                    <span className={table.sub}>The project this console runs on. Vercel sets it on every deployment.</span>
                   </td>
                   <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>VERCEL_PROJECT_ID</td>
                 </tr>
@@ -141,18 +129,16 @@ function RegistrarFrame({ state, count, message, children }: { state?: string; c
     <div className={table.frame}>
       <div className={table.toolbar}>
         <div className={table.toolbarText}>
-          <h2 className={table.title}>The domain registrar</h2>
+          <h2 className={table.title}>Domain registrar</h2>
+          {state && <span className={table.count}>{state}</span>}
           {count && <span className={table.count}>{count}</span>}
         </div>
       </div>
-      <div className={styles.frameForm}>
-        {state && <p className={styles.note}>{state}</p>}
-        {message && <p className={styles.note}>{message}</p>}
-        <p className={styles.note}>
-          Never recorded as a client’s or changed from here: {protectedDomains().join(', ')}. Staff sign in with a link sent
-          there. Set by PROTECTED_DOMAINS.
-        </p>
-      </div>
+      {message && (
+        <div className={styles.frameForm}>
+          <p className={styles.note}>{message}</p>
+        </div>
+      )}
       {children}
     </div>
   );
@@ -168,22 +154,22 @@ async function Registrar() {
   if (connection.kind === 'none') {
     return (
       <RegistrarFrame
-        state="Not connected."
-        message="To see clients’ domains and change their DNS records from the console, make a personal access token at developer.godaddy.com on the account that holds the domains, with the scopes domains.domain:read and domains.dns:update and no others, set it as GODADDY_ACCESS_TOKEN in Vercel for Production, and redeploy."
+        state="Not connected"
+        message="Set GODADDY_ACCESS_TOKEN in Vercel, with the scopes domains.domain:read and domains.dns:update."
       />
     );
   }
   if (connection.kind === 'fake_refused') {
-    return <RegistrarFrame state="Not connected." message="GODADDY_ACCESS_TOKEN is set to the stand-in, which is never used in production." />;
+    return <RegistrarFrame state="Not connected" message="GODADDY_ACCESS_TOKEN is set to the stand-in, which is never used in production." />;
   }
   const state =
     connection.kind === 'fake'
-      ? `Connected to the stand-in, not a real registrar${
+      ? `Stand-in${
           connection.faults.length > 0 ? `, which is ${connection.faults.map((fault) => REGISTRAR_FAULT_WORDS[fault]).join(' and ')}` : ''
-        }.`
+        }`
       : connection.test
-        ? 'Connected to the registrar’s test environment, where nothing is real.'
-        : 'Connected with GODADDY_ACCESS_TOKEN. The console reads domains and changes DNS records, and nothing else.';
+        ? 'Test environment'
+        : 'Connected';
   const account = await registrarAccount(staff);
   if (!account.ok) return <RegistrarFrame state={state} message={account.message} />;
   if (account.domains.length === 0) {

@@ -6,7 +6,6 @@ import { MenuDivider, MenuItem, MenuList, MenuNote, MenuTitle, RowMenu } from '@
 import {
   DNS_TTL_CHOICES,
   DNS_TTL_DEFAULT,
-  DNS_TYPE_HINT,
   EDITABLE_DNS_TYPES,
   dnsFullName,
   formatTtl,
@@ -89,7 +88,6 @@ export function AddDnsRecord({ serviceId, zone }: { serviceId: string; zone: str
           label="Kind"
           value={type}
           onChange={(value) => setType(value as EditableDnsType)}
-          hint={DNS_TYPE_HINT[type]}
           invalid={state.field === 'type' ? true : undefined}
           disabled={pending}
         >
@@ -105,7 +103,7 @@ export function AddDnsRecord({ serviceId, zone }: { serviceId: string; zone: str
           value={name}
           onChange={(event) => setName(event.target.value)}
           placeholder="@"
-          hint={`The part before ${zone}, such as www. @ or empty is ${zone} itself.`}
+          hint={`www, or @ for ${zone}`}
           invalid={state.field === 'name' ? true : undefined}
           autoComplete="off"
           spellCheck={false}
@@ -132,7 +130,6 @@ export function AddDnsRecord({ serviceId, zone }: { serviceId: string; zone: str
             label="Priority"
             value={priority}
             onChange={(event) => setPriority(event.target.value)}
-            hint="The lowest is tried first."
             invalid={state.field === 'priority' ? true : undefined}
             inputMode="numeric"
             maxLength={5}
@@ -258,7 +255,7 @@ export function DnsRecordMenu({
               : record.type === 'TXT'
                 ? 'Whatever reads this text stops finding it. '
                 : 'The name stops pointing there. '}
-            It is removed at the registrar straight away, and can be added again.
+            It can be added again.
           </p>
           <input type="hidden" name="serviceId" value={serviceId} />
           <input type="hidden" name="recordId" value={record.id} />

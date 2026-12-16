@@ -79,15 +79,6 @@ export default async function ServicesPage({
                         ? 'No websites or apps yet.'
                         : 'No services yet.'}
             </p>
-            <p className={table.emptyHint}>
-              {query
-                ? 'Try another view, or search for something else.'
-                : view === 'attention'
-                  ? 'Services past their renewal, and websites that are stopped or could not be set up, show here.'
-                  : view === 'websites'
-                    ? 'A website we run on Vercel is added by linking its project, with Add a service.'
-                    : 'Hosting, email, websites and domains we look after for clients are listed here. Add one with Add a service.'}
-            </p>
           </div>
         ) : (
           <div className={table.scroll}>
@@ -123,7 +114,7 @@ function Row({ row, seesFees }: { row: ServiceRow; seesFees: boolean }) {
   return (
     <tr className={table.tr}>
       <td className={`${table.td} ${table.primary}`}>
-        <Link href={`/services/${row.id}`} className={table.link}>
+        <Link href={`/services/${row.id}`} className={`${table.link} ${services.whole}`}>
           {row.label}
         </Link>
         {(() => {
@@ -142,13 +133,13 @@ function Row({ row, seesFees }: { row: ServiceRow; seesFees: boolean }) {
         </Link>
       </td>
       <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
-        {runsOn(row) ?? <span className={table.muted}>Nothing of ours</span>}
+        {runsOn(row) ?? <span className={table.muted}>—</span>}
       </td>
       <td className={table.td}>
         <ServiceStatus state={row.state} />
       </td>
       <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
-        {row.renews ? formatShortDate(row.renews) : <span className={table.muted}>Not set</span>}
+        {row.renews ? formatShortDate(row.renews) : <span className={table.muted}>—</span>}
       </td>
       {seesFees && (
         <td className={`${table.td} ${table.numeric} ${table.deskOnly}`}>

@@ -14,11 +14,11 @@ type Loaded<T> = ({ ok: true } & T) | { ok: false; message: string };
 
 type FormKind = 'domain' | 'website' | 'shop_hosting' | 'shop_email';
 
-const KINDS: { value: FormKind; label: string; hint: string }[] = [
-  { value: 'shop_hosting', label: 'Hosting and email, from the storefront', hint: 'They bought it in the storefront and manage it there. We keep the record and the renewal date.' },
-  { value: 'shop_email', label: 'Email only, from the storefront', hint: 'Mailboxes they bought in the storefront and manage there.' },
-  { value: 'website', label: 'Website on Vercel', hint: 'A Vercel project we already run, linked to them. Nothing changes on Vercel.' },
-  { value: 'domain', label: 'Domain name', hint: 'A domain we renew for them. Nothing is made on a server.' },
+const KINDS: { value: FormKind; label: string }[] = [
+  { value: 'shop_hosting', label: 'Hosting and email' },
+  { value: 'shop_email', label: 'Email only' },
+  { value: 'website', label: 'Website' },
+  { value: 'domain', label: 'Domain name' },
 ];
 
 /**
@@ -71,10 +71,10 @@ export function NewServiceForm({
 
       <div className={forms.card}>
         <fieldset className={forms.section}>
-          <legend className={forms.sectionTitle}>For {clientName}</legend>
+          <legend className={forms.sectionTitle}>Kind</legend>
           <div className={forms.grid}>
             {KINDS.map((option) => (
-              <label key={option.value} className={`${forms.checkRow} ${forms.wide}`}>
+              <label key={option.value} className={forms.checkRow}>
                 <input
                   type="radio"
                   name="kindChoice"
@@ -83,10 +83,7 @@ export function NewServiceForm({
                   onChange={() => setKind(option.value)}
                   disabled={pending}
                 />
-                <span className={forms.checkText}>
-                  <span>{option.label}</span>
-                  <span className={forms.hint}>{option.hint}</span>
-                </span>
+                <span>{option.label}</span>
               </label>
             ))}
           </div>
@@ -96,7 +93,7 @@ export function NewServiceForm({
       {isShop && (
         <div className={forms.card}>
           <fieldset className={forms.section}>
-            <legend className={forms.sectionTitle}>What they bought in the storefront</legend>
+            <legend className={forms.sectionTitle}>Storefront</legend>
             <div className={forms.grid}>
               <TextField
                 name="domain"
@@ -119,7 +116,6 @@ export function NewServiceForm({
                 value={product}
                 onChange={(event) => setProduct(event.target.value)}
                 placeholder={kind === 'shop_email' ? 'Professional Email, 3 mailboxes' : 'Web Hosting Starter'}
-                hint="As the storefront names it, for our own record."
                 maxLength={80}
                 disabled={pending}
               />
@@ -127,14 +123,12 @@ export function NewServiceForm({
                 name="renews"
                 label="Renews"
                 optional
-                hint="As the storefront shows it. A fee that bills it sets the date instead."
                 invalid={invalid('renews')}
                 disabled={pending}
               />
               <CheckField
                 name="autoRenew"
-                label="The storefront renews it by itself"
-                hint="On when a card of theirs, or ours, is charged there at each renewal."
+                label="Renews by itself"
                 checked={autoRenew}
                 onChange={(event) => setAutoRenew(event.target.checked)}
                 disabled={pending}
@@ -148,9 +142,9 @@ export function NewServiceForm({
       {kind === 'website' && (
         <div className={forms.card}>
           <fieldset className={forms.section}>
-            <legend className={forms.sectionTitle}>The website</legend>
+            <legend className={forms.sectionTitle}>Website</legend>
             <div className={forms.grid}>
-              <SelectField name="projectId" label="Project" value={projectId} onChange={setProjectId} invalid={invalid('projectId')} disabled={pending} hint="The client sees this project’s name as the website’s name, or their own name with no project.">
+              <SelectField name="projectId" label="Project" value={projectId} onChange={setProjectId} invalid={invalid('projectId')} disabled={pending}>
                 <option value="">None</option>
                 {projects.map((option) => (
                   <option key={option.id} value={option.id}>
@@ -165,7 +159,7 @@ export function NewServiceForm({
                   value={site}
                   onChange={(event) => setSite(event.target.value.trim())}
                   placeholder="prj_…"
-                  hint="Vercel is not connected, so the id is kept unchecked until it is."
+                  hint="Vercel is not connected, so the id is not checked."
                   autoComplete="off"
                   spellCheck={false}
                   required
@@ -180,7 +174,7 @@ export function NewServiceForm({
                   </Callout>
                 </div>
               ) : sites.projects.length === 0 ? (
-                <p className={`${forms.hint} ${forms.wide}`}>Every project on Vercel is already linked to a service here.</p>
+                <p className={`${forms.hint} ${forms.wide}`}>Every Vercel project is already linked.</p>
               ) : (
                 <SelectField
                   name="vercelProject"
@@ -206,7 +200,7 @@ export function NewServiceForm({
       {kind === 'domain' && (
         <div className={forms.card}>
           <fieldset className={forms.section}>
-            <legend className={forms.sectionTitle}>The domain</legend>
+            <legend className={forms.sectionTitle}>Domain</legend>
             <div className={forms.grid}>
               <TextField
                 name="name"
@@ -237,7 +231,6 @@ export function NewServiceForm({
                 optional
                 value={registrant}
                 onChange={(event) => setRegistrant(event.target.value)}
-                hint="Whose name the domain is in."
                 maxLength={160}
                 disabled={pending}
               />
@@ -269,7 +262,7 @@ export function NewServiceForm({
             </SelectField>
             {fees.length === 0 && (
               <p className={`${forms.hint} ${forms.wide}`}>
-                {clientName} has no fee that renews and bills nothing else yet. Add one on a project’s Fees tab and link it later.
+                No renewing fee is free to link yet.
               </p>
             )}
           </div>

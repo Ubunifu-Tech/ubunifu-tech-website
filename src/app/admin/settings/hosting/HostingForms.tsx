@@ -19,7 +19,6 @@ export function StorefrontForm({ url }: { url: string }) {
           inputMode="url"
           defaultValue={url}
           placeholder="https://shop.ubunifutech.com"
-          hint="In full, as a client would open it. Empty means the portal sends nobody anywhere."
           autoComplete="off"
           spellCheck={false}
           maxLength={300}
@@ -61,7 +60,6 @@ export function NoticeForm({
         <NumberField
           name="days"
           label="Notice period"
-          hint="Counted from the first notice given after the invoice fell due."
           defaultValue={String(days)}
           min={bounds.days.min}
           max={bounds.days.max}
@@ -73,7 +71,6 @@ export function NoticeForm({
         <NumberField
           name="notices"
           label="Notices to give"
-          hint="Each on a different day, recorded on the invoice."
           defaultValue={String(notices)}
           min={bounds.notices.min}
           max={bounds.notices.max}
@@ -85,7 +82,6 @@ export function NoticeForm({
         <CheckField
           name="reminders"
           label="Email the notices automatically"
-          hint="Each morning the client’s main contact is emailed about an overdue invoice their website would be stopped for, spread across the notice period, and each email is recorded on the invoice. Stopping the website stays with an owner."
           defaultChecked={reminders}
           disabled={pending}
           wide

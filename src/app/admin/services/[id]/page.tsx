@@ -69,15 +69,6 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
   const fee = row.lineItem;
   const name = row.identifier ?? row.label;
   const facts: { label: string; value: React.ReactNode }[] = [
-    {
-      label: 'Client',
-      value: (
-        <Link href={`/clients/${row.client.slug}`} className={styles.inlineLink}>
-          {row.client.name}
-        </Link>
-      ),
-    },
-    { label: 'Kind', value: SERVICE_KIND_LABEL[row.kind] ?? row.kind },
   ];
   if (isApp) {
     facts.push(
@@ -98,7 +89,6 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
   if (inShop) {
     facts.push(
       { label: 'Domain', value: row.identifier ?? row.label },
-      { label: 'Bought in', value: 'The storefront' },
       { label: 'Plan', value: row.notes ?? 'Not noted' },
       { label: 'Renews automatically', value: row.autoRenew ? 'Yes, at the storefront' : 'No' },
     );
@@ -299,14 +289,9 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
               </div>
             ))}
           </dl>
-          {inShop && (
+          {inShop && !shop && (
             <div className={styles.frameForm}>
-              <p className={styles.note}>
-                {row.client.name} bought this in the storefront and manages it there, with a sign-in of their own:
-                the control panel, the mailboxes and the renewal. Nothing here reaches it, so what is on this page is
-                what we typed.
-                {shop ? '' : ' The storefront’s address is not set yet. An owner enters it under Settings, Hosting.'}
-              </p>
+              <p className={styles.note}>The storefront’s address is not set. Settings, Hosting.</p>
             </div>
           )}
         </div>
@@ -316,7 +301,7 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
             <div className={forms.cardHeader}>
               <h2 className={forms.cardTitle}>At the registrar</h2>
             </div>
-            <p className={styles.note}>This domain is ours. Its records are changed at the registrar itself, never from here.</p>
+            <p className={styles.note}>Ours. Changed at the registrar only.</p>
           </section>
         )}
 
@@ -326,8 +311,7 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
               <h2 className={forms.cardTitle}>At the registrar</h2>
             </div>
             <p className={styles.note}>
-              {registrar.domain} is not in our account at the registrar, so its records cannot be seen or changed from here. It may be
-              registered somewhere else, or in the client’s own account.
+              {registrar.domain} is not in our account at the registrar.
             </p>
           </section>
         )}
@@ -375,11 +359,11 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
               {(registrar.differs.expires || registrar.differs.autoRenew) && (
                 <div className={forms.form}>
                   <p className={styles.note}>
-                    Our own record of this service says something different
+                    Our record differs
                     {registrar.differs.expires
                       ? `: it ${row.renewsAt ? `expires ${formatShortDate(row.renewsAt)}` : 'has no expiry date'}`
                       : ': whether it renews by itself'}
-                    . Renewals reads our record.
+                    .
                   </p>
                   <CopyRegistrarFacts serviceId={row.id} />
                 </div>
@@ -400,8 +384,7 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
               {!registrar.ownDns && (
                 <div className={styles.frameForm}>
                   <p className={styles.note}>
-                    This domain’s name servers are somewhere else, so the records below are not the ones in use. Change its records where
-                    the name servers are.
+                    The name servers are elsewhere, so these records are not in use.
                   </p>
                 </div>
               )}
@@ -477,7 +460,7 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
         {inShop && row.isActive && (
           <section className={forms.card}>
             <div className={forms.cardHeader}>
-              <h2 className={forms.cardTitle}>Kept by hand</h2>
+              <h2 className={forms.cardTitle}>Storefront record</h2>
             </div>
             <StorefrontDetails
               serviceId={row.id}
@@ -494,7 +477,7 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
             <h2 className={forms.cardTitle}>Activity</h2>
           </div>
           {activity.length === 0 ? (
-            <p className={styles.note}>Nothing has been done to it yet.</p>
+            <p className={styles.note}>No activity yet.</p>
           ) : (
             <ActivityFeed items={activity} now={now} first={10} />
           )}

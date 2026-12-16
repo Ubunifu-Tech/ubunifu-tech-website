@@ -88,7 +88,6 @@ async function ChooseClient() {
             ← Services
           </Link>
           <h1 className={styles.heading}>Add a service</h1>
-          <p className={styles.lead}>Choose the client.</p>
         </div>
       </div>
       <section className={forms.card}>

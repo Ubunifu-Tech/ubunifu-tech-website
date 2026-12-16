@@ -2,7 +2,6 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireClient } from '@/lib/console/auth';
 import { formatDate, formatShortDate } from '@/lib/console/money';
-import { STOREFRONT_CLIENT } from '@/lib/console/service-rules';
 import { clientServiceDetail } from '@/lib/console/services/client-services';
 import { Callout } from '@/components/console/Callout';
 import { ServiceStatus } from '@/components/services/ServiceStatus';
@@ -111,12 +110,7 @@ export default async function PortalService({ params }: { params: Promise<{ id: 
         </div>
       </div>
 
-      {shop && (
-        <Callout kind="info" title="Managed in the hosting shop.">
-          {STOREFRONT_CLIENT}
-          {shop.url ? '' : ' Ask us for its address.'}
-        </Callout>
-      )}
+      {shop && !shop.url && <Callout kind="info" title="Managed in the hosting shop.">Ask us for its address.</Callout>}
 
       {website?.stopped && (
         <Callout kind="bad">

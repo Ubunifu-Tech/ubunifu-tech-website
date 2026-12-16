@@ -12,23 +12,28 @@ const INITIAL: FormState = { status: 'idle' };
 
 type Loaded<T> = ({ ok: true } & T) | { ok: false; message: string };
 
-type FormKind = CreatableKind | 'website';
+type FormKind = CreatableKind | 'website' | 'shop_hosting' | 'shop_email';
 
-const KINDS: { value: FormKind; label: string; hint: string }[] = [
-  { value: 'hosting', label: 'Hosting and email', hint: 'A cPanel account for a website and its mailboxes.' },
-  { value: 'email', label: 'Email only', hint: 'A cPanel account used for mailboxes alone.' },
+/** `server` marks the kinds that are a cPanel account, offered only with a hosting server connected. */
+const KINDS: { value: FormKind; label: string; hint: string; server?: true }[] = [
+  { value: 'shop_hosting', label: 'Hosting and email, from the storefront', hint: 'They bought it in the storefront and manage it there. We keep the record and the renewal date.' },
+  { value: 'shop_email', label: 'Email only, from the storefront', hint: 'Mailboxes they bought in the storefront and manage there.' },
+  { value: 'hosting', label: 'Hosting and email, on our server', hint: 'A cPanel account for a website and its mailboxes.', server: true },
+  { value: 'email', label: 'Email only, on our server', hint: 'A cPanel account used for mailboxes alone.', server: true },
   { value: 'website', label: 'Website on Vercel', hint: 'A Vercel project we already run, linked to them. Nothing changes on Vercel.' },
   { value: 'domain', label: 'Domain name', hint: 'A domain we renew for them. Nothing is made on a server.' },
 ];
 
 /**
- * One form for every kind of service. Hosting and email-only are a cPanel
- * account, made new or linked from one already on the server; a website is a
- * Vercel project we already run, linked; a domain is a record we keep and
- * renew by hand. Every value is held here, so a refusal
- * does not clear what was typed.
+ * One form for every kind of service. Hosting and email-only are a record of
+ * what the client bought in the storefront; with a hosting server connected
+ * they can be a cPanel account instead, made new or linked from one already
+ * on the server. A website is a Vercel project we already run, linked; a
+ * domain is a record we keep and renew by hand. Every value is held here, so
+ * a refusal does not clear what was typed.
  */
 export function NewServiceForm({
+  server,
   clientId,
   clientName,
   contactEmail,
@@ -39,6 +44,8 @@ export function NewServiceForm({
   projects,
   sites,
 }: {
+  /** Whether a hosting server is connected. Without one, no cPanel account is offered. */
+  server: boolean;
   clientId: string;
   clientName: string;
   contactEmail: string;
@@ -57,7 +64,8 @@ export function NewServiceForm({
   useEffect(() => {
     if (state.goTo) router.push(state.goTo);
   }, [state, router]);
-  const [kind, setKind] = useState<FormKind>('hosting');
+  const [kind, setKind] = useState<FormKind>('shop_hosting');
+  const [product, setProduct] = useState('');
   const [projectId, setProjectId] = useState('');
   const [site, setSite] = useState('');
   const [how, setHow] = useState<'create' | 'link'>('create');
@@ -76,6 +84,8 @@ export function NewServiceForm({
   const invalid = (field: string) => (state.field === field ? true : undefined);
 
   const isAccount = kind === 'hosting' || kind === 'email';
+  const isShop = kind === 'shop_hosting' || kind === 'shop_email';
+  const sentKind = kind === 'shop_hosting' ? 'hosting' : kind === 'shop_email' ? 'email' : kind;
   const nothingToLinkSite = kind === 'website' && sites !== null && (!sites.ok || sites.projects.length === 0);
   const suggested = domain.includes('.') ? suggestUsername(domain, taken) : '';
   const shownUsername = usernameTouched ? username : suggested;
@@ -85,13 +95,14 @@ export function NewServiceForm({
   return (
     <form action={action} className={forms.form}>
       <input type="hidden" name="clientId" value={clientId} />
-      <input type="hidden" name="kind" value={kind} />
+      <input type="hidden" name="kind" value={sentKind} />
+      {isShop && <input type="hidden" name="from" value="storefront" />}
 
       <div className={forms.card}>
         <fieldset className={forms.section}>
           <legend className={forms.sectionTitle}>For {clientName}</legend>
           <div className={forms.grid}>
-            {KINDS.map((option) => (
+            {KINDS.filter((option) => server || !option.server).map((option) => (
               <label key={option.value} className={`${forms.checkRow} ${forms.wide}`}>
                 <input
                   type="radio"
@@ -110,6 +121,58 @@ export function NewServiceForm({
           </div>
         </fieldset>
       </div>
+
+      {isShop && (
+        <div className={forms.card}>
+          <fieldset className={forms.section}>
+            <legend className={forms.sectionTitle}>What they bought in the storefront</legend>
+            <div className={forms.grid}>
+              <TextField
+                name="domain"
+                label="Domain"
+                value={domain}
+                onChange={(event) => setDomain(event.target.value)}
+                onBlur={() => setDomain(normaliseDomain(domain))}
+                placeholder="example.co.tz"
+                autoComplete="off"
+                spellCheck={false}
+                required
+                maxLength={253}
+                invalid={invalid('domain')}
+                disabled={pending}
+              />
+              <TextField
+                name="product"
+                label="Plan"
+                optional
+                value={product}
+                onChange={(event) => setProduct(event.target.value)}
+                placeholder={kind === 'shop_email' ? 'Professional Email, 3 mailboxes' : 'Web Hosting Starter'}
+                hint="As the storefront names it, for our own record."
+                maxLength={80}
+                disabled={pending}
+              />
+              <DateField
+                name="renews"
+                label="Renews"
+                optional
+                hint="As the storefront shows it. A fee that bills it sets the date instead."
+                invalid={invalid('renews')}
+                disabled={pending}
+              />
+              <CheckField
+                name="autoRenew"
+                label="The storefront renews it by itself"
+                hint="On when a card of theirs, or ours, is charged there at each renewal."
+                checked={autoRenew}
+                onChange={(event) => setAutoRenew(event.target.checked)}
+                disabled={pending}
+                wide
+              />
+            </div>
+          </fieldset>
+        </div>
+      )}
 
       {isAccount && (
         <div className={forms.card}>
@@ -353,7 +416,7 @@ export function NewServiceForm({
 
       <div className={forms.card}>
         <fieldset className={forms.section}>
-          <legend className={forms.sectionTitle}>Billing and who manages it</legend>
+          <legend className={forms.sectionTitle}>{isAccount ? 'Billing and who manages it' : 'Billing'}</legend>
           <div className={forms.grid}>
             <SelectField name="lineItemId" label="Fee that bills it" value={fee} onChange={setFee} invalid={invalid('lineItemId')} disabled={pending} wide>
               <option value="">Not billed yet</option>
@@ -386,7 +449,9 @@ export function NewServiceForm({
           <button type="submit" className={forms.button} disabled={pending || Boolean(state.goTo) || serverDown || nothingToLink || nothingToLinkSite}>
             {pending || state.goTo
               ? 'Saving…'
-              : kind === 'website'
+              : isShop
+                ? 'Add the service'
+                : kind === 'website'
                 ? 'Link the website'
                 : kind === 'domain'
                 ? 'Add the domain'

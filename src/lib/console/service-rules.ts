@@ -469,6 +469,53 @@ export function stoppedSentence(stoppedAt: Date | null, invoiceNumber: string | 
 export const CREATABLE_KINDS = ['hosting', 'email', 'domain'] as const;
 export type CreatableKind = (typeof CREATABLE_KINDS)[number];
 
+// ── The storefront ──────────────────────────────────────────────────────────
+
+/**
+ * What `provider` holds on a hosting or email service the client bought in
+ * the storefront: the shop under our name, run by a reseller programme, where
+ * clients sign in, pay and manage what they bought. Nothing of it is reached
+ * from here. The console keeps the record, the renewal date and the fee.
+ */
+export const STOREFRONT = 'storefront';
+
+/** The kinds that can be recorded as bought in the storefront. */
+export const STOREFRONT_KINDS = ['hosting', 'email'] as const;
+export type StorefrontKind = (typeof STOREFRONT_KINDS)[number];
+
+/** Whether a service was bought in the storefront, and so has nothing of ours behind it. */
+export function isStorefront(row: { provider: string | null; hostingAccount?: unknown }): boolean {
+  return row.provider === STOREFRONT && !row.hostingAccount;
+}
+
+/** What the portal calls the storefront. Never the company behind it. */
+export const STOREFRONT_CLIENT_NAME = 'the hosting shop';
+
+/** What a client is told about a service they manage in the storefront. */
+export const STOREFRONT_CLIENT =
+  'You manage this in our hosting shop: your mailboxes, the control panel and renewals. It opens in a new tab and has its own sign-in, separate from this portal.';
+
+/**
+ * The storefront's address as an owner typed it: https, a real host, no
+ * sign-in details in it, and kept whole, since a reseller's shop is often
+ * told apart by what follows the "?". Empty clears it.
+ */
+export function readStorefrontUrl(input: string): { ok: true; url: string | null } | { ok: false; message: string } {
+  const typed = input.trim();
+  if (!typed) return { ok: true, url: null };
+  const refused = { ok: false as const, message: 'Enter the shop’s address in full, starting with https://.' };
+  if (typed.length > 300 || /\s/.test(typed)) return refused;
+  let url: URL;
+  try {
+    url = new URL(typed);
+  } catch {
+    return refused;
+  }
+  if (url.protocol !== 'https:' || url.username || url.password) return refused;
+  if (domainProblem(url.hostname.toLowerCase().replace(/\.$/, '')) !== null) return refused;
+  return { ok: true, url: url.href };
+}
+
 /** The states that put a service under Needs attention, and in the sidebar's count. */
 export const NEEDS_ATTENTION: readonly ServiceStateKey[] = ['failed', 'suspended', 'stopped', 'past_renewal', 'over_storage'];
 

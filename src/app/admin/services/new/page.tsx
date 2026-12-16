@@ -8,6 +8,7 @@ import { formatMegabytes } from '@/lib/console/service-rules';
 import { feesToLink } from '@/lib/console/services/managed-services';
 import { plansOnServer, unlinkedAccounts, usernamesInUse } from '@/lib/console/services/accounts';
 import { unlinkedProjects } from '@/lib/console/services/apps';
+import { hostingConnection } from '@/lib/console/integrations';
 import { vercelConfigured } from '@/lib/console/integrations/vercel';
 import { ClientPicker } from '@/components/console/ClientPicker';
 import { NewServiceForm } from './NewServiceForm';
@@ -18,9 +19,11 @@ export const metadata = { title: 'Add a service' };
 
 /**
  * Hosting, email, a website on Vercel or a domain for a client. Without ?client= it asks who it is
- * for; with it, it is the form. The plans, the accounts no service points
- * at and the Vercel projects no service points at are read as the page
- * opens, side by side.
+ * for; with it, it is the form. Hosting and email are recorded as bought in
+ * the storefront. With a hosting server connected they can be a cPanel
+ * account on it instead, and then the plans and the accounts no service
+ * points at are read as the page opens, beside the Vercel projects no
+ * service points at.
  */
 export default async function NewServicePage({ searchParams }: { searchParams: Promise<{ client?: string }> }) {
   const staff = await requireStaff();
@@ -43,11 +46,14 @@ export default async function NewServicePage({ searchParams }: { searchParams: P
   });
   if (!client) notFound();
 
+  // No server, no questions for it: the cPanel choices are not offered at all.
+  const server = hostingConnection().kind !== 'none';
+  const noServer = { ok: false as const, message: '' };
   const [fees, plans, unlinked, taken, sites, projects] = await Promise.all([
     feesToLink(client.id),
-    plansOnServer(staff),
-    unlinkedAccounts(staff),
-    usernamesInUse(),
+    server ? plansOnServer(staff) : noServer,
+    server ? unlinkedAccounts(staff) : noServer,
+    server ? usernamesInUse() : [],
     vercelConfigured() ? unlinkedProjects(staff) : null,
     db.project.findMany({ where: { clientId: client.id, deletedAt: null }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
   ]);
@@ -63,6 +69,7 @@ export default async function NewServicePage({ searchParams }: { searchParams: P
         </div>
       </div>
       <NewServiceForm
+        server={server}
         clientId={client.id}
         clientName={client.name}
         contactEmail={client.contacts[0]?.email ?? ''}

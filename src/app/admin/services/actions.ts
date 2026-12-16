@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { staffForAction } from '@/lib/console/auth';
 import { formText } from '@/lib/console/form';
 import { STAFF_SIGNED_OUT } from '@/lib/console/permissions';
-import { CREATABLE_KINDS, formatMegabytes, type CreatableKind } from '@/lib/console/service-rules';
+import { CREATABLE_KINDS, formatMegabytes, STOREFRONT_KINDS, type CreatableKind, type StorefrontKind } from '@/lib/console/service-rules';
 import { setSelfService, type ServiceResult } from '@/lib/console/services/managed-services';
 import {
   changeHostingPlan,
@@ -17,6 +17,8 @@ import {
   unlinkedAccounts,
 } from '@/lib/console/services/accounts';
 import { createDomainService } from '@/lib/console/services/domains';
+import { createStorefrontService, updateStorefrontService } from '@/lib/console/services/storefront';
+import { addDnsRecord, changeDnsRecord, removeDnsRecord, copyRegistrarFacts } from '@/lib/console/services/registrar';
 import { linkWebsite, unlinkWebsite } from '@/lib/console/services/apps';
 import { resumeService, stopService } from '@/lib/console/services/service-stop';
 import {
@@ -61,11 +63,15 @@ function refresh(serviceId?: string) {
 /** A task to run once the answer has gone back: the call that creates an account. */
 const later = (task: () => Promise<void>) => after(task);
 
-/** New service: create an account, link one, link a website on Vercel, or track a domain. */
+/**
+ * New service: record one bought in the storefront, create an account, link
+ * one, link a website on Vercel, or track a domain.
+ */
 export async function addService(_previous: FormState, formData: FormData): Promise<FormState> {
   const staff = await staffForAction();
   if (!staff) return signedOut;
   const kind = formText(formData, 'kind') as CreatableKind | 'website';
+  const from = formText(formData, 'from');
   if (!CREATABLE_KINDS.includes(kind as CreatableKind) && kind !== 'website') {
     return { status: 'error', message: 'Choose what kind of service it is.', field: 'kind' };
   }
@@ -77,7 +83,19 @@ export async function addService(_previous: FormState, formData: FormData): Prom
   };
 
   let result: ServiceResult<{ serviceId: string }>;
-  if (kind === 'website') {
+  if (from === 'storefront') {
+    if (!STOREFRONT_KINDS.includes(kind as StorefrontKind)) {
+      return { status: 'error', message: 'Choose what kind of service it is.', field: 'kind' };
+    }
+    result = await createStorefrontService({
+      ...common,
+      kind,
+      domain: formText(formData, 'domain'),
+      product: formText(formData, 'product'),
+      renews: formText(formData, 'renews'),
+      autoRenew: formData.get('autoRenew') === 'on',
+    });
+  } else if (kind === 'website') {
     result = await linkWebsite({
       ...common,
       projectId: formText(formData, 'projectId'),
@@ -108,6 +126,25 @@ export async function addService(_previous: FormState, formData: FormData): Prom
   if (!result.ok) return said(result);
   refresh(result.serviceId);
   return { status: 'done', goTo: `/services/${result.serviceId}` };
+}
+
+/** What a storefront service is, when it renews and whether it renews by itself, corrected by hand. */
+export async function saveStorefrontService(_previous: FormState, formData: FormData): Promise<FormState> {
+  const staff = await staffForAction();
+  if (!staff) return signedOut;
+  const serviceId = formText(formData, 'serviceId');
+  const result = await updateStorefrontService({
+    staff,
+    serviceId,
+    product: formText(formData, 'product'),
+    renews: formText(formData, 'renews'),
+    autoRenew: formData.get('autoRenew') === 'on',
+  });
+  if (result.ok) {
+    refresh(serviceId);
+    revalidatePath('/admin/renewals');
+  }
+  return said(result);
 }
 
 export async function retryAccount(_previous: FormState, formData: FormData): Promise<FormState> {
@@ -290,5 +327,64 @@ export async function removeMailboxAction(_previous: FormState, formData: FormDa
     typed: formText(formData, 'confirmAddress'),
   });
   if (result.ok) refresh(serviceId);
+  return said(result);
+}
+
+// ── A domain at the registrar ───────────────────────────────────────────────
+
+/** Adds a DNS record on a domain service's domain. The service checks everything again. */
+export async function addDnsRecordAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const staff = await staffForAction();
+  if (!staff) return signedOut;
+  const serviceId = formText(formData, 'serviceId');
+  const result = await addDnsRecord({
+    staff,
+    serviceId,
+    type: formText(formData, 'type'),
+    name: formText(formData, 'name'),
+    data: formText(formData, 'data'),
+    ttl: formText(formData, 'ttl'),
+    priority: formText(formData, 'priority'),
+  });
+  if (result.ok) refresh(serviceId);
+  return said(result);
+}
+
+export async function changeDnsRecordAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const staff = await staffForAction();
+  if (!staff) return signedOut;
+  const serviceId = formText(formData, 'serviceId');
+  const result = await changeDnsRecord({
+    staff,
+    serviceId,
+    recordId: formText(formData, 'recordId'),
+    name: formText(formData, 'name'),
+    data: formText(formData, 'data'),
+    ttl: formText(formData, 'ttl'),
+    priority: formText(formData, 'priority'),
+  });
+  if (result.ok) refresh(serviceId);
+  return said(result);
+}
+
+export async function removeDnsRecordAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const staff = await staffForAction();
+  if (!staff) return signedOut;
+  const serviceId = formText(formData, 'serviceId');
+  const result = await removeDnsRecord({ staff, serviceId, recordId: formText(formData, 'recordId') });
+  if (result.ok) refresh(serviceId);
+  return said(result);
+}
+
+/** Copies the registrar's expiry date and auto-renew onto the service. Nothing changes at the registrar. */
+export async function copyRegistrarFactsAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const staff = await staffForAction();
+  if (!staff) return signedOut;
+  const serviceId = formText(formData, 'serviceId');
+  const result = await copyRegistrarFacts({ staff, serviceId });
+  if (result.ok) {
+    refresh(serviceId);
+    revalidatePath('/admin/renewals');
+  }
   return said(result);
 }

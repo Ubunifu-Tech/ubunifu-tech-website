@@ -530,6 +530,79 @@ while off, one email a day at most, the schedule, a notice by hand counted, a
 hold, a recent payment, an email that fails, two runs at once, the team told
 once when the period is over, and no account touched.
 
+### The storefront, and no server of our own
+
+Decided on 16 December 2026 ([plan, section 13](docs/HOSTING_SERVICES_PLAN.md)):
+we do not run a hosting server for now. Hosting and business email are sold
+through a white-label reseller storefront, which takes payment and gives the
+client the control panel. The console keeps clients, projects, billing and
+the websites on Vercel. Everything built for a cPanel server stays in the
+code and comes back the moment `WHM_HOST` is set.
+
+- **Switched off by one fact.** `hostingConnection().kind === 'none'` is the
+  switch. With no server, Settings, Hosting shows one "Switched off" card in
+  place of the connection, limits and mail names, and Add a service offers
+  no cPanel account. Nothing is deleted and no setting is changed.
+- **The storefront address** is `OrgSettings.storefrontUrl`, typed by an
+  owner in Settings, Hosting. `readStorefrontUrl` in `service-rules.ts`
+  takes `https` only, a real host, no sign-in details in the address. With
+  no address nothing about a storefront shows anywhere.
+- **A storefront service** is a `ManagedService` of kind hosting or email
+  with `provider = 'storefront'` and no `HostingAccount` (`isStorefront`).
+  Staff record the domain, the plan in their own words and the renewal date
+  by hand (`services/storefront.ts`); Renewals reads it like any other. The
+  console never signs in to the storefront and asks it nothing.
+- **Where a person is sent.** A staff member gets "Open the storefront" on
+  the service; a client gets "Open the hosting shop" on Services and on the
+  service. Both open a new tab. The storefront cannot sit inside our pages:
+  it refuses to be framed (`X-Frame-Options: SAMEORIGIN`).
+- **What the client reads** never names the company behind it
+  (`STOREFRONT_CLIENT`): it is "our hosting shop", with its own sign-in.
+  A client who pays by mobile money raises a request and we pay for them.
+- `npm run check:services` covers the address rules, who may save it, and
+  that a storefront service makes no account, mailbox or call to a server.
+
+### The domain registrar
+
+The first part of doing more inside the console after the storefront
+decision ([plan, section 13](docs/HOSTING_SERVICES_PLAN.md)): the console
+reads our account at GoDaddy through its Domains API, version 3, and staff
+change a domain's DNS records without leaving the service's page.
+
+- **One file holds the token.** `integrations/godaddy.ts` reads
+  `GODADDY_ACCESS_TOKEN`, sends it in one header, and takes it out of
+  anything the registrar says back. It lists the account's domains, reads
+  one, and lists, adds, replaces and removes DNS records. Every call
+  answers with a result and never throws.
+- **What it never sends.** Nothing that spends money (a registration, a
+  renewal, a transfer) and nothing that moves a domain (name servers, the
+  transfer lock, contacts). The token needs only `domains.domain:read` and
+  `domains.dns:update`. `npm run check:registrar` fails if the file starts
+  to send any of them.
+- **The stand-in.** `GODADDY_ACCESS_TOKEN="fake"` uses
+  `integrations/fake-godaddy.ts`, which stands in for `fetch` and answers
+  in the shapes GoDaddy's contract gives. Three domains, kept in
+  `.next/fake-godaddy.json`. `FAKE_GODADDY_FAULT` makes it fail
+  (`unreachable`, `refused`, `no_scope`, `busy`, `slow`). It is refused in
+  production, and a production build with it stops. `GODADDY_ENV="ote"`
+  points a real token at GoDaddy's test environment.
+- **The rules** for a record need no registrar and are in
+  `src/lib/console/dns-rules.ts`: the console writes A, AAAA, CNAME, MX and
+  TXT records, with a life of ten minutes to a day; NS, SOA, SRV and CAA
+  are shown and left alone.
+- **On a domain service** (`services/registrar.ts`), the page asks the
+  registrar for the service's own domain as it opens. A domain in our
+  account shows its status, expiry, name servers and records; one that is
+  not says so and offers nothing. Nothing about a record is stored. When
+  the registrar's expiry date or auto-renew differs from our record, "Use
+  the registrar's dates" copies them, since Renewals reads our record.
+- **Guards.** Changing a record needs the `services` permission and is one
+  line in Activity. Our own domains (`WHM_PROTECTED_DOMAINS`) are refused
+  before the registrar is asked. Clients see none of this in the portal,
+  and neither assistant can reach it.
+- **Settings, Hosting** (owners) lists every domain in the account, with
+  the service that records each.
+
 ### Available scripts
 
 | Command | Purpose |

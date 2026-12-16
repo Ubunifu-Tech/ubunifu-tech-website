@@ -1,0 +1,314 @@
+import 'server-only';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+/**
+ * A stand-in for the registrar's API, for a laptop and for the checks. Like
+ * fake-vercel.ts it stands in for fetch, not for the client: it answers each
+ * call integrations/godaddy.ts makes in the shapes GoDaddy's Domains v3
+ * contract gives (developer.godaddy.com/openapi/domains-v3.json, read on
+ * 16 December 2026), so the code that reads a real answer is the code that
+ * runs. It knows only those calls: list domains, one domain, and a zone's
+ * DNS records listed, added, replaced and removed.
+ *
+ * It starts with three domains and keeps what is done to it in a file
+ * (FAKE_GODADDY_STATE, by default .next/fake-godaddy.json). Delete the file
+ * to start again.
+ *
+ * FAKE_GODADDY_FAULT makes it misbehave: `unreachable` (no answer at all),
+ * `refused` (the token is turned away with a 401), `no_scope` (reads work,
+ * every change answers 403), `busy` (429 with no body, as the real one
+ * does), `slow` (every answer takes eight seconds). Several can be given,
+ * separated by commas.
+ *
+ * Chosen by GODADDY_ACCESS_TOKEN="fake". Never in production: godaddy.ts
+ * refuses it there, and so does this file.
+ */
+
+export const FAKE_GODADDY_FAULTS = ['unreachable', 'refused', 'no_scope', 'busy', 'slow'] as const;
+export type FakeGodaddyFault = (typeof FAKE_GODADDY_FAULTS)[number];
+const SLOW_MS = 8_000;
+
+/** The faults named in FAKE_GODADDY_FAULT that this stand-in knows. */
+export function readGodaddyFaults(value: string | undefined): FakeGodaddyFault[] {
+  return (value ?? '')
+    .split(',')
+    .map((part) => part.trim().toLowerCase())
+    .filter((part): part is FakeGodaddyFault => (FAKE_GODADDY_FAULTS as readonly string[]).includes(part));
+}
+
+export function defaultGodaddyStateFile(): string {
+  return process.env.FAKE_GODADDY_STATE?.trim() || join(process.cwd(), '.next', 'fake-godaddy.json');
+}
+
+type FakeRecord = { recordId: string; name: string; type: string; data: string; ttl: number; priority?: number };
+type FakeDomain = {
+  domain: string;
+  status: string;
+  expiresAt: string;
+  createdAt: string;
+  autoRenew: boolean;
+  privacy: boolean;
+  transferLock: boolean;
+  nameServers: string[];
+  records: FakeRecord[];
+};
+type FakeState = { version: 1; nextId: number; domains: Record<string, FakeDomain> };
+
+const OWN_SERVERS = ['ns01.domaincontrol.com', 'ns02.domaincontrol.com'];
+
+function initialState(): FakeState {
+  let id = 0;
+  const record = (name: string, type: string, data: string, ttl = 3600, priority?: number): FakeRecord => ({
+    recordId: `rec_fake${String((id += 1)).padStart(6, '0')}`,
+    name,
+    type,
+    data,
+    ttl,
+    ...(priority === undefined ? {} : { priority }),
+  });
+  const own = () => [
+    record('@', 'NS', OWN_SERVERS[0]!),
+    record('@', 'NS', OWN_SERVERS[1]!),
+    record('@', 'SOA', `Primary nameserver: ${OWN_SERVERS[0]}`),
+  ];
+  const domains: FakeDomain[] = [
+    {
+      // The seed's client, Nifuate Tanzania Adventures, has a domain service for this name.
+      domain: 'nifuatetanzania.com',
+      status: 'ACTIVE',
+      expiresAt: '2027-09-21T10:02:10Z',
+      createdAt: '2023-09-21T10:02:10Z',
+      autoRenew: true,
+      privacy: true,
+      transferLock: true,
+      nameServers: OWN_SERVERS,
+      records: [
+        ...own(),
+        record('@', 'A', '76.76.21.21', 600),
+        record('www', 'CNAME', 'cname.vercel-dns.com'),
+        record('@', 'MX', 'mx1.titan.email', 3600, 10),
+        record('@', 'MX', 'mx2.titan.email', 3600, 20),
+        record('@', 'TXT', 'v=spf1 include:spf.titan.email ~all'),
+        record('_dmarc', 'TXT', 'v=DMARC1; p=none'),
+      ],
+    },
+    {
+      domain: 'mwangabakery.com',
+      status: 'ACTIVE',
+      expiresAt: '2027-02-03T08:00:00Z',
+      createdAt: '2025-02-03T08:00:00Z',
+      autoRenew: false,
+      privacy: false,
+      transferLock: true,
+      nameServers: OWN_SERVERS,
+      records: [...own(), record('@', 'A', '76.76.21.21', 600)],
+    },
+    {
+      // Its name servers are somewhere else, so the records here are not the ones in use.
+      domain: 'pwanilodge.com',
+      status: 'ACTIVE',
+      expiresAt: '2027-06-12T10:02:10Z',
+      createdAt: '2024-06-12T10:02:10Z',
+      autoRenew: true,
+      privacy: true,
+      transferLock: true,
+      nameServers: ['ns1.vercel-dns.com', 'ns2.vercel-dns.com'],
+      records: own(),
+    },
+  ];
+  return { version: 1, nextId: id, domains: Object.fromEntries(domains.map((domain) => [domain.domain, domain])) };
+}
+
+function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json', 'ratelimit-limit': '600', 'ratelimit-remaining': '599', 'ratelimit-reset': '60', ...headers },
+  });
+}
+
+/** The v3 error shape: a name, a correlation id, a message, and details for a 4xx. */
+function error(status: number, name: string, message: string, details?: { field?: string; issue: string; description?: string }[]): Response {
+  return json({ name, correlationId: 'fake-correlation-id', message, ...(details ? { details } : {}) }, status);
+}
+
+const sleep = (ms: number, signal?: AbortSignal | null) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener('abort', () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    });
+  });
+
+const TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SRV', 'SOA', 'CAA'];
+
+export function createFakeGodaddy(options: { stateFile?: string; faults?: FakeGodaddyFault[]; slowMs?: number } = {}) {
+  if (process.env.VERCEL_ENV === 'production') {
+    throw new Error('The stand-in for the registrar is never used in production.');
+  }
+  const stateFile = options.stateFile ?? defaultGodaddyStateFile();
+  const faults = new Set(options.faults ?? []);
+
+  function load(): FakeState {
+    try {
+      const state = JSON.parse(readFileSync(stateFile, 'utf8')) as FakeState;
+      if (state.version === 1 && state.domains) return state;
+    } catch {
+      // No file yet, or one this version cannot read: start again.
+    }
+    const fresh = initialState();
+    save(fresh);
+    return fresh;
+  }
+
+  function save(state: FakeState) {
+    mkdirSync(dirname(stateFile), { recursive: true });
+    const temporary = `${stateFile}.${process.pid}.tmp`;
+    writeFileSync(temporary, JSON.stringify(state, null, 2));
+    renameSync(temporary, stateFile);
+  }
+
+  const domainBody = (domain: FakeDomain) => ({
+    domain: domain.domain,
+    status: domain.status,
+    expiresAt: domain.expiresAt,
+    createdAt: domain.createdAt,
+    autoRenew: domain.autoRenew,
+    privacy: domain.privacy,
+    transferLock: domain.transferLock,
+    nameServers: domain.nameServers,
+    links: [{ rel: 'self', href: `/v3/domains/domain-names/${domain.domain}` }],
+  });
+
+  /** What the registrar refuses in a record it was sent, or null. */
+  function refusal(body: Record<string, unknown>): Response | null {
+    const missing = ['name', 'type', 'data', 'ttl'].find((field) => body[field] === undefined || body[field] === '');
+    if (missing) return error(400, 'MISSING_FIELD', 'A required field is missing.', [{ field: `/${missing}`, issue: 'MISSING_REQUIRED_FIELD' }]);
+    if (typeof body.type !== 'string' || !TYPES.includes(body.type)) {
+      return error(400, 'INVALID_FIELD', 'Unknown record type.', [{ field: '/type', issue: 'INVALID_VALUE' }]);
+    }
+    if (typeof body.ttl !== 'number' || body.ttl < 600 || body.ttl > 86_400) {
+      return error(422, 'INVALID_TTL', 'TTL must be between 600 and 86400 seconds.', [{ field: '/ttl', issue: 'OUT_OF_RANGE' }]);
+    }
+    if (body.type === 'CNAME' && body.name === '@') {
+      return error(422, 'CNAME_AT_APEX', 'A CNAME record cannot be created at the zone apex.', [{ field: '/name', issue: 'CNAME_AT_APEX' }]);
+    }
+    return null;
+  }
+
+  const managed = (record: FakeRecord) => record.name === '@' && (record.type === 'NS' || record.type === 'SOA');
+
+  return async function fakeFetch(input: string, init: RequestInit): Promise<Response> {
+    if (faults.has('unreachable')) throw new TypeError('fetch failed');
+    if (faults.has('slow')) await sleep(options.slowMs ?? SLOW_MS, init.signal);
+    if (faults.has('busy')) {
+      return new Response(null, { status: 429, headers: { 'ratelimit-limit': '600', 'ratelimit-remaining': '0', 'ratelimit-reset': '1399' } });
+    }
+
+    const url = new URL(input);
+    const auth = new Headers(init.headers).get('authorization') ?? '';
+    if (faults.has('refused') || !/^Bearer \S+$/.test(auth)) {
+      return error(401, 'UNAUTHENTICATED', 'Authentication credentials are missing or invalid.');
+    }
+    const method = init.method ?? 'GET';
+    if (faults.has('no_scope') && method !== 'GET') {
+      return error(403, 'FORBIDDEN', 'The token does not include the scope domains.dns:update.');
+    }
+    if (!url.pathname.startsWith('/v3/domains/')) return error(404, 'NOT_FOUND', 'The requested resource was not found.');
+    const path = url.pathname.slice('/v3/domains'.length);
+    const state = load();
+    const body = (): Record<string, unknown> => {
+      try {
+        const read = JSON.parse(typeof init.body === 'string' ? init.body : '');
+        return read && typeof read === 'object' && !Array.isArray(read) ? (read as Record<string, unknown>) : {};
+      } catch {
+        return {};
+      }
+    };
+
+    // GET /domain-names: by name, a page at a time, a link to the next.
+    if (method === 'GET' && path === '/domain-names') {
+      const size = Math.min(100, Math.max(1, Number(url.searchParams.get('pageSize') ?? 25) || 25));
+      const after = url.searchParams.get('pageToken') ?? '';
+      const sorted = Object.values(state.domains)
+        .filter((domain) => domain.domain > after)
+        .sort((a, b) => a.domain.localeCompare(b.domain));
+      const page = sorted.slice(0, size);
+      const links = [{ rel: 'self', href: `/v3/domains/domain-names?pageSize=${size}${after ? `&pageToken=${after}` : ''}` }];
+      if (sorted.length > size) links.push({ rel: 'next', href: `/v3/domains/domain-names?pageSize=${size}&pageToken=${page[page.length - 1]!.domain}` });
+      return json({ items: page.map(domainBody), links });
+    }
+
+    // GET /domain-names/{domain}
+    const one = /^\/domain-names\/([^/]+)$/.exec(path);
+    if (method === 'GET' && one) {
+      const domain = state.domains[decodeURIComponent(one[1]!).toLowerCase()];
+      return domain ? json(domainBody(domain)) : error(404, 'NOT_FOUND', 'The requested resource was not found.');
+    }
+
+    // /zones/{zone}/dns-records and /zones/{zone}/dns-records/{recordId}
+    const zone = /^\/zones\/([^/]+)\/dns-records(?:\/([^/]+))?$/.exec(path);
+    if (zone) {
+      const domain = state.domains[decodeURIComponent(zone[1]!).toLowerCase()];
+      if (!domain) return error(404, 'NOT_FOUND', 'The requested resource was not found.');
+      const recordId = zone[2] ? decodeURIComponent(zone[2]) : null;
+
+      if (method === 'GET' && !recordId) {
+        const page = Math.max(1, Number(url.searchParams.get('page') ?? 1) || 1);
+        const size = Math.min(100, Math.max(1, Number(url.searchParams.get('pageSize') ?? 25) || 25));
+        const type = url.searchParams.get('type');
+        const all = domain.records.filter((record) => !type || record.type === type);
+        return json({ items: all.slice((page - 1) * size, page * size), links: [{ rel: 'self', href: `${url.pathname}${url.search}` }] });
+      }
+      if (method === 'POST' && !recordId) {
+        const sent = body();
+        const refused = refusal(sent);
+        if (refused) return refused;
+        state.nextId += 1;
+        const record: FakeRecord = {
+          recordId: `rec_fake${String(state.nextId).padStart(6, '0')}`,
+          name: String(sent.name),
+          type: String(sent.type),
+          data: String(sent.data),
+          ttl: Number(sent.ttl),
+          ...(typeof sent.priority === 'number' ? { priority: sent.priority } : {}),
+        };
+        domain.records.push(record);
+        save(state);
+        return json(record, 201, { location: `/v3/domains/zones/${domain.domain}/dns-records/${record.recordId}` });
+      }
+      if (recordId) {
+        const index = domain.records.findIndex((record) => record.recordId === recordId);
+        if (index < 0) return error(404, 'NOT_FOUND', 'The requested resource was not found.');
+        if ((method === 'PUT' || method === 'DELETE') && managed(domain.records[index]!)) {
+          return error(409, 'dns_record_not_mutable', 'Registrar-managed NS and SOA records cannot be changed.');
+        }
+        if (method === 'PUT') {
+          const sent = body();
+          const refused = refusal(sent);
+          if (refused) return refused;
+          const record: FakeRecord = {
+            recordId,
+            name: String(sent.name),
+            type: String(sent.type),
+            data: String(sent.data),
+            ttl: Number(sent.ttl),
+            ...(typeof sent.priority === 'number' ? { priority: sent.priority } : {}),
+          };
+          domain.records[index] = record;
+          save(state);
+          return json(record);
+        }
+        if (method === 'DELETE') {
+          domain.records.splice(index, 1);
+          save(state);
+          return new Response(null, { status: 204 });
+        }
+      }
+    }
+
+    return error(404, 'NOT_FOUND', 'The stand-in does not answer this call.');
+  };
+}

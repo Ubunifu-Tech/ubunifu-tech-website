@@ -12,6 +12,7 @@ import {
   clientReadSentence,
   contactMayManage,
   isProtectedDomain,
+  isStorefront,
   lookedAfterBy,
   NEEDS_CLIENT,
   PORTAL_LIMITS,
@@ -21,6 +22,7 @@ import {
   stoppedSentence,
   type ServiceState,
 } from '@/lib/console/service-rules';
+import { storefrontUrl } from './storefront';
 import { readAccountLive, renewsOn, ROW, storedState, type LiveRead } from './managed-services';
 
 /**
@@ -174,6 +176,8 @@ export type ClientServiceRow = {
   lookedAfter: string;
   selfService: boolean;
   hasAccount: boolean;
+  /** Bought in the hosting shop, and managed there by the client. */
+  inShop: boolean;
 };
 
 type StoredRow = Awaited<ReturnType<typeof storedRows>>[number];
@@ -193,17 +197,20 @@ function toClientRow(row: StoredRow, now: Date): ClientServiceRow {
   const account = row.hostingAccount;
   const name = account?.domain ?? row.identifier ?? row.label;
   const count = account?.mailboxCount;
+  const inShop = isStorefront(row);
   return {
     id: row.id,
     kind: row.kind,
-    kindWord: account ? (row.kind === 'email' ? 'Business email' : 'Hosting and email') : (SERVICE_KIND_LABEL[row.kind] ?? row.kind),
+    kindWord:
+      account || inShop ? (row.kind === 'email' ? 'Business email' : 'Hosting and email') : (SERVICE_KIND_LABEL[row.kind] ?? row.kind),
     name,
     forWords: count === null || count === undefined ? name : `${name}, ${count} ${count === 1 ? 'mailbox' : 'mailboxes'}`,
     state: storedState(row, now),
     renews: renewsOn(row),
-    lookedAfter: lookedAfterBy(row.selfService),
+    lookedAfter: inShop ? 'You, in the hosting shop' : lookedAfterBy(row.selfService),
     selfService: row.selfService,
     hasAccount: Boolean(account),
+    inShop,
   };
 }
 
@@ -310,6 +317,11 @@ export type ClientServiceDetail = {
    * platform, its ids or an address on the platform's own domain.
    */
   website: { address: string | null; lastUpdated: Date | null; stopped: string | null } | null;
+  /**
+   * For one bought in the hosting shop: its address, null when none is set.
+   * What they bought is theirs to read there; the console's note of it is not shown.
+   */
+  shop: { url: string | null } | null;
   /** The cPanel username, only for someone who may manage it, for signing in by hand. */
   username: string | null;
   webmailUrl: string | null;
@@ -388,7 +400,8 @@ export async function clientServiceDetail(actor: PortalActor, serviceId: string,
 
   const manage = manageAnswer(row, current, contact);
   const isApp = row.kind === 'website' || row.kind === 'app';
-  const [fresh, invoice] = await Promise.all([
+  const [shopUrl, fresh, invoice] = await Promise.all([
+    listed.inShop ? storefrontUrl() : null,
     passwordFresh(actor, now),
     current?.status === 'suspended'
       ? invoiceToPay(actor.contact.clientId, row.lineItem?.id ?? null)
@@ -432,6 +445,7 @@ export async function clientServiceDetail(actor: PortalActor, serviceId: string,
           stopped: state.key === 'stopped' ? stoppedSentence(stoppedAt, invoice?.number ?? null) : null,
         }
       : null,
+    shop: listed.inShop ? { url: shopUrl } : null,
     username: manage.may && current ? current.username : null,
     webmailUrl: current && !guarded(current.domain) ? mailNames().webmailUrl : null,
   };

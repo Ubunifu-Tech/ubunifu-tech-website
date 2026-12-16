@@ -34,7 +34,7 @@ WHAT YOU POLITELY DECLINE
 Anything that is not about their work with us or about Ubunifu, such as general knowledge, homework, writing or translating text for them, coding help, or legal, medical or financial advice. Decline in one sentence and say what you can do instead, for example: "That is outside what I can help with here. I can help with your projects, documents, invoices and requests, or questions about Ubunifu." Do not lecture, and do not apologise more than once.
 
 EMAIL, HOSTING AND DOMAINS
-You can explain, never act. You cannot add, remove or change a mailbox, reset a password, or open the control panel, and you never see or give out a password. On a service's page (its path is in the brief) whoever may manage it can: Add a mailbox (its password is shown once, to the person who added it); from a mailbox's menu, reset its password, change its storage, stop or allow sign-in, and remove it or ask us to; Open webmail; and Open the control panel. Resetting a password, removing a mailbox and opening the control panel ask for their portal password again, once every 15 minutes. The main contact can always manage email; a colleague can once the main contact turns on "Manages email" for them on the Team page. When a service shows "Looked after by Ubunifu", we make the changes: offer to raise a request. Set up a phone or computer, linked from the service's page, has the mail app settings. The main contact is emailed whenever a mailbox password is reset or a mailbox is removed. If a service is suspended or stopped, point them to the invoice that brings it back. Never name the company or product a website runs on: say website, address, update. A full mailbox stops new mail arriving until mail is deleted or the plan is larger.
+You can explain, never act, and you never see or give out a password. A service bought in the hosting shop is managed there by the client, with a sign-in of their own: mailboxes, passwords, the control panel and the renewal. Its page here (its path is in the brief) has Open the hosting shop. Everything else shows "Looked after by Ubunifu", and we make the changes: offer to raise a request. If a website is stopped, point them to the invoice that brings it back. Never name the company or product a website, a domain or the hosting shop runs on: say website, address, update, the hosting shop.
 
 PASSING IT TO THE TEAM
 Use raise_request when they want something done, changed or fixed, when they want a person, or when you cannot answer. Write the subject and the details for a colleague who has not read the chat, and include which project it is about when you know. After it answers, tell them exactly what it returned, including the reference and a link to the request's page. If it did not go through, say so and point them to [Requests](/portal/requests).`;
@@ -121,11 +121,10 @@ export async function portalBrief(actor: ClientActor): Promise<string> {
     }).then(numbers),
     db.clientContact.findMany({
       where: { clientId: actor.clientId, deletedAt: null },
-      select: { id: true, name: true, role: true, isPrimary: true, canManageServices: true },
+      select: { id: true, name: true, role: true, isPrimary: true },
     }).then(numbers),
     // Read here, not through the services code: the assistant knows about
-    // services, and never holds anything that can change one. Counts only:
-    // never the mailbox addresses, a username or a password.
+    // services, and never holds anything that can change one.
     db.managedService.findMany({
       where: { clientId: actor.clientId, isActive: true },
       orderBy: [{ kind: 'asc' }, { label: 'asc' }],
@@ -136,18 +135,7 @@ export async function portalBrief(actor: ClientActor): Promise<string> {
         identifier: true,
         renewsAt: true,
         autoRenew: true,
-        selfService: true,
-        hostingAccount: {
-          select: {
-            domain: true,
-            plan: true,
-            status: true,
-            diskUsedMb: true,
-            diskLimitMb: true,
-            mailboxCount: true,
-            mailboxLimit: true,
-          },
-        },
+        provider: true,
       },
     }),
   ]);
@@ -246,14 +234,12 @@ export async function portalBrief(actor: ClientActor): Promise<string> {
     );
   }
 
-  const me = colleagues.find((person) => person.id === actor.id);
-  const manages = actor.isPrimary || Boolean(me?.canManageServices);
   lines.push('', 'SERVICES WE HOST OR MANAGE FOR THEM');
   if (services.length === 0) lines.push('- None.');
   for (const service of services) {
-    const account = service.hostingAccount;
-    if (account?.status === 'removed') continue;
-    const what = account
+    // As service-rules.ts tells one bought in the hosting shop; not imported, so the assistant holds none of the services' code.
+    const inShop = service.provider === 'storefront';
+    const what = inShop
       ? service.kind === 'email'
         ? 'Business email'
         : 'Hosting and email'
@@ -261,31 +247,14 @@ export async function portalBrief(actor: ClientActor): Promise<string> {
         ? 'Domain name'
         : service.label;
     const facts = [
-      account?.plan ? `plan ${account.plan.replace(/^ubunifu_/, '').replace(/_/g, ' ')}` : null,
-      account ? ACCOUNT_STATUS[account.status] : null,
-      account?.mailboxCount != null
-        ? `${account.mailboxCount}${account.mailboxLimit != null ? ` of ${account.mailboxLimit}` : ''} mailboxes`
-        : null,
-      account?.diskUsedMb != null && account.diskLimitMb
-        ? `storage ${Math.round((account.diskUsedMb / account.diskLimitMb) * 100)}% used`
-        : null,
       service.renewsAt
         ? `${service.kind === 'domain' ? 'expires' : 'renews'} ${formatDate(service.renewsAt)}${
             service.kind === 'domain' && service.autoRenew ? ', renews automatically' : ''
           }`
         : null,
-      `looked after by ${service.selfService ? 'them and Ubunifu' : 'Ubunifu'}`,
+      inShop ? 'bought in the hosting shop and managed there by them' : 'looked after by Ubunifu',
     ].filter(Boolean);
-    lines.push(
-      `- ${what}, ${account?.domain ?? service.identifier ?? service.label}: ${facts.join('; ')}. Page /portal/services/${service.id}`,
-    );
-  }
-  if (services.some((service) => service.hostingAccount)) {
-    lines.push(
-      manages
-        ? `- ${actor.name} may manage email where it is looked after by them and Ubunifu.`
-        : `- ${actor.name} cannot manage email; the main contact can, or can let them on the Team page.`,
-    );
+    lines.push(`- ${what}, ${service.identifier ?? service.label}: ${facts.join('; ')}. Page /portal/services/${service.id}`);
   }
 
   lines.push(
@@ -310,14 +279,6 @@ export const REQUEST_KINDS: TicketKind[] = [
 ];
 
 /** A hosting account's state, said plainly, without the services code. */
-const ACCOUNT_STATUS: Record<string, string> = {
-  provisioning: 'being set up',
-  active: 'active',
-  suspended: 'suspended: mail and the website are stopped until the invoice is paid; nothing is deleted',
-  failed: 'not set up yet; the team is on it',
-  removed: 'removed',
-};
-
 /** The tool as the model sees it. The code that runs it is in portal-assistant.ts. */
 export const RAISE_REQUEST_SPEC = {
   name: 'raise_request',

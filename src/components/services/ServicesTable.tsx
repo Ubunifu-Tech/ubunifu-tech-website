@@ -43,11 +43,11 @@ export function ServicesTable({ rows, toolbar }: { rows: ClientServiceRow[]; too
                     {row.kindWord}
                   </Link>
                   <span className={`${table.sub} ${table.phoneOnly}`}>
-                    {row.forWords}
+                    {row.name}
                     {row.renews ? `, renews ${formatShortDate(row.renews)}` : ''}
                   </span>
                 </td>
-                <td className={`${table.td} ${table.deskOnly}`}>{row.forWords}</td>
+                <td className={`${table.td} ${table.deskOnly}`}>{row.name}</td>
                 <td className={table.td}>
                   <ServiceStatus state={row.state} />
                 </td>

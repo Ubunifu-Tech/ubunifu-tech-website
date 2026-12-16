@@ -130,18 +130,13 @@ export async function searchConsole(staff: StaffActor, query: string): Promise<S
           select: { id: true, title: true },
         })
       : [],
-    // A service by its domain, or by the cPanel username staff know it by.
+    // A service by its name or its domain.
     can(staff, 'services')
       ? db.managedService.findMany({
           where: {
             isActive: true,
             client: { deletedAt: null },
-            OR: [
-              { label: like },
-              { identifier: like },
-              { hostingAccount: { domain: like } },
-              { hostingAccount: { username: like } },
-            ],
+            OR: [{ label: like }, { identifier: like }],
           },
           orderBy: { label: 'asc' },
           take: PER_TYPE,

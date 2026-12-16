@@ -322,24 +322,19 @@ export default async function Home() {
       action: null,
     })),
     ...(services ?? []).map((service) => {
-      const account = service.hostingAccount;
       return {
         key: `s-${service.id}`,
         type: service.state.word,
-        // The kind too: a client can have a domain and an account of one name.
-        what: `${kindLabel(service.kind)}, ${service.identifier ?? account?.domain ?? service.label}`,
+        // The kind too: a client can have a domain and hosting of one name.
+        what: `${kindLabel(service.kind)}, ${service.identifier ?? service.label}`,
         href: `/services/${service.id}`,
         client: service.client.name,
         since:
-          service.state.key === 'suspended'
-            ? (account?.suspendedAt ?? account?.updatedAt ?? service.createdAt)
-            : service.state.key === 'stopped'
-              ? (service.hostedApps.find((part) => part.stoppedAt)?.stoppedAt ?? service.createdAt)
-              : service.state.key === 'past_renewal'
+          service.state.key === 'stopped'
+            ? (service.hostedApps.find((part) => part.stoppedAt)?.stoppedAt ?? service.createdAt)
+            : service.state.key === 'past_renewal'
               ? (service.renews ?? service.createdAt)
-              : service.state.key === 'over_storage'
-                ? (account?.syncedAt ?? account?.updatedAt ?? service.createdAt)
-                : (account?.updatedAt ?? service.createdAt),
+              : service.createdAt,
         amount: null,
         action: null,
       };

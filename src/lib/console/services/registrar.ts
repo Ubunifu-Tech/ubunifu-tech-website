@@ -35,7 +35,7 @@ import { forAction } from './managed-services';
  * Which domain a service means is its own `identifier`, and the registrar
  * answers only for domains in our one account, so a service for a name we do
  * not hold there shows nothing and can change nothing. Our own domains
- * (WHM_PROTECTED_DOMAINS, ours by default) are refused before the registrar
+ * (PROTECTED_DOMAINS, ours by default) are refused before the registrar
  * is asked: a slip there takes this console and our mail down.
  *
  * Staff who manage services may read and change records; each change is one

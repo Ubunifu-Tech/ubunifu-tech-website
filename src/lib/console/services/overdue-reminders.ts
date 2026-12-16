@@ -19,7 +19,7 @@ import { sendConsoleEmail } from '@/lib/console/mailer';
 import { businessDay, formatMoney, formatShortDate, numbers, parseDateInput } from '@/lib/console/money';
 import { overdueReminderEmail } from '@/lib/emails';
 import { portalHref } from '@/lib/portal-path';
-import { tellOnce, type Alert } from './hosting-sync';
+import { tellOnce, type Alert } from './renewal-alerts';
 import { stopsFor } from './service-stop';
 import { remindersOn, suspensionNotice } from './notice-settings';
 

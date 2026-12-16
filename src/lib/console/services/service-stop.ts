@@ -3,41 +3,38 @@ import { db } from '@/lib/db';
 import type { AppPlatform, Prisma } from '@/generated/prisma/client';
 import { recordAudit, type StaffActor } from '@/lib/console/auth';
 import { consoleEnv } from '@/lib/console/env';
-import { pauseStanding, suspendStanding, type HostingInvoice, type PauseStanding } from '@/lib/console/hosting-rules';
-import { appPlatform, hostingProvider, problemSentence, protectedDomains } from '@/lib/console/integrations';
+import { pauseStanding, type HostingInvoice, type PauseStanding } from '@/lib/console/hosting-rules';
+import { appPlatform } from '@/lib/console/integrations';
 import type { ProviderProblem } from '@/lib/console/integrations/types';
 import { ownVercelProjectId, vercelProblemSentence } from '@/lib/console/integrations/vercel';
 import { liveInvoice } from '@/lib/console/live';
 import { sendConsoleEmail } from '@/lib/console/mailer';
 import { formatMoney, formatShortDate, numbers } from '@/lib/console/money';
-import { isProtectedDomain, PROTECTED_DOMAIN } from '@/lib/console/service-rules';
 import { suspensionNotice } from './notice-settings';
-import { hostingSuspensionEmail, websiteStoppedEmail } from '@/lib/emails';
+import { websiteStoppedEmail } from '@/lib/emails';
 import { portalHref } from '@/lib/portal-path';
 
 /**
- * Stopping a client's service for an unpaid invoice, and bringing it back:
- * one way for whatever is behind the service.
+ * Stopping a client's website or app for an unpaid invoice, and bringing it
+ * back.
  *
- * - A hosting or email account is suspended on the hosting server: the
- *   website and every mailbox on it stop together.
- * - A website or app has its parts paused on the platform that runs each.
- *   A part whose role is `database` is never stopped.
+ * A website or app has its parts paused on the platform that runs each. A
+ * part whose role is `database` is never stopped. Nothing else can be stopped
+ * from here: hosting and email bought through the storefront are managed
+ * there, and there is no hosting server of our own.
  *
- * Nothing is deleted either way. The rule is hosting-rules.ts, unchanged,
- * read with the invoices that count for the service (decision 5 of the
- * plan): for an account, only an invoice that bills its own fee; for a
- * website or app, any overdue invoice on its project, or one that bills its
- * own fee. The notice period and the number of notices are the owner's,
- * from Settings, Hosting. Every part is checked here each time, whatever a
- * page showed, and only an owner can stop or resume.
+ * Nothing is deleted. The rule is hosting-rules.ts, read with the invoices
+ * that count for the service (decision 5 of the plan): any overdue invoice
+ * on its project, or one that bills its own fee. The notice period and the
+ * number of notices are the owner's, from Settings, Hosting. Every part is
+ * checked here each time, whatever a page showed, and only an owner can stop
+ * or resume.
  *
- * The rows are claimed first, in one statement each, so two presses act
- * once; each platform is asked once; and if any answer is no, everything
- * claimed is put back. One Activity line is written for each outcome, and the
- * client's main contact is emailed once, in plain words: never a username,
- * a server, a platform's name or its ids. A payment never resumes anything by
- * itself: a person does.
+ * The rows are claimed first, in one statement, so two presses act once;
+ * each platform is asked once; and if any answer is no, everything claimed is
+ * put back. One Activity line is written for each outcome, and the client's
+ * main contact is emailed once, in plain words: never a platform's name or
+ * its ids. A payment never resumes anything by itself: a person does.
  *
  * The platform's id is always read from the row found by the service's id,
  * never taken from a request. The console assistant can reach none of this;
@@ -48,14 +45,11 @@ export type StopResult = { ok: true; message: string } | { ok: false; message: s
 
 const OWNERS_ONLY = 'Only an owner can do this.';
 const GONE = 'That service no longer exists.';
-const NO_FEE = 'No fee bills this service, so there is no invoice to suspend it for.';
-const NOT_ACTIVE = 'Only an account that is active can be suspended.';
 const NOTHING_BEHIND = 'Nothing behind this service can be stopped from here.';
 export const OWN_PROJECT =
   'That is the Vercel project this console runs on. Pausing it would take the console down, so it cannot be linked to a client project.';
 
 const isOwner = (staff: StaffActor) => staff.role === 'owner';
-const guarded = (domain: string) => isProtectedDomain(domain, protectedDomains());
 const UNPAID = ['sent', 'part_paid', 'overdue'] as const;
 
 /** Which parts of a website or app stopping reaches: every part but a database. */
@@ -73,7 +67,7 @@ const INVOICE = {
 
 /** What a part's platform said, in a sentence for staff. */
 function platformSentence(platform: AppPlatform, result: { problem: ProviderProblem; detail?: string }): string {
-  return platform === 'vercel' ? vercelProblemSentence(result) : problemSentence(result);
+  return platform === 'vercel' ? vercelProblemSentence(result) : 'That platform is not connected yet, so nothing was changed.';
 }
 
 /**
@@ -108,17 +102,6 @@ export async function stopFacts(serviceId: string, now = new Date()) {
       projectId: true,
       lineItemId: true,
       project: { select: { name: true, slug: true, deletedAt: true } },
-      hostingAccount: {
-        select: {
-          id: true,
-          server: true,
-          username: true,
-          domain: true,
-          status: true,
-          suspendedAt: true,
-          suspendedReason: true,
-        },
-      },
       hostedApps: {
         where: STOPPABLE,
         orderBy: { createdAt: 'asc' },
@@ -137,9 +120,8 @@ export async function stopFacts(serviceId: string, now = new Date()) {
     },
   });
   if (!row) return null;
-  const account = row.hostingAccount;
   const isApp = row.kind === 'website' || row.kind === 'app';
-  const behind: 'account' | 'app' | null = account ? 'account' : isApp ? 'app' : null;
+  const behind: 'app' | null = isApp ? 'app' : null;
   const parts = isApp ? row.hostedApps : [];
 
   const counting = behind ? countingInvoices({ ...row, isApp }) : null;
@@ -159,33 +141,16 @@ export async function stopFacts(serviceId: string, now = new Date()) {
 
   // A website or app is stopped while any part is: the earliest stop is when.
   const stoppedParts = parts.filter((part) => part.status === 'stopped');
-  const stoppedAt =
-    behind === 'account'
-      ? account?.status === 'suspended'
-        ? account.suspendedAt
-        : null
-      : stoppedParts.reduce<Date | null>(
-          (first, part) => (part.stoppedAt && (!first || part.stoppedAt < first) ? part.stoppedAt : first),
-          null,
-        );
-  const stopped = behind === 'account' ? account?.status === 'suspended' : stoppedParts.length > 0;
-  const stoppedReason =
-    behind === 'account' ? (account?.suspendedReason ?? null) : (stoppedParts.find((part) => part.stoppedReason)?.stoppedReason ?? null);
+  const stoppedAt = stoppedParts.reduce<Date | null>(
+    (first, part) => (part.stoppedAt && (!first || part.stoppedAt < first) ? part.stoppedAt : first),
+    null,
+  );
+  const stopped = stoppedParts.length > 0;
+  const stoppedReason = stoppedParts.find((part) => part.stoppedReason)?.stoppedReason ?? null;
 
   const notice = await suspensionNotice();
   let standing: PauseStanding;
-  if (behind === 'account') {
-    if (account!.status === 'suspended') {
-      standing = suspendStanding({ hasAccount: true, suspendedAt: account!.suspendedAt ?? now, invoices, now, notice });
-      if (!account!.suspendedAt) standing = { allowed: false, reason: 'The account is suspended.' };
-    } else if (account!.status !== 'active') {
-      standing = { allowed: false, reason: NOT_ACTIVE };
-    } else if (!row.lineItemId) {
-      standing = { allowed: false, reason: NO_FEE };
-    } else {
-      standing = suspendStanding({ hasAccount: true, suspendedAt: null, invoices, now, notice });
-    }
-  } else if (behind === 'app') {
+  if (behind === 'app') {
     // The words a site on Vercel has always been refused in.
     standing = pauseStanding({
       linked: parts.length > 0,
@@ -213,7 +178,6 @@ export async function stopFacts(serviceId: string, now = new Date()) {
     service: { id: row.id, label: row.label, kind: row.kind, clientId: row.clientId, projectId: row.projectId },
     project: row.project && !row.project.deletedAt ? { name: row.project.name, slug: row.project.slug } : null,
     behind,
-    account,
     parts,
     stopped,
     stoppedAt,
@@ -227,24 +191,9 @@ export async function stopFacts(serviceId: string, now = new Date()) {
 
 export type StopFacts = NonNullable<Awaited<ReturnType<typeof stopFacts>>>;
 
-// ── Each kind's own business ────────────────────────────────────────────────
+// ── Asking a platform ───────────────────────────────────────────────────────
 
 type Asked = { ok: true } | { ok: false; problem: ProviderProblem; detail?: string };
-
-/**
- * Asks the hosting server to suspend or resume. When no answer comes, the
- * account is read once to see whether it changed after all.
- */
-async function askServer(account: { server: string; username: string }, suspended: boolean, reason?: string): Promise<Asked> {
-  const provider = hostingProvider(account.server);
-  const asked = await provider.setSuspended(account.username, suspended, reason);
-  if (asked.ok) return { ok: true };
-  if (asked.problem === 'unreachable') {
-    const there = await provider.getAccount(account.username);
-    if (there.ok && there.value.suspended === suspended) return { ok: true };
-  }
-  return asked;
-}
 
 /** Asks a part's platform to stop or start it. The transport reads back once when no answer comes. */
 async function askPlatform(part: { platform: AppPlatform; account: string; externalId: string }, stopped: boolean): Promise<Asked> {
@@ -268,40 +217,8 @@ export async function stopService(input: { staff: StaffActor; serviceId: string 
   if (!isOwner(input.staff)) return { ok: false, message: OWNERS_ONLY };
   const facts = await stopFacts(input.serviceId);
   if (!facts) return { ok: false, message: GONE };
-  if (facts.behind === 'account') return stopAccount(input.staff, facts);
   if (facts.behind === 'app') return stopApp(input.staff, facts);
   return { ok: false, message: NOTHING_BEHIND };
-}
-
-async function stopAccount(staff: StaffActor, facts: StopFacts): Promise<StopResult> {
-  const { standing, service } = facts;
-  const account = facts.account!;
-  if (guarded(account.domain)) return { ok: false, message: PROTECTED_DOMAIN };
-  if (!standing.allowed) return { ok: false, message: standing.reason };
-
-  // Claimed first, in one statement, so two presses suspend and record it once.
-  const suspendedAt = new Date();
-  const reason = `Unpaid invoice ${standing.invoice.number}`;
-  const claimed = await db.hostingAccount.updateMany({
-    where: { id: account.id, status: 'active', suspendedAt: null },
-    data: { status: 'suspended', suspendedAt, suspendedReason: reason },
-  });
-  if (claimed.count !== 1) return { ok: false, message: 'It was suspended a moment ago. Reload to see it.' };
-
-  const asked = await askServer(account, true, reason);
-  if (!asked.ok) {
-    await db.hostingAccount.updateMany({
-      where: { id: account.id, status: 'suspended', suspendedAt },
-      data: { status: 'active', suspendedAt: null, suspendedReason: null },
-    });
-    const sentence = problemSentence(asked);
-    await failed(staff, service, 'stop', sentence);
-    return { ok: false, message: sentence };
-  }
-
-  await stoppedLine(staff, facts, standing);
-  await tellMainContact(facts, 'stopped', standing.invoice.number);
-  return { ok: true, message: 'Suspended. The website and its mail are stopped, and the main contact has been told.' };
 }
 
 async function stopApp(staff: StaffActor, facts: StopFacts): Promise<StopResult> {
@@ -408,37 +325,8 @@ export async function resumeService(input: { staff: StaffActor; serviceId: strin
   if (!isOwner(input.staff)) return { ok: false, message: OWNERS_ONLY };
   const facts = await stopFacts(input.serviceId);
   if (!facts) return { ok: false, message: GONE };
-  if (facts.behind === 'account') return resumeAccount(input.staff, facts);
   if (facts.behind === 'app') return resumeApp(input.staff, facts);
   return { ok: false, message: NOTHING_BEHIND };
-}
-
-async function resumeAccount(staff: StaffActor, facts: StopFacts): Promise<StopResult> {
-  const { service } = facts;
-  const account = facts.account!;
-  if (guarded(account.domain)) return { ok: false, message: PROTECTED_DOMAIN };
-  if (account.status !== 'suspended') return { ok: false, message: 'The account is not suspended.' };
-
-  const claimed = await db.hostingAccount.updateMany({
-    where: { id: account.id, status: 'suspended' },
-    data: { status: 'active', suspendedAt: null, suspendedReason: null },
-  });
-  if (claimed.count !== 1) return { ok: false, message: 'It was resumed a moment ago. Reload to see it.' };
-
-  const asked = await askServer(account, false);
-  if (!asked.ok) {
-    await db.hostingAccount.updateMany({
-      where: { id: account.id, status: 'active', suspendedAt: null },
-      data: { status: 'suspended', suspendedAt: account.suspendedAt, suspendedReason: account.suspendedReason },
-    });
-    const sentence = problemSentence(asked);
-    await failed(staff, service, 'resume', sentence);
-    return { ok: false, message: sentence };
-  }
-
-  await resumedLine(staff, facts);
-  await tellMainContact(facts, 'resumed', null);
-  return { ok: true, message: 'Resumed. The website and its mail are working again, and the main contact has been told.' };
 }
 
 async function resumeApp(staff: StaffActor, facts: StopFacts): Promise<StopResult> {
@@ -504,8 +392,7 @@ async function resumedLine(staff: StaffActor, facts: StopFacts) {
 /**
  * The main contact hears once when their service is stopped and once when
  * it is back. A send that fails is logged by the mailer and does not undo
- * what was done. An account keeps the email it has always had; a website or
- * app gets its own, which names neither a platform nor anything of its.
+ * what was done. The email names neither a platform nor anything of its.
  */
 async function tellMainContact(facts: StopFacts, change: 'stopped' | 'resumed', invoiceNumber: string | null): Promise<void> {
   try {
@@ -524,18 +411,6 @@ async function tellMainContact(facts: StopFacts, change: 'stopped' | 'resumed', 
     const path = invoice ? `/portal/invoices/${encodeURIComponent(invoice.number)}` : `/portal/services/${facts.service.id}`;
     const url = `${consoleEnv.portalOrigin}${portalHref(path)}`;
 
-    if (facts.behind === 'account') {
-      const domain = facts.account!.domain;
-      await sendConsoleEmail({
-        to: main.email,
-        subject: change === 'stopped' ? `The hosting for ${domain} is suspended` : `The hosting for ${domain} is working again`,
-        html: hostingSuspensionEmail({ name: main.name, domain, change: change === 'stopped' ? 'suspended' : 'resumed', invoice, url }),
-        template: change === 'stopped' ? 'hosting_account_suspended' : 'hosting_account_resumed',
-        entityType: 'ManagedService',
-        entityId: facts.service.id,
-      });
-      return;
-    }
     const site = facts.service.label;
     await sendConsoleEmail({
       to: main.email,
@@ -564,7 +439,6 @@ function countedBy(invoice: { clientId: string; projectId: string | null; feeIds
 
 /**
  * What would be stopped for an invoice, each as a phrase for the client: the
- * active accounts its fees bill, never on a protected domain, and the
  * websites and apps it counts for while they are running. Empty when nothing
  * would be, and then no reminder is ever sent about it.
  */
@@ -580,27 +454,16 @@ export async function stopsFor(invoice: {
       AND: [
         where,
         {
-          OR: [
-            { lineItemId: { in: feeIds }, hostingAccount: { status: 'active' } },
-            { kind: { in: ['website', 'app'] }, hostedApps: { some: { ...STOPPABLE, status: 'active' } }, NOT: { hostedApps: { some: { status: 'stopped' } } } },
-          ],
+          kind: { in: ['website', 'app'] },
+          hostedApps: { some: { ...STOPPABLE, status: 'active' } },
+          NOT: { hostedApps: { some: { status: 'stopped' } } },
         },
       ],
     },
     orderBy: { createdAt: 'asc' },
-    select: { label: true, kind: true, hostingAccount: { select: { domain: true } } },
+    select: { label: true, kind: true },
   });
-  const guardedList = protectedDomains();
-  const domains = services.flatMap((service) => (service.hostingAccount ? [service.hostingAccount.domain] : []));
-  const stops = [...new Set(domains)]
-    .filter((domain) => !isProtectedDomain(domain, guardedList))
-    .map((domain) => `the website and email for ${domain}`);
-  for (const service of services) {
-    if (!service.hostingAccount && (service.kind === 'website' || service.kind === 'app')) {
-      stops.push(`the ${service.kind === 'app' ? 'app' : 'website'} for ${service.label}`);
-    }
-  }
-  return [...new Set(stops)];
+  return [...new Set(services.map((service) => `the ${service.kind === 'app' ? 'app' : 'website'} for ${service.label}`))];
 }
 
 /**
@@ -618,12 +481,7 @@ export async function stoppedFor(invoiceNumber: string): Promise<StopFacts[]> {
     where: {
       AND: [
         countedBy({ clientId: invoice.clientId, projectId: invoice.projectId, feeIds }),
-        {
-          OR: [
-            { lineItemId: { in: feeIds }, hostingAccount: { status: 'suspended' } },
-            { kind: { in: ['website', 'app'] }, hostedApps: { some: { status: 'stopped' } } },
-          ],
-        },
+        { kind: { in: ['website', 'app'] }, hostedApps: { some: { status: 'stopped' } } },
       ],
     },
     orderBy: { createdAt: 'asc' },

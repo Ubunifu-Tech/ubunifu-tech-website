@@ -128,35 +128,6 @@ export async function allow(
 }
 
 /**
- * The same count as allow(), for what can destroy or reveal: a client
- * resetting a mailbox password, removing a mailbox, opening cPanel. Here a
- * count that cannot be read refuses, and so does a missing key. Locking a
- * client out of those for a minute while the database recovers is far
- * cheaper than letting a stolen session through unlimited.
- */
-export async function allowOrRefuse(
-  bucket: string,
-  key: string | null | undefined,
-  { limit, windowMinutes }: { limit: number; windowMinutes: number },
-): Promise<boolean> {
-  if (!key) return false;
-  try {
-    const keyHash = createHash('sha256')
-      .update(`${consoleEnv.sessionSecret}:${bucket}:${key.toLowerCase()}`)
-      .digest('hex');
-    await db.rateLimitHit.create({ data: { bucket, keyHash } });
-    const since = new Date(Date.now() - windowMinutes * 60_000);
-    const recent = await db.rateLimitHit.count({
-      where: { bucket, keyHash, createdAt: { gte: since } },
-    });
-    return recent <= limit;
-  } catch (error) {
-    console.error(`[rate-limit] ${bucket} could not be checked, so it was refused`, error);
-    return false;
-  }
-}
-
-/**
  * How many "we have your message" replies the website sends in a day, from
  * the contact form and the chat together. Resend's free plan stops at 100
  * emails a day for everything, invoices and sign-in links included, so the

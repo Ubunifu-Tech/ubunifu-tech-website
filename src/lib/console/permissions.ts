@@ -65,7 +65,7 @@ export const PERMISSIONS = [
     key: 'services',
     label: 'Hosting and email',
     description:
-      'See clients\' hosting, email and domains, create accounts, manage mailboxes and open a client\'s cPanel. Suspending and removing an account stay with owners.',
+      'See clients\' hosting, email, websites and domains, record what they bought, link websites and change a domain\'s DNS records. Stopping a website and removing a service stay with owners.',
   },
 ] as const;
 

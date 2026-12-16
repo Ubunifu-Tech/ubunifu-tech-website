@@ -51,7 +51,6 @@ export async function createDomainService(
         provider: registrar,
         registrant,
         autoRenew: input.autoRenew,
-        selfService: input.selfService,
         renewsAt: expires ?? checked.fee?.nextDueAt ?? null,
       },
       select: { id: true },

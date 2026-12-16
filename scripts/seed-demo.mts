@@ -1,8 +1,8 @@
 /**
  * Fills a laptop's database with enough to judge a screen by: five clients
  * with projects at different stages, invoices in every state, payments and
- * receipts, requests, fees that renew, and, against the stand-in hosting
- * server, two hosting accounts and three domains. A screen cannot be judged
+ * receipts, requests, fees that renew, two services bought in the
+ * storefront and three domains. A screen cannot be judged
  * empty, and an empty one is judged with the plain seed instead.
  *
  * For a laptop only. It refuses a database that is not on this computer, and
@@ -38,8 +38,6 @@ requireFromHere.cache[serverOnly] = new (requireFromHere('node:module').Module)(
 requireFromHere.cache[serverOnly]!.filename = serverOnly;
 requireFromHere.cache[serverOnly]!.loaded = true;
 requireFromHere.cache[serverOnly]!.exports = {};
-const { createFakeWhm, FAKE_HOST } = await import('../src/lib/console/integrations/fake-whm');
-const { createWhm } = await import('../src/lib/console/integrations/whm');
 const { businessYear, nextInSequence } = await import('../src/lib/console/sequence');
 const { PrismaPg } = await import('@prisma/adapter-pg');
 const { databaseTarget } = await import('../src/lib/db-connection');
@@ -82,8 +80,8 @@ type DemoClient = {
   contact: { name: string; email: string; role: string };
   projects: { name: string; slug: string; status: ProjectStatus; line: 'web' | 'hosting' | 'branding' | 'data'; summary: string; start: number; target: number; fees: Fee[]; bills: Bill[] }[];
   requests: Request[];
-  /** A hosting or email account on the stand-in, by its cPanel username. */
-  hosting?: { username: string; kind: 'hosting' | 'email'; label: string; fee: string; selfService: boolean };
+  /** Hosting or email they bought in the storefront, recorded here. */
+  hosting?: { domain: string; kind: 'hosting' | 'email'; product: string; fee: string };
   domain?: { name: string; renewsIn: number; registrar: string; autoRenew: boolean; fee?: string };
 };
 
@@ -120,7 +118,7 @@ const CLIENTS: DemoClient[] = [
         daysAgo: 4,
       },
     ],
-    hosting: { username: 'mwangaba', kind: 'hosting', label: 'Hosting and business email', fee: 'Hosting and business email', selfService: true },
+    hosting: { domain: 'mwangabakery.example', kind: 'hosting', product: 'Web Hosting Starter', fee: 'Hosting and business email' },
   },
   {
     slug: 'demo-pwani-lodge',
@@ -153,7 +151,7 @@ const CLIENTS: DemoClient[] = [
         daysAgo: 1,
       },
     ],
-    hosting: { username: 'pwanilod', kind: 'email', label: 'Business email', fee: 'Business email', selfService: false },
+    hosting: { domain: 'pwanilodge.example', kind: 'email', product: 'Professional Email, 3 mailboxes', fee: 'Business email' },
     domain: { name: 'pwanilodge.example', renewsIn: -6, registrar: 'TzRegistrar', autoRenew: false },
   },
   {
@@ -253,14 +251,6 @@ async function main() {
     console.error('Run npm run db:seed first: the demo projects are led by its owner.');
     process.exit(1);
   }
-
-  // The stand-in's accounts, read through the same code a real server is.
-  const whm = createWhm(
-    { host: FAKE_HOST, port: 2087, username: 'ubunifu', token: 'stand-in' },
-    createFakeWhm(),
-  );
-  const accounts = await whm.listAccounts();
-  if (!accounts.ok) throw new Error(`The stand-in did not answer: ${accounts.problem}`);
 
   // Starting afresh: what blocks removing a client goes first.
   const slugs = CLIENTS.map((client) => client.slug);
@@ -390,36 +380,18 @@ async function main() {
       }
 
       if (demo.hosting && fees.has(demo.hosting.fee)) {
-        const account = accounts.value.find((candidate) => candidate.username === demo.hosting!.username);
-        const usage = account ? await whm.usage(account.username) : null;
-        const service = await db.managedService.create({
+        await db.managedService.create({
           data: {
             clientId: client.id,
             projectId: project.id,
             lineItemId: fees.get(demo.hosting.fee)!.id,
             kind: demo.hosting.kind,
-            label: demo.hosting.label,
-            identifier: account?.domain ?? null,
-            provider: 'Stand-in server',
-            selfService: demo.hosting.selfService,
-            startsAt: account?.createdAt ?? day(-200),
+            label: demo.hosting.domain,
+            identifier: demo.hosting.domain,
+            provider: 'storefront',
+            notes: demo.hosting.product,
+            startsAt: day(-200),
             renewsAt: day(plan.fees.find((fee) => fee.label === demo.hosting!.fee)?.nextDue ?? 300),
-          },
-        });
-        await db.hostingAccount.create({
-          data: {
-            clientId: client.id,
-            managedServiceId: service.id,
-            username: demo.hosting.username,
-            domain: account?.domain ?? `${demo.hosting.username}.example`,
-            plan: account?.plan ?? null,
-            status: account ? 'active' : 'failed',
-            lastError: account ? null : 'The stand-in has no such account. Delete .next/fake-whm.json and seed again.',
-            diskUsedMb: account?.diskUsedMb === null || !account ? null : Math.round(account.diskUsedMb),
-            diskLimitMb: account?.diskLimitMb === null || !account ? null : Math.round(account.diskLimitMb),
-            mailboxCount: usage?.ok ? usage.value.mailboxes : null,
-            mailboxLimit: usage?.ok ? usage.value.mailboxLimit : null,
-            syncedAt: account ? new Date() : null,
           },
         });
         hosting += 1;
@@ -494,11 +466,8 @@ async function main() {
   console.log('Demo data seeded');
   console.log(`  clients            ${CLIENTS.length} (${CLIENTS.map((client) => client.name).join(', ')})`);
   console.log(`  invoices           ${invoices}, one or more in every state`);
-  console.log(`  hosting accounts   ${hosting}, on the stand-in`);
+  console.log(`  storefront         ${hosting} bought there`);
   console.log(`  domains            ${domains}`);
-  if ((process.env.WHM_HOST ?? '').trim() !== 'fake') {
-    console.log('  WHM_HOST is not "fake", so the console will not read these accounts. Set it in .env to see them.');
-  }
 }
 
 main()

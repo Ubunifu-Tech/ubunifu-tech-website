@@ -3,8 +3,8 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 /**
- * A stand-in for Vercel's API, for a laptop and for the checks. Like
- * fake-whm.ts it stands in for fetch, not for the client: it answers each
+ * A stand-in for Vercel's API, for a laptop and for the checks. It
+ * stands in for fetch, not for the client: it answers each
  * call integrations/vercel.ts makes in the shapes Vercel's REST reference
  * gives (research, section 9.4), so the code that reads a real answer is the
  * code that runs. It knows only the calls vercel.ts makes: find a project,
@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path';
  * before the dev server restarted is still paused after. Delete the file to
  * start again.
  *
- * FAKE_VERCEL_FAULT makes it misbehave, as FAKE_WHM_FAULT does:
+ * FAKE_VERCEL_FAULT makes it misbehave:
  * `unreachable` (no answer at all), `refused` (the token is turned away with
  * a 403), `slow` (every answer takes eight seconds). Several can be given,
  * separated by commas.

@@ -6,6 +6,12 @@ portal, with staff running everything from the console. It is written to be
 implemented phase by phase, one pull request per phase. Section 12, added the
 same day, extends it to websites and apps deployed on Vercel and Railway.
 
+**Read section 14 first.** On 16 December 2026 the owner decided against a
+hosting server of our own, and the code sections 1 to 11 describe was
+removed. They are kept as the record of what was built and why; sections 12
+(Vercel and Railway), 13 (the storefront and the registrar) and 14 are what
+stands.
+
 Read this with [`README.md`](../README.md), which owns the conventions the code
 already follows, and [`HOSTING_SERVICES_RESEARCH.md`](HOSTING_SERVICES_RESEARCH.md),
 which holds the provider, pricing and design research this plan rests on.
@@ -1857,8 +1863,8 @@ never a client's:
 ## 13. No server of our own, for now (16 December 2026)
 
 The owner's decision, after reading what the suppliers offer: a server is
-too much to look after long term. Sections 1 to 11 stay as written and as
-built; they are switched off, not removed, and return when `WHM_HOST` is set.
+too much to look after long term. Sections 1 to 11 stay as written. Their
+code was first switched off, then removed the same day (section 14).
 
 | Decision | Why |
 |---|---|
@@ -1868,9 +1874,8 @@ built; they are switched off, not removed, and return when `WHM_HOST` is set.
 | The console keeps clients, projects, billing, and websites and apps on Vercel and Railway | Section 12 is unchanged. |
 | The storefront opens in a new tab | It refuses to be shown inside another site's page. |
 
-What was built for it: the switch on `hostingConnection()`, the storefront
-address in Settings, storefront services recorded by hand with a renewal
-date, and the link in the portal. The README section "The storefront, and no
+What was built for it: the storefront address in Settings, storefront
+services recorded by hand with a renewal date, and the link in the portal. The README section "The storefront, and no
 server of our own" describes the code.
 
 What was found about the suppliers (prices as read on 16 December 2026):
@@ -1915,3 +1920,28 @@ Not yet known, to settle against the real API before step 2: whether a name
 can be registered in the client's own name. The guide says the registrant
 comes from the account's profile; the contract also takes a registrant in
 the quote. `GODADDY_ENV="ote"` is where to try it.
+
+## 14. The hosting server's code removed (16 December 2026)
+
+The owner asked for the switched-off server support to go for good, so that
+nothing unused is left to read, test or keep safe.
+
+| Removed | Kept |
+|---|---|
+| The WHM connection and its stand-in, and every `WHM_*` setting | The storefront address, storefront services, and the link in the portal |
+| Creating, linking, suspending and removing a cPanel account; Change plan; Open cPanel | Domains we track, and the registrar connection (section 13.1) |
+| Mailboxes, in the console and in the portal, and the emails about them | Websites on Vercel: link, stop for an unpaid invoice, resume, unlink |
+| The portal's self-service: the switch on a service, "Manages email" on the Team page, the portal password asked again | The notice period and overdue reminders (Settings, Hosting) |
+| The daily read of the server | The daily run, which now emails the team what is renewing, and the reminders |
+| Settings, Hosting: connection, Test connection, plans, limits, mail names | Removing a service from our record, by an owner (`services/removal.ts`) |
+
+What did not change: the database. `HostingAccount`, `ManagedService.selfService`,
+`ClientContact.canManageServices`, `Session.reauthAt` and the hosting limits
+on `OrgSettings` stay in the schema, unread, because migrations only add.
+No row of `HostingAccount` was ever made in production.
+
+`WHM_PROTECTED_DOMAINS` is now `PROTECTED_DOMAINS`. It was never set in
+production, where the default (`ubunifutech.com`) applies.
+
+If a server of our own is wanted again, this plan's sections 1 to 11 and the
+repository's history before this change are where to start.

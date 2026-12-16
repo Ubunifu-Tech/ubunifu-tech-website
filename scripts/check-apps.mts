@@ -462,7 +462,7 @@ async function serviceCases(url: string) {
 
     // ── Linking and unlinking: the services permission, not the owner.
     const link = (staff: typeof owner, vercelProject: string, projectId = '') =>
-      apps.linkWebsite({ staff, clientId: 'mv_client', selfService: false, lineItemId: '', projectId, vercelProject });
+      apps.linkWebsite({ staff, clientId: 'mv_client', lineItemId: '', projectId, vercelProject });
     expect('link: not by a member without the services permission', await said(link(member, 'prj_fakeMwangaSite0001')), NO_PERMISSION);
     expect('link: the list for linking is not theirs either', (await apps.unlinkedProjects(member)).ok, false);
     const offered = await apps.unlinkedProjects(admin);
@@ -516,11 +516,11 @@ async function serviceCases(url: string) {
     await db.client.create({ data: { id: 'mv_other', name: 'Other Client', slug: 'mv-other' } });
     const ours = await session('mv_client', true, main.email!);
     const theirs = await session('mv_other', true, 'other@check-apps.example');
-    expect('portal: another client’s website is not found', await clientSide.clientServiceDetail(theirs, liveId), null);
+    expect('portal: another client’s website is not found', await clientSide.clientServiceDetail(theirs.contact, liveId), null);
     expect('portal: nor in their list', (await clientSide.clientServiceList(theirs.contact)).length, 0);
     const nonameId = await serviceOf('mv_noname');
     await overdue('mv_noname', { number: 'INV-2026-014', notices: [dayAgo(10)] });
-    const stoppedView = await clientSide.clientServiceDetail(ours, nonameId);
+    const stoppedView = await clientSide.clientServiceDetail(ours.contact, nonameId);
     expect('portal: a stopped website says when, why, and what brings it back', [stoppedView?.state.word, stoppedView?.website?.stopped, stoppedView?.invoice?.number], [
       'Stopped',
       'Stopped on 5 Dec 2026 because invoice INV-2026-014 is unpaid. Nothing has been deleted. It comes back once the payment is recorded.',
@@ -528,11 +528,11 @@ async function serviceCases(url: string) {
     ]);
     expect('portal: Home tells the client, with the invoice', (await clientSide.clientServiceNeeds(ours.contact, await clientSide.clientServiceList(ours.contact))).filter((need) => need.key === `service-${nonameId}`).map((need) => [need.title, need.href]), [['Old shop is stopped', '/invoices/INV-2026-014']]);
     await db.hostedApp.updateMany({ where: { managedServiceId: liveId }, data: { address: 'https://bakery-live.vercel.app', lastDeployAt: new Date('2026-12-10T09:00:00Z') } });
-    expect('portal: an address on the platform’s own domain is not shown; the day of the last update is', [(await clientSide.clientServiceDetail(ours, liveId))?.website], [{ address: null, lastUpdated: '2026-12-10T09:00:00.000Z', stopped: null }].map((website) => ({ ...website, lastUpdated: new Date(website.lastUpdated) })));
+    expect('portal: an address on the platform’s own domain is not shown; the day of the last update is', [(await clientSide.clientServiceDetail(ours.contact, liveId))?.website], [{ address: null, lastUpdated: '2026-12-10T09:00:00.000Z', stopped: null }].map((website) => ({ ...website, lastUpdated: new Date(website.lastUpdated) })));
     const portalAnswers = JSON.stringify([
       await clientSide.clientServiceList(ours.contact),
-      await clientSide.clientServiceDetail(ours, liveId),
-      await clientSide.clientServiceDetail(ours, pausedId),
+      await clientSide.clientServiceDetail(ours.contact, liveId),
+      await clientSide.clientServiceDetail(ours.contact, pausedId),
       stoppedView,
     ]);
     expect('portal: the website is in the client’s list', (await clientSide.clientServiceList(ours.contact)).some((row) => row.id === liveId), true);

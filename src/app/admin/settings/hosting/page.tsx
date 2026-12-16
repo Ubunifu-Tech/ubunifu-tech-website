@@ -6,6 +6,10 @@ import { hostingLimits, remindersOn, serverPlans, suspensionNotice } from '@/lib
 import { SUSPEND_BOUNDS, suspendNoticeWords } from '@/lib/console/hosting-rules';
 import { formatMegabytes, NEEDED_PRIVILEGES } from '@/lib/console/service-rules';
 import { ownVercelProjectId, vercelConnection } from '@/lib/console/integrations/vercel';
+import { godaddyConnection, REGISTRAR_STATUS_LABEL } from '@/lib/console/integrations/godaddy';
+import { registrarAccount } from '@/lib/console/services/registrar';
+import { formatShortDate } from '@/lib/console/money';
+import Link from 'next/link';
 import { SettingsTabs } from '../SettingsTabs';
 import { storefrontUrl } from '@/lib/console/services/storefront';
 import { ConnectionPanel, LimitsForm, NoticeForm, StorefrontForm } from './HostingForms';
@@ -245,6 +249,10 @@ export default async function HostingSettingsPage() {
           </div>
         </div>
         )}
+        <Suspense fallback={<RegistrarFrame message="Asking the registrar…" />}>
+          <Registrar />
+        </Suspense>
+
         <div className={table.frame}>
           <div className={table.toolbar}>
             <div className={table.toolbarText}>
@@ -287,6 +295,107 @@ export default async function HostingSettingsPage() {
         </div>
       </div>
     </main>
+  );
+}
+
+const REGISTRAR_FAULT_WORDS: Record<string, string> = {
+  unreachable: 'not answering',
+  refused: 'turning the token away',
+  no_scope: 'refusing every change',
+  busy: 'saying it is too busy',
+  slow: 'answering slowly',
+};
+
+function RegistrarFrame({ state, count, message, children }: { state?: string; count?: string; message?: string; children?: React.ReactNode }) {
+  return (
+    <div className={table.frame}>
+      <div className={table.toolbar}>
+        <div className={table.toolbarText}>
+          <h2 className={table.title}>The domain registrar</h2>
+          {count && <span className={table.count}>{count}</span>}
+        </div>
+      </div>
+      <div className={styles.frameForm}>
+        {state && <p className={styles.note}>{state}</p>}
+        {message && <p className={styles.note}>{message}</p>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Our account at the registrar, read as the page loads: every domain in it,
+ * and the service that records each. Nothing is changed by looking.
+ */
+async function Registrar() {
+  const staff = await requireStaffRole('owner');
+  const connection = godaddyConnection();
+  if (connection.kind === 'none') {
+    return (
+      <RegistrarFrame
+        state="Not connected."
+        message="To see clients’ domains and change their DNS records from the console, make a personal access token at developer.godaddy.com on the account that holds the domains, with the scopes domains.domain:read and domains.dns:update and no others, set it as GODADDY_ACCESS_TOKEN in Vercel for Production, and redeploy."
+      />
+    );
+  }
+  if (connection.kind === 'fake_refused') {
+    return <RegistrarFrame state="Not connected." message="GODADDY_ACCESS_TOKEN is set to the stand-in, which is never used in production." />;
+  }
+  const state =
+    connection.kind === 'fake'
+      ? `Connected to the stand-in, not a real registrar${
+          connection.faults.length > 0 ? `, which is ${connection.faults.map((fault) => REGISTRAR_FAULT_WORDS[fault]).join(' and ')}` : ''
+        }.`
+      : connection.test
+        ? 'Connected to the registrar’s test environment, where nothing is real.'
+        : 'Connected with GODADDY_ACCESS_TOKEN. The console reads domains and changes DNS records, and nothing else.';
+  const account = await registrarAccount(staff);
+  if (!account.ok) return <RegistrarFrame state={state} message={account.message} />;
+  if (account.domains.length === 0) {
+    return <RegistrarFrame state={state} message="The account holds no domains yet." />;
+  }
+  return (
+    <RegistrarFrame state={state} count={`${account.domains.length} ${account.domains.length === 1 ? 'domain' : 'domains'}`}>
+      <div className={table.scroll}>
+        <table className={`${table.table} ${table.compact} ${hosting.fits}`}>
+          <thead>
+            <tr>
+              <th className={table.th} scope="col">Domain</th>
+              <th className={`${table.th} ${table.deskOnly}`} scope="col">Status</th>
+              <th className={table.th} scope="col">Expires</th>
+              <th className={`${table.th} ${table.deskOnly}`} scope="col">Renews by itself</th>
+              <th className={table.th} scope="col">Service</th>
+            </tr>
+          </thead>
+          <tbody>
+            {account.domains.map((domain) => (
+              <tr key={domain.domain} className={table.tr}>
+                <td className={`${table.td} ${table.primary}`}>
+                  {domain.domain}
+                  <span className={`${table.sub} ${table.phoneOnly}`}>
+                    {REGISTRAR_STATUS_LABEL[domain.status] ?? domain.status}
+                    {domain.autoRenew ? ', renews by itself' : ''}
+                  </span>
+                </td>
+                <td className={`${table.td} ${table.deskOnly}`}>{REGISTRAR_STATUS_LABEL[domain.status] ?? domain.status}</td>
+                <td className={`${table.td} ${table.nowrap}`}>{domain.expiresAt ? formatShortDate(domain.expiresAt) : 'Not given'}</td>
+                <td className={`${table.td} ${table.deskOnly}`}>{domain.autoRenew ? 'Yes' : 'No'}</td>
+                <td className={table.td}>
+                  {domain.serviceId ? (
+                    <Link href={`/services/${domain.serviceId}`} className={styles.inlineLink}>
+                      {domain.client}
+                    </Link>
+                  ) : (
+                    <span className={table.muted}>None yet</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </RegistrarFrame>
   );
 }
 

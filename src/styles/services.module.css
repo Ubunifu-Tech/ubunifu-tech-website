@@ -177,3 +177,10 @@
   padding: 0.25rem 0.625rem;
   font-size: var(--font-size-small);
 }
+
+/* A long value with no spaces, such as a TXT record: broken wherever it has
+   to be, so the table never runs wider than the page. */
+.breakAnywhere {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}

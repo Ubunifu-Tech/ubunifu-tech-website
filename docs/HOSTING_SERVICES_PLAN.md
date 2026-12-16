@@ -1890,3 +1890,28 @@ What was found about the suppliers (prices as read on 16 December 2026):
 
 Open: whether a name bought through the API can be registered in the
 client's own name, and which registrar carries .tz.
+
+### 13.1 The registrar connection
+
+Built in this order, each its own pull request, behind a stand-in as the
+earlier phases were:
+
+1. **Domains and DNS, reading and records.** Done: the account's domains,
+   a domain's standing, and its DNS records added, changed and removed.
+   Nothing that spends money.
+2. **Finding and buying a name.** Search, a quote, and a registration an
+   owner confirms with the price in front of them. GoDaddy charges the card
+   on our account and the purchase cannot be undone; it also wants the real
+   moment a person agreed to its terms, so the confirmation is a person's
+   click and never automatic. Renewals and auto-renew go with it.
+3. **Email.** Plans and mailboxes on domains the account holds.
+
+What the first real connection needs from the owner: a GoDaddy account for
+client domains with a card and contact details on file, holding at least
+one domain (GoDaddy refuses management calls on an empty account), and a
+personal access token with `domains.domain:read` and `domains.dns:update`.
+
+Not yet known, to settle against the real API before step 2: whether a name
+can be registered in the client's own name. The guide says the registrant
+comes from the account's profile; the contract also takes a registrant in
+the quote. `GODADDY_ENV="ote"` is where to try it.

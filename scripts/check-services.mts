@@ -1639,7 +1639,7 @@ function walk(folder: string): string[] {
 {
   const assistant = walk('src/lib/console/staff-agent');
   expect('assistant: its files were found', assistant.length >= 10, true);
-  const banned = /from ['"](@\/lib\/console\/|\.\.?\/(\.\.\/)*)(integrations(\/[\w-]+)?|services\/(mailboxes|managed-services|accounts|domains|hosting-server|client-services|client-mailboxes|mailbox-notice|hosting-suspension|service-stop|apps|hosting-sync|overdue-reminders)|service-rules)['"]/;
+  const banned = /from ['"](@\/lib\/console\/|\.\.?\/(\.\.\/)*)(integrations(\/[\w-]+)?|services\/(mailboxes|managed-services|accounts|domains|hosting-server|client-services|client-mailboxes|mailbox-notice|hosting-suspension|service-stop|apps|hosting-sync|overdue-reminders|registrar|storefront)|service-rules)['"]/;
   expect(
     'assistant: no file imports the server connection or the services that use it',
     assistant.filter((file) => banned.test(readFileSync(file, 'utf8'))).map((file) => file),
@@ -1658,7 +1658,7 @@ function walk(folder: string): string[] {
     'src/app/api/portal/assistant/route.ts',
   ];
   const forbidden = (file: string) =>
-    /^src\/lib\/console\/(integrations\/|services\/(mailboxes|managed-services|accounts|domains|hosting-server|client-services|client-mailboxes|mailbox-notice|hosting-suspension|service-stop|apps|hosting-sync|overdue-reminders)\.ts$|service-rules\.ts$)|^src\/components\/services\/|^src\/app\/(admin|portal)\/services\/|^src\/app\/api\/cron\//.test(file);
+    /^src\/lib\/console\/(integrations\/|services\/(mailboxes|managed-services|accounts|domains|hosting-server|client-services|client-mailboxes|mailbox-notice|hosting-suspension|service-stop|apps|hosting-sync|overdue-reminders|registrar|storefront)\.ts$|service-rules\.ts$)|^src\/components\/services\/|^src\/app\/(admin|portal)\/services\/|^src\/app\/api\/cron\//.test(file);
   const resolveImport = (from: string, spec: string): string | null => {
     const bare = spec.startsWith('@/') ? `src/${spec.slice(2)}` : spec.startsWith('.') ? join(from, '..', spec) : null;
     if (!bare) return null;

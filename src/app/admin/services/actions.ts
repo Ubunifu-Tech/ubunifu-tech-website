@@ -18,6 +18,7 @@ import {
 } from '@/lib/console/services/accounts';
 import { createDomainService } from '@/lib/console/services/domains';
 import { createStorefrontService, updateStorefrontService } from '@/lib/console/services/storefront';
+import { addDnsRecord, changeDnsRecord, removeDnsRecord, copyRegistrarFacts } from '@/lib/console/services/registrar';
 import { linkWebsite, unlinkWebsite } from '@/lib/console/services/apps';
 import { resumeService, stopService } from '@/lib/console/services/service-stop';
 import {
@@ -326,5 +327,64 @@ export async function removeMailboxAction(_previous: FormState, formData: FormDa
     typed: formText(formData, 'confirmAddress'),
   });
   if (result.ok) refresh(serviceId);
+  return said(result);
+}
+
+// ── A domain at the registrar ───────────────────────────────────────────────
+
+/** Adds a DNS record on a domain service's domain. The service checks everything again. */
+export async function addDnsRecordAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const staff = await staffForAction();
+  if (!staff) return signedOut;
+  const serviceId = formText(formData, 'serviceId');
+  const result = await addDnsRecord({
+    staff,
+    serviceId,
+    type: formText(formData, 'type'),
+    name: formText(formData, 'name'),
+    data: formText(formData, 'data'),
+    ttl: formText(formData, 'ttl'),
+    priority: formText(formData, 'priority'),
+  });
+  if (result.ok) refresh(serviceId);
+  return said(result);
+}
+
+export async function changeDnsRecordAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const staff = await staffForAction();
+  if (!staff) return signedOut;
+  const serviceId = formText(formData, 'serviceId');
+  const result = await changeDnsRecord({
+    staff,
+    serviceId,
+    recordId: formText(formData, 'recordId'),
+    name: formText(formData, 'name'),
+    data: formText(formData, 'data'),
+    ttl: formText(formData, 'ttl'),
+    priority: formText(formData, 'priority'),
+  });
+  if (result.ok) refresh(serviceId);
+  return said(result);
+}
+
+export async function removeDnsRecordAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const staff = await staffForAction();
+  if (!staff) return signedOut;
+  const serviceId = formText(formData, 'serviceId');
+  const result = await removeDnsRecord({ staff, serviceId, recordId: formText(formData, 'recordId') });
+  if (result.ok) refresh(serviceId);
+  return said(result);
+}
+
+/** Copies the registrar's expiry date and auto-renew onto the service. Nothing changes at the registrar. */
+export async function copyRegistrarFactsAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const staff = await staffForAction();
+  if (!staff) return signedOut;
+  const serviceId = formText(formData, 'serviceId');
+  const result = await copyRegistrarFacts({ staff, serviceId });
+  if (result.ok) {
+    refresh(serviceId);
+    revalidatePath('/admin/renewals');
+  }
   return said(result);
 }

@@ -46,6 +46,13 @@ if ((process.env.VERCEL_ACCESS_TOKEN ?? '').trim() === 'fake') {
   );
   process.exit(1);
 }
+// And for the stand-in for the domain registrar.
+if ((process.env.GODADDY_ACCESS_TOKEN ?? '').trim() === 'fake') {
+  console.error(
+    '\n[env] GODADDY_ACCESS_TOKEN is "fake", the stand-in for the registrar, in the Production environment. Set a real token or leave it empty.\n',
+  );
+  process.exit(1);
+}
 if (!isEmpty('WHM_HOST')) {
   const missingWhm = ['WHM_USERNAME', 'WHM_API_TOKEN'].filter(isEmpty);
   if (missingWhm.length) console.warn(`[env] WHM_HOST is set but ${missingWhm.join(' and ')} is not, so the hosting server cannot be reached.`);

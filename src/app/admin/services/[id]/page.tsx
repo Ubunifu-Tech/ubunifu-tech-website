@@ -12,6 +12,9 @@ import { PLATFORM_LABEL, runsOn, serviceDetail } from '@/lib/console/services/ma
 import { CPANEL_INACTIVE, removalFacts } from '@/lib/console/services/accounts';
 import { stopFacts } from '@/lib/console/services/service-stop';
 import { storefrontUrl } from '@/lib/console/services/storefront';
+import { registrarView } from '@/lib/console/services/registrar';
+import { REGISTRAR_STATUS_LABEL } from '@/lib/console/integrations/godaddy';
+import { dnsFullName, formatTtl, type EditableDnsType } from '@/lib/console/dns-rules';
 import { ResumeServiceButton } from '@/components/services/ResumeServiceButton';
 import { ActivityFeed } from '@/components/console/ActivityFeed';
 import { Callout } from '@/components/console/Callout';
@@ -29,6 +32,7 @@ import {
 } from '../actions';
 import { RetryButton, ServiceMenu, WhileSettingUp, type SuspendOffer } from './ServiceMenu';
 import { StorefrontDetails } from './StorefrontDetails';
+import { AddDnsRecord, DnsRecordMenu, CopyRegistrarFacts } from './DnsRecords';
 import styles from '../../Admin.module.css';
 import forms from '@/styles/forms.module.css';
 import table from '@/styles/table.module.css';
@@ -87,8 +91,9 @@ export default async function ServicePage({
   const owner = staff.role === 'owner';
   const isApp = row.kind === 'website' || row.kind === 'app';
   const inShop = isStorefront(row);
-  const [shop, activity, removal, suspension] = await Promise.all([
+  const [shop, registrar, activity, removal, suspension] = await Promise.all([
     inShop ? storefrontUrl() : null,
+    registrarView(staff, row),
     activityFor(staff, [row.id], 60),
     owner && row.isActive ? removalFacts(staff, row.id) : null,
     (account && row.isActive && (account.status === 'active' || account.status === 'suspended')) || (isApp && row.isActive)
@@ -597,6 +602,169 @@ export default async function ServicePage({
               </div>
             )}
           </div>
+        )}
+
+        {registrar.kind === 'protected' && (
+          <section className={forms.card}>
+            <div className={forms.cardHeader}>
+              <h2 className={forms.cardTitle}>At the registrar</h2>
+            </div>
+            <p className={styles.note}>This domain is ours. Its records are changed at the registrar itself, never from here.</p>
+          </section>
+        )}
+
+        {registrar.kind === 'elsewhere' && (
+          <section className={forms.card}>
+            <div className={forms.cardHeader}>
+              <h2 className={forms.cardTitle}>At the registrar</h2>
+            </div>
+            <p className={styles.note}>
+              {registrar.domain} is not in our account at the registrar, so its records cannot be seen or changed from here. It may be
+              registered somewhere else, or in the client’s own account.
+            </p>
+          </section>
+        )}
+
+        {registrar.kind === 'problem' && (
+          <section className={forms.card}>
+            <div className={forms.cardHeader}>
+              <h2 className={forms.cardTitle}>At the registrar</h2>
+            </div>
+            <p className={forms.error} role="status">
+              {registrar.message}
+            </p>
+          </section>
+        )}
+
+        {registrar.kind === 'held' && (
+          <>
+            <section className={forms.card}>
+              <div className={forms.cardHeader}>
+                <h2 className={forms.cardTitle}>At the registrar</h2>
+                <span className={forms.cardMeta}>Read just now</span>
+              </div>
+              <dl className={services.facts}>
+                <div className={services.fact}>
+                  <dt>Status</dt>
+                  <dd>{REGISTRAR_STATUS_LABEL[registrar.domain.status] ?? registrar.domain.status}</dd>
+                </div>
+                <div className={services.fact}>
+                  <dt>Expires</dt>
+                  <dd>{registrar.domain.expiresAt ? formatShortDate(registrar.domain.expiresAt) : 'Not given'}</dd>
+                </div>
+                <div className={services.fact}>
+                  <dt>Renews by itself</dt>
+                  <dd>{registrar.domain.autoRenew ? 'Yes, charged to our card there' : 'No'}</dd>
+                </div>
+                <div className={services.fact}>
+                  <dt>Owner’s details hidden</dt>
+                  <dd>{registrar.domain.privacy ? 'Yes' : 'No'}</dd>
+                </div>
+                <div className={services.fact}>
+                  <dt>Name servers</dt>
+                  <dd>{registrar.domain.nameServers.length > 0 ? registrar.domain.nameServers.join(', ') : 'None given'}</dd>
+                </div>
+              </dl>
+              {(registrar.differs.expires || registrar.differs.autoRenew) && (
+                <div className={forms.form}>
+                  <p className={styles.note}>
+                    Our own record of this service says something different
+                    {registrar.differs.expires
+                      ? `: it ${row.renewsAt ? `expires ${formatShortDate(row.renewsAt)}` : 'has no expiry date'}`
+                      : ': whether it renews by itself'}
+                    . Renewals reads our record.
+                  </p>
+                  <CopyRegistrarFacts serviceId={row.id} />
+                </div>
+              )}
+            </section>
+
+            <div className={table.frame}>
+              <div className={table.toolbar}>
+                <div className={table.toolbarText}>
+                  <h2 className={table.title}>DNS records</h2>
+                  {registrar.records && (
+                    <span className={table.count}>
+                      {registrar.records.length} {registrar.records.length === 1 ? 'record' : 'records'}
+                    </span>
+                  )}
+                </div>
+              </div>
+              {!registrar.ownDns && (
+                <div className={styles.frameForm}>
+                  <p className={styles.note}>
+                    This domain’s name servers are somewhere else, so the records below are not the ones in use. Change its records where
+                    the name servers are.
+                  </p>
+                </div>
+              )}
+              {registrar.records === null ? (
+                <div className={styles.frameForm}>
+                  <p className={forms.error} role="status">
+                    {registrar.recordsProblem}
+                  </p>
+                </div>
+              ) : (
+                <div className={table.scroll}>
+                  <table className={`${table.table} ${table.compact} ${services.fits}`}>
+                    <thead>
+                      <tr>
+                        <th className={table.th} scope="col">Name</th>
+                        <th className={`${table.th} ${table.deskOnly}`} scope="col">Kind</th>
+                        <th className={`${table.th} ${table.deskOnly}`} scope="col">Value</th>
+                        <th className={`${table.th} ${table.deskOnly}`} scope="col">Remembered for</th>
+                        <th className={`${table.th} ${table.actionsHead}`} scope="col">
+                          <span className={table.muted}>Actions</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {registrar.records.map((record, index) => {
+                        const value = `${record.data}${record.type === 'MX' && record.priority !== null ? `, priority ${record.priority}` : ''}`;
+                        return (
+                          <tr key={record.id ?? `${record.type}-${record.name}-${index}`} className={table.tr}>
+                            <td className={`${table.td} ${table.primary}`}>
+                              {dnsFullName(record.name, registrar.domain.domain)}
+                              <span className={`${table.sub} ${table.phoneOnly} ${services.breakAnywhere}`}>
+                                {record.type}, {value}
+                              </span>
+                            </td>
+                            <td className={`${table.td} ${table.deskOnly}`}>{record.type}</td>
+                            <td className={`${table.td} ${table.deskOnly} ${services.breakAnywhere}`}>{value}</td>
+                            <td className={`${table.td} ${table.deskOnly}`}>{record.ttl ? formatTtl(record.ttl) : ''}</td>
+                            <td className={`${table.td} ${table.actions}`}>
+                              {record.editable && record.id ? (
+                                <DnsRecordMenu
+                                  serviceId={row.id}
+                                  zone={registrar.domain.domain}
+                                  record={{
+                                    id: record.id,
+                                    name: record.name,
+                                    type: record.type as EditableDnsType,
+                                    data: record.data,
+                                    ttl: record.ttl,
+                                    priority: record.priority,
+                                  }}
+                                />
+                              ) : (
+                                <span className={table.muted}>At the registrar</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {registrar.records !== null && (
+                <div className={styles.frameForm}>
+                  <h3 className={forms.sectionTitle}>Add a record</h3>
+                  <AddDnsRecord serviceId={row.id} zone={registrar.domain.domain} />
+                </div>
+              )}
+            </div>
+          </>
         )}
 
         {inShop && row.isActive && (

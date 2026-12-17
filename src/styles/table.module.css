@@ -540,14 +540,14 @@
 
 /* A column a phone can do without, where what matters in the row would
    otherwise sit off the edge of the screen. */
-@media (max-width: 40rem) {
+@media (max-width: 60rem) {
   .deskOnly {
     display: none;
   }
 }
 
 /* And what stands in for it there, under the name it belongs to. */
-@media (min-width: 40.0625rem) {
+@media (min-width: 60.0625rem) {
   .phoneOnly {
     display: none;
   }
@@ -572,24 +572,24 @@
   line-height: 1.6;
 }
 
-/* ── A phone: rows, stacked ────────────────────── */
+/* ── A phone or tablet: rows, stacked ──────────── */
 
-/* A table wider than the screen hides most of every row. On a phone each row
+/* A table wider than the screen hides most of every row. There each row
    is stacked instead: what the row is on its first line with its actions
    beside it, then each of its other cells on a line of its own, with the
    column's heading in front of it. The headings come from PhoneTableLabels,
    which copies them onto the cells as data-label. An empty cell is left out.
 
    .fit tables are two short columns made for a narrow space, and stay as
-   they are. */
-@media (max-width: 40rem) {
-  .table:not(.fit) {
+   they are. So does a .matrix, below. */
+@media (max-width: 60rem) {
+  .table:not(.fit, .matrix) {
     display: block;
     min-width: 0;
   }
 
   /* Still read aloud, as the cells' own labels are not. */
-  .table:not(.fit) thead {
+  .table:not(.fit, .matrix) thead {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -597,12 +597,12 @@
     clip-path: inset(50%);
   }
 
-  .table:not(.fit) tbody,
-  .table:not(.fit) tfoot {
+  .table:not(.fit, .matrix) tbody,
+  .table:not(.fit, .matrix) tfoot {
     display: block;
   }
 
-  .table:not(.fit) tr {
+  .table:not(.fit, .matrix) tr {
     display: grid;
     gap: 0.1875rem var(--space-3);
     grid-template-columns: minmax(0, 1fr) auto;
@@ -611,13 +611,13 @@
     border-bottom: 1px solid var(--border);
   }
 
-  .table:not(.fit) tbody:last-child > tr:last-child,
-  .table:not(.fit) tfoot > tr:last-child {
+  .table:not(.fit, .matrix) tbody:last-child > tr:last-child,
+  .table:not(.fit, .matrix) tfoot > tr:last-child {
     border-bottom: 0;
   }
 
-  .table:not(.fit) td,
-  .table:not(.fit) tbody th {
+  .table:not(.fit, .matrix) td,
+  .table:not(.fit, .matrix) tbody th {
     display: grid;
     min-width: 0;
     max-width: none;
@@ -634,26 +634,26 @@
     overflow-wrap: anywhere;
   }
 
-  .table:not(.fit) td::before {
+  .table:not(.fit, .matrix) td::before {
     color: var(--text-tertiary);
     font-size: var(--font-size-caption);
     content: attr(data-label);
   }
 
   /* A pill or a button keeps its own width instead of filling the line. */
-  .table:not(.fit) td > * {
+  .table:not(.fit, .matrix) td > * {
     justify-self: start;
   }
 
-  .table:not(.fit) td[data-empty],
-  .table:not(.fit) .deskOnly {
+  .table:not(.fit, .matrix) td[data-empty],
+  .table:not(.fit, .matrix) .deskOnly {
     display: none;
   }
 
   /* What the row is: its first cell a phone shows, marked by
      PhoneTableLabels. */
-  .table:not(.fit) td[data-lead],
-  .table:not(.fit) tbody th:first-child {
+  .table:not(.fit, .matrix) td[data-lead],
+  .table:not(.fit, .matrix) tbody th:first-child {
     display: block;
     order: -1;
     margin-bottom: 0.1875rem;
@@ -663,33 +663,33 @@
     line-height: 1.4;
   }
 
-  .table:not(.fit) td[data-lead]::before,
-  .table:not(.fit) td.actions::before,
-  .table:not(.fit) td[colspan]::before {
+  .table:not(.fit, .matrix) td[data-lead]::before,
+  .table:not(.fit, .matrix) td.actions::before,
+  .table:not(.fit, .matrix) td[colspan]::before {
     content: none;
   }
 
   /* What can be done with it, at the row's top right. */
-  .table:not(.fit) td.actions:not([data-lead]) {
+  .table:not(.fit, .matrix) td.actions:not([data-lead]) {
     display: block;
     grid-column: 2;
     grid-row: 1;
   }
 
   /* A cell that runs across the table: a note, a form, an empty list. */
-  .table:not(.fit) td[colspan] {
+  .table:not(.fit, .matrix) td[colspan] {
     display: block;
   }
 
-  .table:not(.fit) .totalRow {
+  .table:not(.fit, .matrix) .totalRow {
     background: var(--surface-2);
   }
 
-  .table:not(.fit) .sub {
+  .table:not(.fit, .matrix) .sub {
     margin-top: 0.125rem;
   }
 
-  .table:not(.fit) .clamp {
+  .table:not(.fit, .matrix) .clamp {
     max-width: none;
   }
 
@@ -718,5 +718,73 @@
 
   .action {
     padding: 0.4375rem 0.75rem;
+  }
+}
+
+/* A tablet has the width for two values side by side under the row's name. */
+@media (min-width: 40.0625rem) and (max-width: 60rem) {
+  .table:not(.fit, .matrix) tr {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  }
+
+  .table:not(.fit, .matrix) td {
+    grid-column: auto;
+  }
+
+  .table:not(.fit, .matrix) td[data-lead],
+  .table:not(.fit, .matrix) td[colspan] {
+    grid-column: 1 / 3;
+  }
+
+  .table:not(.fit, .matrix) td.actions:not([data-lead]) {
+    grid-column: 3;
+  }
+
+  .table:not(.fit, .matrix) tr:not(:has(td.actions)) > td[data-lead] {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ── A matrix ──────────────────────────────────── */
+
+/* Figures read down as well as across, such as months against money in and
+   out. Stacking would break the columns, so on a phone it stays a table:
+   smaller, tighter, its first column held in place while the rest scrolls
+   under it if they must. */
+@media (max-width: 60rem) {
+  .matrix {
+    min-width: 0;
+    font-size: var(--font-size-caption);
+  }
+
+  .matrix th,
+  .matrix td {
+    padding: 0.5rem 0.4375rem;
+    font-size: var(--font-size-caption);
+    white-space: nowrap;
+  }
+
+  .matrix th:first-child,
+  .matrix td:first-child {
+    min-width: 0;
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    padding-left: var(--space-4);
+    background: var(--surface);
+    box-shadow: 1px 0 0 var(--border);
+  }
+
+  .matrix thead th:first-child {
+    background: color-mix(in srgb, var(--app-bg) 70%, white);
+  }
+
+  .matrix .totalRow td:first-child {
+    background: var(--surface-2);
+  }
+
+  .matrix th:last-child,
+  .matrix td:last-child {
+    padding-right: var(--space-4);
   }
 }

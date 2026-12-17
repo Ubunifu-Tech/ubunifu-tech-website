@@ -359,151 +359,7 @@
   padding-top: var(--space-5);
 }
 
-/* ── Phone and tablet: the bar along the bottom ── */
-
-.tabBar {
-  display: none;
-}
-
-.srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.tabItem {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.1875rem;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-tertiary);
-  font: inherit;
-  font-size: var(--font-size-caption);
-  line-height: 1.2;
-  text-decoration: none;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.tabItem[aria-current='page'],
-.tabItem[data-current] {
-  color: var(--accent-deep);
-}
-
-.tabItem:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -4px;
-  border-radius: var(--app-radius-control);
-}
-
-/* The icon sits on a short pill that fills in for the page you are on. */
-.tabIcon {
-  position: relative;
-  display: inline-flex;
-  width: 3.25rem;
-  height: 1.75rem;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-pill);
-  transition: background var(--transition-fast);
-}
-
-.tabItem[aria-current='page'] .tabIcon,
-.tabItem[data-current] .tabIcon {
-  background: var(--accent-dim);
-}
-
-.tabText {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Something is waiting there: open it to see how much. */
-.tabDot {
-  position: absolute;
-  top: 0.1875rem;
-  right: 0.875rem;
-  width: 0.5rem;
-  height: 0.5rem;
-  border: 1.5px solid var(--surface);
-  border-radius: 50%;
-  background: var(--accent-deep);
-  box-sizing: content-box;
-}
-
-/* More: the rest of the menu, lifted up from the bar. */
-.sheet {
-  display: flex;
-  max-height: 85dvh;
-  flex-direction: column;
-  padding: 0 var(--space-3) calc(var(--space-4) + env(safe-area-inset-bottom));
-  border-radius: 18px 18px 0 0;
-  background: var(--surface);
-  box-shadow: var(--app-shadow-pop);
-  overflow-y: auto;
-  animation: sheetUp 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.sheetGrip {
-  display: flex;
-  width: 100%;
-  height: 1.75rem;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  background: none;
-  cursor: pointer;
-}
-
-.sheetGrip::before {
-  width: 2.25rem;
-  height: 0.25rem;
-  border-radius: var(--radius-pill);
-  background: var(--border-active);
-  content: '';
-}
-
-.sheetGrip:focus-visible {
-  outline: none;
-}
-
-.sheetGrip:focus-visible::before {
-  background: var(--accent);
-}
-
-.sheetList {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.sheetList .navLink {
-  padding: 0.8125rem 0.75rem;
-  font-size: var(--font-size-body);
-}
-
-@keyframes sheetUp {
-  from {
-    transform: translateY(100%);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sheet {
-    animation: none;
-  }
-}
+/* ── Phone and tablet ── */
 
 @media (max-width: 60rem) {
   .shell {
@@ -545,20 +401,6 @@
     display: none;
   }
 
-  .tabBar {
-    position: fixed;
-    z-index: 30;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    display: flex;
-    height: calc(var(--tab-height) + env(safe-area-inset-bottom));
-    padding: 0 max(var(--space-2), env(safe-area-inset-right)) env(safe-area-inset-bottom)
-      max(var(--space-2), env(safe-area-inset-left));
-    border-top: 1px solid var(--border);
-    background: var(--surface);
-  }
-
   /* The page ends above the bar, never behind it. */
   .work {
     padding-top: var(--space-2);
@@ -578,12 +420,6 @@
   :global(html):has(.shell) select,
   :global(html):has(.shell) textarea {
     font-size: var(--font-size-body);
-  }
-}
-
-@media print {
-  .tabBar {
-    display: none;
   }
 }
 

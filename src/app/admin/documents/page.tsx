@@ -146,10 +146,10 @@ export default async function DocumentsPage({
             <thead>
               <tr>
                 <th className={table.th} scope="col">Document</th>
-                <th className={table.th} scope="col">Number</th>
+                <th className={`${table.th} ${table.deskOnly}`} scope="col">Number</th>
                 <th className={table.th} scope="col">Kind</th>
                 <th className={table.th} scope="col">Client</th>
-                <th className={table.th} scope="col">Project</th>
+                <th className={`${table.th} ${table.deskOnly}`} scope="col">Project</th>
                 <th className={table.th} scope="col">State</th>
                 <th className={table.th} scope="col">Signed</th>
                 <th className={table.th} scope="col">Last touched</th>
@@ -185,7 +185,7 @@ export default async function DocumentsPage({
                           {document.title}
                         </Link>
                       </td>
-                      <td className={`${table.td} ${table.nowrap}`}>{document.reference}</td>
+                      <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>{document.reference}</td>
                       <td className={`${table.td} ${table.nowrap}`}>
                         {DOCUMENT_KIND_LABEL[document.kind]}
                       </td>
@@ -197,7 +197,7 @@ export default async function DocumentsPage({
                           {document.project.client.name}
                         </Link>
                       </td>
-                      <td className={`${table.td} ${table.name}`}>
+                      <td className={`${table.td} ${table.name} ${table.deskOnly}`}>
                         <Link href={`/projects/${document.project.slug}`} className={table.link}>
                           {document.project.name}
                         </Link>

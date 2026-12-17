@@ -132,13 +132,13 @@ export default async function EnquiriesPage({
                 <th className={table.th} scope="col">
                   From
                 </th>
-                <th className={table.th} scope="col">
+                <th className={`${table.th} ${table.deskOnly}`} scope="col">
                   Email
                 </th>
                 <th className={table.th} scope="col">
                   About
                 </th>
-                <th className={table.th} scope="col">
+                <th className={`${table.th} ${table.deskOnly}`} scope="col">
                   Via
                 </th>
                 <th className={table.th} scope="col">
@@ -173,11 +173,11 @@ export default async function EnquiriesPage({
                         {enquiry.name}
                       </Link>
                     </td>
-                    <td className={table.td}>{enquiry.email}</td>
+                    <td className={`${table.td} ${table.deskOnly}`}>{enquiry.email}</td>
                     <td className={`${table.td} ${table.name}`}>
                       <span className={table.clamp}>{enquiry.subject}</span>
                     </td>
-                    <td className={`${table.td} ${table.muted}`}>
+                    <td className={`${table.td} ${table.muted} ${table.deskOnly}`}>
                       {enquiry.source === 'website_assistant' ? 'Chat' : 'Form'}
                     </td>
                     <td className={table.td}>

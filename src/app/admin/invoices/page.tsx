@@ -226,13 +226,13 @@ export default async function InvoicesPage({
                 <th className={table.th} scope="col">
                   Number
                 </th>
-                <th className={table.th} scope="col">
+                <th className={`${table.th} ${table.deskOnly}`} scope="col">
                   Issued
                 </th>
                 <th className={table.th} scope="col">
                   Client
                 </th>
-                <th className={table.th} scope="col">
+                <th className={`${table.th} ${table.deskOnly}`} scope="col">
                   Project
                 </th>
                 <th className={table.th} scope="col">
@@ -283,7 +283,7 @@ export default async function InvoicesPage({
                           {invoice.number}
                         </Link>
                       </td>
-                      <td className={`${table.td} ${table.nowrap}`}>
+                      <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
                         {invoice.issuedAt ? (
                           formatShortDate(invoice.issuedAt)
                         ) : (
@@ -295,7 +295,7 @@ export default async function InvoicesPage({
                           {invoice.client.name}
                         </Link>
                       </td>
-                      <td className={`${table.td} ${table.name}`}>
+                      <td className={`${table.td} ${table.name} ${table.deskOnly}`}>
                         {invoice.project ? (
                           <Link href={`/projects/${invoice.project.slug}`} className={table.link}>
                             {invoice.project.name}

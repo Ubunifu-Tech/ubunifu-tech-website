@@ -175,11 +175,11 @@ export default async function RequestsPage({
             <thead>
               <tr>
                 <th className={table.th} scope="col">Request</th>
-                <th className={table.th} scope="col">Number</th>
+                <th className={`${table.th} ${table.deskOnly}`} scope="col">Number</th>
                 <th className={table.th} scope="col">From</th>
                 <th className={table.th} scope="col">Client</th>
-                <th className={table.th} scope="col">Project</th>
-                <th className={table.th} scope="col">Kind</th>
+                <th className={`${table.th} ${table.deskOnly}`} scope="col">Project</th>
+                <th className={`${table.th} ${table.deskOnly}`} scope="col">Kind</th>
                 <th className={table.th} scope="col">Priority</th>
                 <th className={table.th} scope="col">State</th>
                 <th className={table.th} scope="col">Last activity</th>
@@ -213,7 +213,7 @@ export default async function RequestsPage({
                         {ticket.subject}
                       </Link>
                     </td>
-                    <td className={`${table.td} ${table.nowrap}`}>{ticket.reference}</td>
+                    <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>{ticket.reference}</td>
                     <td className={`${table.td} ${table.nowrap}`}>
                       {ticket.openedBy?.name ?? <span className={table.muted}>Unknown</span>}
                     </td>
@@ -222,10 +222,10 @@ export default async function RequestsPage({
                         {ticket.client.name}
                       </Link>
                     </td>
-                    <td className={table.td}>
+                    <td className={`${table.td} ${table.deskOnly}`}>
                       {ticket.project?.name ?? <span className={table.muted}>None</span>}
                     </td>
-                    <td className={`${table.td} ${table.nowrap}`}>
+                    <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
                       {TICKET_KIND_LABEL[ticket.kind]}
                     </td>
                     <td className={table.td}>

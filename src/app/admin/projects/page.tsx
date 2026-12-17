@@ -140,9 +140,9 @@ export default async function ProjectsPage({
             <thead>
               <tr>
                 <th className={table.th} scope="col">Project</th>
-                <th className={table.th} scope="col">Number</th>
+                <th className={`${table.th} ${table.deskOnly}`} scope="col">Number</th>
                 <th className={table.th} scope="col">Client</th>
-                <th className={table.th} scope="col">Lead</th>
+                <th className={`${table.th} ${table.deskOnly}`} scope="col">Lead</th>
                 <th className={table.th} scope="col">Stage</th>
                 <th className={table.th} scope="col">Progress</th>
                 <th className={table.th} scope="col">Target</th>
@@ -196,13 +196,13 @@ export default async function ProjectsPage({
                           {project.name}
                         </Link>
                       </td>
-                      <td className={`${table.td} ${table.nowrap}`}>{project.reference}</td>
+                      <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>{project.reference}</td>
                       <td className={`${table.td} ${table.name}`}>
                         <Link href={`/clients/${project.client.slug}`} className={table.link}>
                           {project.client.name}
                         </Link>
                       </td>
-                      <td className={`${table.td} ${table.nowrap}`}>
+                      <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
                         {project.owner?.name ?? <span className={table.muted}>Nobody yet</span>}
                       </td>
                       <td className={table.td}>

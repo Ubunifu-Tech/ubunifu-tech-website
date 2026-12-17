@@ -1,5 +1,5 @@
 import React, { Suspense } from 'react';
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { unstable_rethrow } from 'next/navigation';
@@ -10,11 +10,11 @@ import { ConsoleNav } from './ConsoleNav';
 import { NAV_COOKIE } from './nav-cookie';
 import { ProfileMenu, type ProfileLink } from '@/components/console/ProfileMenu';
 import { ROLE_LABEL } from '@/lib/console/people';
-import { MobileNav } from './MobileNav';
+import { PhoneNav } from './PhoneNav';
+import { PhoneTableLabels } from '@/components/console/PhoneTableLabels';
 import { SearchBox } from './SearchBox';
 import { NavigationProgress } from './NavigationProgress';
 import { NewMenu } from './NewMenu';
-import { CopilotLink } from './CopilotLink';
 import styles from './Admin.module.css';
 
 /**
@@ -34,6 +34,10 @@ export const metadata: Metadata = {
   title: { default: 'Ubunifu Console', template: '%s · Ubunifu Console' },
   robots: { index: false, follow: false, nocache: true },
 };
+
+// The page runs to the edges of a phone's screen, and the bar at the bottom
+// keeps clear of the home indicator with its own padding.
+export const viewport: Viewport = { viewportFit: 'cover' };
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   // If the database cannot be reached, the chrome steps aside rather than
@@ -76,7 +80,6 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       {/* One band across the top: where you are, and who you are signed in as. */}
       <header className={styles.band}>
         <div className={styles.bandStart}>
-          <MobileNav counts={counts} permissions={staff.permissions} />
           <Link href="/" className={styles.brand}>
             <BrandMark className={styles.brandMark} title="Ubunifu Technologies" />
             <span className={styles.brandText}>
@@ -88,7 +91,6 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <Suspense fallback={null}>
             <SearchBox />
           </Suspense>
-          <CopilotLink />
           <NewMenu
             payment={staff.permissions.includes('invoices')}
             project={staff.permissions.includes('projects')}
@@ -112,6 +114,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       </div>
 
       <div className={styles.work}>{children}</div>
+
+      <PhoneTableLabels />
+      <PhoneNav counts={counts} permissions={staff.permissions} />
     </div>
   );
 }

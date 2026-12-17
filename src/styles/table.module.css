@@ -68,16 +68,13 @@
 }
 
 /* Views: slices of one list, each with how many it holds, so you can see
-   where things are before opening any of them. */
+   where things are before opening any of them. A row of pills, the same on a
+   phone and at a desk; where they do not all fit, the row scrolls sideways. */
 .views {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 0.125rem;
+  gap: var(--space-2);
   max-width: 100%;
-  padding: 0.25rem;
-  border: 1px solid var(--border);
-  border-radius: var(--app-radius-control);
-  background: var(--surface-2);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -92,7 +89,9 @@
   align-items: center;
   gap: var(--space-2);
   padding: 0.375rem 0.75rem;
-  border-radius: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
   color: var(--text-secondary);
   font-size: var(--font-size-small);
   line-height: 1.4;
@@ -100,11 +99,12 @@
   white-space: nowrap;
   transition:
     background var(--transition-fast),
+    border-color var(--transition-fast),
     color var(--transition-fast);
 }
 
 .view:hover {
-  background: var(--tone-neutral-bg);
+  border-color: var(--border-active);
   color: var(--text-primary);
   text-decoration: none;
 }
@@ -115,9 +115,9 @@
 }
 
 .view[aria-current='page'] {
-  background: var(--surface);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
-  color: var(--text-primary);
+  border-color: var(--text-primary);
+  background: var(--text-primary);
+  color: var(--surface);
 }
 
 .viewCount {
@@ -133,7 +133,8 @@
 }
 
 .view[aria-current='page'] .viewCount {
-  color: var(--text-primary);
+  background: rgb(255 255 255 / 18%);
+  color: var(--surface);
 }
 
 /* Search sits with the list it searches, not at the top of the page. */
@@ -569,4 +570,153 @@
   color: var(--text-secondary);
   font-size: var(--font-size-body);
   line-height: 1.6;
+}
+
+/* ── A phone: rows, stacked ────────────────────── */
+
+/* A table wider than the screen hides most of every row. On a phone each row
+   is stacked instead: what the row is on its first line with its actions
+   beside it, then each of its other cells on a line of its own, with the
+   column's heading in front of it. The headings come from PhoneTableLabels,
+   which copies them onto the cells as data-label. An empty cell is left out.
+
+   .fit tables are two short columns made for a narrow space, and stay as
+   they are. */
+@media (max-width: 40rem) {
+  .table:not(.fit) {
+    display: block;
+    min-width: 0;
+  }
+
+  /* Still read aloud, as the cells' own labels are not. */
+  .table:not(.fit) thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .table:not(.fit) tbody,
+  .table:not(.fit) tfoot {
+    display: block;
+  }
+
+  .table:not(.fit) tr {
+    display: grid;
+    gap: 0.1875rem var(--space-3);
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    padding: 0.875rem var(--space-4);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .table:not(.fit) tbody:last-child > tr:last-child,
+  .table:not(.fit) tfoot > tr:last-child {
+    border-bottom: 0;
+  }
+
+  .table:not(.fit) td,
+  .table:not(.fit) tbody th {
+    display: grid;
+    min-width: 0;
+    max-width: none;
+    gap: var(--space-3);
+    grid-column: 1 / -1;
+    grid-template-columns: 6.5rem minmax(0, 1fr);
+    align-items: baseline;
+    padding: 0;
+    border: 0;
+    background: none;
+    line-height: 1.4;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .table:not(.fit) td::before {
+    color: var(--text-tertiary);
+    font-size: var(--font-size-caption);
+    content: attr(data-label);
+  }
+
+  /* A pill or a button keeps its own width instead of filling the line. */
+  .table:not(.fit) td > * {
+    justify-self: start;
+  }
+
+  .table:not(.fit) td[data-empty],
+  .table:not(.fit) .deskOnly {
+    display: none;
+  }
+
+  /* What the row is: its first cell a phone shows, marked by
+     PhoneTableLabels. */
+  .table:not(.fit) td[data-lead],
+  .table:not(.fit) tbody th:first-child {
+    display: block;
+    order: -1;
+    margin-bottom: 0.1875rem;
+    grid-column: 1;
+    color: var(--text-primary);
+    font-size: var(--font-size-body);
+    line-height: 1.4;
+  }
+
+  .table:not(.fit) td[data-lead]::before,
+  .table:not(.fit) td.actions::before,
+  .table:not(.fit) td[colspan]::before {
+    content: none;
+  }
+
+  /* What can be done with it, at the row's top right. */
+  .table:not(.fit) td.actions:not([data-lead]) {
+    display: block;
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  /* A cell that runs across the table: a note, a form, an empty list. */
+  .table:not(.fit) td[colspan] {
+    display: block;
+  }
+
+  .table:not(.fit) .totalRow {
+    background: var(--surface-2);
+  }
+
+  .table:not(.fit) .sub {
+    margin-top: 0.125rem;
+  }
+
+  .table:not(.fit) .clamp {
+    max-width: none;
+  }
+
+  /* The toolbar and footer line up with the rows. */
+  .toolbar {
+    gap: var(--space-3);
+    padding: var(--space-4) var(--space-4) var(--space-3);
+  }
+
+  .footer,
+  .emptyCell {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+
+  /* Views run to the card's edges and scroll under them, so the last one
+     in sight is cut by the edge and plainly goes on. */
+  .views {
+    margin: 0 calc(-1 * var(--space-4));
+    padding: 0 var(--space-4);
+  }
+
+  .view {
+    padding: 0.4375rem 0.75rem;
+  }
+
+  .action {
+    padding: 0.4375rem 0.75rem;
+  }
 }

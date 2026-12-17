@@ -13,6 +13,7 @@ import {
 } from '@/lib/console/services/managed-services';
 import { ListFooter, ListToolbar, searchText } from '@/components/console/ListToolbar';
 import { ServiceStatus } from '@/components/services/ServiceStatus';
+import { registrarOn } from '@/lib/console/services/domain-orders';
 import styles from '../Admin.module.css';
 import forms from '@/styles/forms.module.css';
 import table from '@/styles/table.module.css';
@@ -49,6 +50,11 @@ export default async function ServicesPage({
           <h1 className={styles.heading}>Services</h1>
         </div>
         <div className={styles.headActions}>
+          {registrarOn() && (
+            <Link href="/services/domains" className={`${forms.button} ${forms.quiet}`}>
+              Find a domain
+            </Link>
+          )}
           <Link href="/services/new" className={forms.button}>
             Add a service
           </Link>

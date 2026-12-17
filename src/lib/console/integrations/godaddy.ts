@@ -22,10 +22,10 @@ import type { ProviderProblem, ProviderResult } from './types';
  * environment, where nothing is real and nothing is charged.
  *
  * What this file does not send, and a check fails if it starts to: nothing
- * that spends money (a registration, a renewal, a transfer), nothing that
- * moves a domain away (nameservers, transfer lock, contacts), and no
- * DELETE except one DNS record by its id. Those arrive with their own
- * screens, their own confirmation and their own check.
+ * that spends money, nothing that moves a domain away (nameservers,
+ * transfer lock, contacts), and no DELETE except one DNS record by its id.
+ * What spends money is in godaddy-purchases.ts, which sends through
+ * registrarCall below and is reached only by services/domain-orders.ts.
  */
 
 export const GODADDY_API = 'https://api.godaddy.com';
@@ -144,8 +144,17 @@ function saidBy(body: unknown, token: string): string | undefined {
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
-/** One call. `path` starts after /v3/domains, or is a whole path the registrar gave as a link to the next page. */
-async function call(method: Method, path: string, body?: unknown): Promise<ProviderResult<unknown>> {
+/** The registrar's own name for an error (QUOTE_EXPIRED, DOMAIN_UNAVAILABLE), when it gave one. */
+function namedBy(body: unknown): string | undefined {
+  const name = (body as { name?: unknown } | null)?.name;
+  return typeof name === 'string' && /^[A-Za-z_]{3,60}$/.test(name) ? name.toUpperCase() : undefined;
+}
+
+/**
+ * One call. `path` starts after /v3/domains, or is a whole path the registrar gave as a link to the next page.
+ * `once` is sent as the Idempotency-Key, so the same call sent twice is done once.
+ */
+async function call(method: Method, path: string, body?: unknown, once?: string): Promise<ProviderResult<unknown>> {
   const using = transport();
   if (!using) return { ok: false, problem: 'not_configured' };
   const url = new URL(path.startsWith(`${BASE_PATH}/`) ? path : `${BASE_PATH}${path}`, using.api);
@@ -160,6 +169,7 @@ async function call(method: Method, path: string, body?: unknown): Promise<Provi
         Authorization: `Bearer ${using.token}`,
         Accept: 'application/json',
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(once ? { 'Idempotency-Key': once } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       cache: 'no-store',
@@ -172,23 +182,27 @@ async function call(method: Method, path: string, body?: unknown): Promise<Provi
   const read = await response.json().catch(() => null);
   if (response.ok) return { ok: true, value: read };
   const detail = saidBy(read, using.token);
+  const code = namedBy(read);
   switch (response.status) {
     case 401:
       return { ok: false, problem: 'refused' };
     case 403:
-      return { ok: false, problem: 'not_allowed', detail };
+      return { ok: false, problem: 'not_allowed', detail, code };
     case 404:
       return { ok: false, problem: 'not_found' };
     case 409:
-      return { ok: false, problem: 'conflict', detail };
+      return { ok: false, problem: 'conflict', detail, code };
     case 400:
     case 422:
-      return { ok: false, problem: 'invalid', detail };
+      return { ok: false, problem: 'invalid', detail, code };
     default:
       // 429 and every 5xx: nothing a person typed, and worth another try later.
       return { ok: false, problem: 'unreachable' };
   }
 }
+
+/** The same call, for godaddy-purchases.ts alone: the token never leaves this file. */
+export const registrarCall = call;
 
 const date = (value: unknown): Date | null => {
   if (typeof value !== 'string') return null;

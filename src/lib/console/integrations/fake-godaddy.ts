@@ -8,8 +8,15 @@ import { dirname, join } from 'node:path';
  * call integrations/godaddy.ts makes in the shapes GoDaddy's Domains v3
  * contract gives (developer.godaddy.com/openapi/domains-v3.json, read on
  * 16 December 2026), so the code that reads a real answer is the code that
- * runs. It knows only those calls: list domains, one domain, and a zone's
- * DNS records listed, added, replaced and removed.
+ * runs. It knows only those calls: list domains, one domain, a zone's DNS
+ * records listed, added, replaced and removed, and what
+ * godaddy-purchases.ts asks: whether a name is free, suggestions, a quote
+ * for a registration or a renewal, the purchase and its record, and
+ * auto-renew. Nothing is charged, since there is nothing to charge.
+ *
+ * Names it treats specially: one starting "taken" is never free, one
+ * starting "premium" carries a one-off fee, and anything outside .com,
+ * .net, .org, .co and .africa is a TLD it does not sell.
  *
  * It starts with three domains and keeps what is done to it in a file
  * (FAKE_GODADDY_STATE, by default .next/fake-godaddy.json). Delete the file
@@ -18,14 +25,16 @@ import { dirname, join } from 'node:path';
  * FAKE_GODADDY_FAULT makes it misbehave: `unreachable` (no answer at all),
  * `refused` (the token is turned away with a 401), `no_scope` (reads work,
  * every change answers 403), `busy` (429 with no body, as the real one
- * does), `slow` (every answer takes eight seconds). Several can be given,
- * separated by commas.
+ * does), `slow` (every answer takes eight seconds), `no_card` (a quote is
+ * refused because the account has no payment method), `declined` (a
+ * purchase is accepted and then fails), `pending` (a purchase never
+ * finishes). Several can be given, separated by commas.
  *
  * Chosen by GODADDY_ACCESS_TOKEN="fake". Never in production: godaddy.ts
  * refuses it there, and so does this file.
  */
 
-export const FAKE_GODADDY_FAULTS = ['unreachable', 'refused', 'no_scope', 'busy', 'slow'] as const;
+export const FAKE_GODADDY_FAULTS = ['unreachable', 'refused', 'no_scope', 'busy', 'slow', 'no_card', 'declined', 'pending'] as const;
 export type FakeGodaddyFault = (typeof FAKE_GODADDY_FAULTS)[number];
 const SLOW_MS = 8_000;
 
@@ -53,7 +62,27 @@ type FakeDomain = {
   nameServers: string[];
   records: FakeRecord[];
 };
-type FakeState = { version: 1; nextId: number; domains: Record<string, FakeDomain> };
+type FakeQuote = { token: string; kind: 'register' | 'renew'; domain: string; period: number; value: number; expiresAt: string; used: boolean };
+type FakePurchase = { id: string; kind: 'register' | 'renew'; key: string; domain: string; period: number; status: string; expiresAt?: string; polls: number };
+type FakeState = {
+  version: 1;
+  nextId: number;
+  domains: Record<string, FakeDomain>;
+  quotes?: Record<string, FakeQuote>;
+  purchases?: Record<string, FakePurchase>;
+};
+
+/** What a year costs, in cents: [the first year, each later year]. */
+const PRICES: Record<string, [number, number]> = {
+  com: [919, 1159],
+  net: [1299, 1499],
+  org: [799, 1199],
+  co: [1999, 2999],
+  africa: [1499, 1899],
+};
+const QUOTE_MINUTES = 15;
+const tldOf = (domain: string) => domain.slice(domain.indexOf('.') + 1);
+const usd = (value: number) => ({ currencyCode: 'USD', value });
 
 const OWN_SERVERS = ['ns01.domaincontrol.com', 'ns02.domaincontrol.com'];
 
@@ -200,6 +229,44 @@ export function createFakeGodaddy(options: { stateFile?: string; faults?: FakeGo
 
   const managed = (record: FakeRecord) => record.name === '@' && (record.type === 'NS' || record.type === 'SOA');
 
+  const wellFormed = (domain: string) => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9-]+)+$/.test(domain);
+  const free = (state: FakeState, domain: string) => !state.domains[domain] && !domain.startsWith('taken');
+  const premium = (domain: string) => domain.startsWith('premium');
+  /** One name as check-availability and suggestions give it. */
+  const offer = (state: FakeState, domain: string) => {
+    const price = PRICES[tldOf(domain)];
+    const available = Boolean(price) && free(state, domain);
+    return {
+      domain,
+      available,
+      definitive: false,
+      ...(available && price
+        ? {
+            prices: [1, 2, 3].map((period) => ({
+              period,
+              price: usd(price[0] + price[1] * (period - 1)),
+              renewalPrice: usd(price[1]),
+              ...(premium(domain) ? { fees: [{ type: 'ONE_TIME_PREMIUM_DOMAIN_PURCHASE', fee: usd(390_000) }] } : {}),
+            })),
+          }
+        : {}),
+    };
+  };
+  const addYears = (from: string | Date, years: number) => {
+    const next = new Date(from);
+    next.setUTCFullYear(next.getUTCFullYear() + years);
+    return next.toISOString();
+  };
+  const purchaseBody = (purchase: FakePurchase) => ({
+    [purchase.kind === 'register' ? 'registrationId' : 'renewalId']: purchase.id,
+    operationId: purchase.id,
+    domain: purchase.domain,
+    period: purchase.period,
+    status: purchase.status,
+    ...(purchase.expiresAt ? { expiresAt: purchase.expiresAt } : {}),
+    links: [{ rel: 'self', href: `/v3/domains/${purchase.kind === 'register' ? 'registrations' : 'renewals'}/${purchase.id}` }],
+  });
+
   return async function fakeFetch(input: string, init: RequestInit): Promise<Response> {
     if (faults.has('unreachable')) throw new TypeError('fetch failed');
     if (faults.has('slow')) await sleep(options.slowMs ?? SLOW_MS, init.signal);
@@ -246,6 +313,182 @@ export function createFakeGodaddy(options: { stateFile?: string; faults?: FakeGo
     if (method === 'GET' && one) {
       const domain = state.domains[decodeURIComponent(one[1]!).toLowerCase()];
       return domain ? json(domainBody(domain)) : error(404, 'NOT_FOUND', 'The requested resource was not found.');
+    }
+
+    // ── What godaddy-purchases.ts asks ──────────────────────────────────────
+    const quotes = (state.quotes ??= {});
+    const purchases = (state.purchases ??= {});
+    const once = new Headers(init.headers).get('idempotency-key') ?? '';
+
+    if (method === 'GET' && path === '/check-availability') {
+      const domain = (url.searchParams.get('domain') ?? '').toLowerCase();
+      if (!wellFormed(domain)) return error(400, 'INVALID_DOMAIN', 'The domain name is not valid.', [{ field: 'domain', issue: 'INVALID_VALUE' }]);
+      return json(offer(state, domain));
+    }
+
+    if (method === 'GET' && path === '/suggestions') {
+      const word = (url.searchParams.get('query') ?? '').toLowerCase().split('.')[0]!.replace(/[^a-z0-9-]/g, '');
+      const size = Math.min(50, Math.max(1, Number(url.searchParams.get('pageSize') ?? 10) || 10));
+      if (!word) return json({ items: [] });
+      const names = [`${word}.com`, `${word}.net`, `${word}.org`, `${word}.co`, `${word}.africa`, `get${word}.com`, `${word}hq.com`];
+      return json({
+        items: names
+          .map((name) => offer(state, name))
+          .filter((item) => item.available)
+          .slice(0, size),
+      });
+    }
+
+    if (method === 'POST' && path === '/registration-quotes') {
+      const sent = body();
+      const domain = String(sent.domain ?? '').toLowerCase();
+      const period = sent.period === undefined ? 1 : Number(sent.period);
+      if (!wellFormed(domain)) return error(400, 'INVALID_DOMAIN', 'The domain name is not valid.', [{ field: '/domain', issue: 'INVALID_VALUE' }]);
+      if (!Number.isInteger(period) || period < 1 || period > 10) return error(422, 'INVALID_PERIOD', 'The period must be between 1 and 10 years.');
+      const price = PRICES[tldOf(domain)];
+      if (!price) return error(422, 'UNSUPPORTED_TLD', 'This TLD is not supported for registration.');
+      if (faults.has('no_card')) {
+        return error(422, 'PAYMENT_PROFILE_REQUIRED', 'The account has no payment method on file.', [{ field: '/profile', issue: 'MISSING_PAYMENT_METHOD' }]);
+      }
+      if (!free(state, domain)) return json({ domain, available: false, period });
+      state.nextId += 1;
+      const token = `qt_fake${String(state.nextId).padStart(6, '0')}`;
+      const value = price[0] + price[1] * (period - 1);
+      const expiresAt = new Date(Date.now() + QUOTE_MINUTES * 60_000).toISOString();
+      quotes[token] = { token, kind: 'register', domain, period, value, expiresAt, used: false };
+      save(state);
+      return json({
+        quoteToken: token,
+        expiresAt,
+        domain,
+        available: true,
+        period,
+        price: usd(value),
+        renewalPrice: usd(price[1]),
+        resolved: {
+          contactSource: 'ACCOUNT',
+          registrantSummary: 'Ubunifu Technologies, Dar es Salaam, TZ',
+          autoRenew: true,
+          privacy: true,
+          nameServers: OWN_SERVERS,
+        },
+        requiredAgreements: [
+          { agreementType: 'API_DPA', title: 'API Domain Purchase Agreement', url: 'https://www.godaddy.com/agreements/showdoc?pageid=reg_sa' },
+        ],
+        irreversible: true,
+        ...(premium(domain) ? { fees: [{ type: 'ONE_TIME_PREMIUM_DOMAIN_PURCHASE', fee: usd(390_000) }] } : {}),
+      });
+    }
+
+    if (method === 'POST' && path === '/renewal-quotes') {
+      const sent = body();
+      const held = state.domains[String(sent.domain ?? '').toLowerCase()];
+      const period = sent.period === undefined ? 1 : Number(sent.period);
+      if (!held) return error(404, 'NOT_FOUND', 'The requested resource was not found.');
+      if (!Number.isInteger(period) || period < 1 || period > 10) return error(422, 'INVALID_PERIOD', 'The period must be between 1 and 10 years.');
+      const price = PRICES[tldOf(held.domain)];
+      if (!price) return error(422, 'UNSUPPORTED_TLD', 'This TLD is not supported for renewal.');
+      if (faults.has('no_card')) return error(422, 'PAYMENT_PROFILE_REQUIRED', 'The account has no payment method on file.');
+      state.nextId += 1;
+      const token = `qt_fake${String(state.nextId).padStart(6, '0')}`;
+      const expiresAt = new Date(Date.now() + QUOTE_MINUTES * 60_000).toISOString();
+      quotes[token] = { token, kind: 'renew', domain: held.domain, period, value: price[1] * period, expiresAt, used: false };
+      save(state);
+      return json({
+        quoteToken: token,
+        expiresAt,
+        domain: held.domain,
+        period,
+        price: usd(price[1] * period),
+        currentExpiresAt: held.expiresAt,
+        resolvedNewExpiresAt: addYears(held.expiresAt, period),
+        irreversible: true,
+      });
+    }
+
+    const buying = method === 'POST' && (path === '/registrations' || path === '/renewals') ? (path === '/registrations' ? 'register' : 'renew') : null;
+    if (buying) {
+      if (once.length < 16 || once.length > 64) return error(400, 'MISSING_IDEMPOTENCY_KEY', 'An Idempotency-Key header of 16 to 64 characters is required.');
+      // The same key again: the same purchase, and nothing bought twice.
+      const before = Object.values(purchases).find((purchase) => purchase.key === once);
+      if (before) return json(purchaseBody(before), 202);
+      const sent = body();
+      const quote = quotes[String(sent.quoteToken ?? '')];
+      if (!quote || quote.kind !== buying) return error(422, 'QUOTE_MISMATCH', 'The quote token is not valid for this request.');
+      if (quote.used) return error(409, 'QUOTE_CONSUMED', 'The quote has already been used.');
+      if (new Date(quote.expiresAt).getTime() < Date.now()) return error(409, 'QUOTE_EXPIRED', 'The quote has expired. Request a new quote.');
+      if (String(sent.domain ?? '').toLowerCase() !== quote.domain || (sent.period === undefined ? 1 : Number(sent.period)) !== quote.period) {
+        return error(422, 'QUOTE_MISMATCH', 'A field no longer matches the quote.');
+      }
+      const consent = sent.consent as { agreedAt?: unknown; agreementTypes?: unknown } | undefined;
+      if (typeof consent?.agreedAt !== 'string' || Number.isNaN(new Date(consent.agreedAt).getTime())) {
+        return error(400, 'MISSING_FIELD', 'consent.agreedAt is required.', [{ field: '/consent/agreedAt', issue: 'MISSING_REQUIRED_FIELD' }]);
+      }
+      if (buying === 'register') {
+        if (premium(quote.domain)) return error(422, 'QUOTE_MISMATCH', 'acknowledgedFees must match the quoted fees.');
+        if (!Array.isArray(consent.agreementTypes) || consent.agreementTypes.join(',') !== 'API_DPA') {
+          return error(422, 'INVALID_AGREEMENT_KEYS', 'The agreement types do not match the quote.');
+        }
+        if (!free(state, quote.domain)) return error(409, 'DOMAIN_UNAVAILABLE', 'The domain is no longer available.');
+      }
+      quote.used = true;
+      state.nextId += 1;
+      const id = `${buying === 'register' ? 'reg' : 'ren'}_fake${String(state.nextId).padStart(6, '0')}`;
+      const purchase: FakePurchase = { id, kind: buying, key: once, domain: quote.domain, period: quote.period, status: 'EXECUTING', polls: 0 };
+      purchases[id] = purchase;
+      save(state);
+      return json(purchaseBody(purchase), 202, { location: `/v3/domains/${path.slice(1)}/${id}` });
+    }
+
+    // GET /registrations/{id} and /renewals/{id}: it finishes the first time it is read.
+    const record = /^\/(registrations|renewals)\/([^/]+)$/.exec(path);
+    if (method === 'GET' && record) {
+      const purchase = purchases[decodeURIComponent(record[2]!)];
+      if (!purchase || (purchase.kind === 'register') !== (record[1] === 'registrations')) return error(404, 'NOT_FOUND', 'The requested resource was not found.');
+      purchase.polls += 1;
+      if (purchase.status === 'EXECUTING' && !faults.has('pending')) {
+        if (faults.has('declined')) {
+          purchase.status = 'FAILED';
+        } else if (purchase.kind === 'register') {
+          const now = new Date().toISOString();
+          purchase.status = 'COMPLETED';
+          purchase.expiresAt = addYears(now, purchase.period);
+          state.domains[purchase.domain] = {
+            domain: purchase.domain,
+            status: 'ACTIVE',
+            expiresAt: purchase.expiresAt,
+            createdAt: now,
+            autoRenew: true,
+            privacy: true,
+            transferLock: true,
+            nameServers: OWN_SERVERS,
+            records: [],
+          };
+        } else {
+          const held = state.domains[purchase.domain];
+          if (held) {
+            held.expiresAt = addYears(held.expiresAt, purchase.period);
+            held.status = 'ACTIVE';
+            purchase.expiresAt = held.expiresAt;
+          }
+          purchase.status = held ? 'COMPLETED' : 'FAILED';
+        }
+      }
+      save(state);
+      return json(purchaseBody(purchase));
+    }
+
+    // POST /domain-names/{domain}/auto-renew, with the bare word true or false.
+    const renewing = /^\/domain-names\/([^/]+)\/auto-renew$/.exec(path);
+    if (method === 'POST' && renewing) {
+      const held = state.domains[decodeURIComponent(renewing[1]!).toLowerCase()];
+      if (!held) return error(404, 'NOT_FOUND', 'The requested resource was not found.');
+      if (once.length < 16) return error(400, 'MISSING_IDEMPOTENCY_KEY', 'An Idempotency-Key header of 16 to 64 characters is required.');
+      const wanted = typeof init.body === 'string' ? init.body.trim() : '';
+      if (wanted !== 'true' && wanted !== 'false') return error(400, 'INVALID_BODY', 'The body must be a boolean value: true or false.');
+      held.autoRenew = wanted === 'true';
+      save(state);
+      return json({ operationId: `op_fake_${held.domain}`, type: 'UPDATE_AUTO_RENEW', domain: held.domain, status: 'COMPLETED' }, 202);
     }
 
     // /zones/{zone}/dns-records and /zones/{zone}/dns-records/{recordId}

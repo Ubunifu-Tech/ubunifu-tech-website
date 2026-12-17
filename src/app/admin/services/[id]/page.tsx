@@ -11,6 +11,8 @@ import { removalFacts } from '@/lib/console/services/removal';
 import { stopFacts } from '@/lib/console/services/service-stop';
 import { storefrontUrl } from '@/lib/console/services/storefront';
 import { registrarView } from '@/lib/console/services/registrar';
+import { ordersAgreed } from '@/lib/console/services/domain-orders';
+import { ORDER_STATUS } from '@/lib/console/domain-order-rules';
 import { REGISTRAR_STATUS_LABEL } from '@/lib/console/integrations/godaddy';
 import { dnsFullName, formatTtl, type EditableDnsType } from '@/lib/console/dns-rules';
 import { ResumeServiceButton } from '@/components/services/ResumeServiceButton';
@@ -20,6 +22,7 @@ import { ServiceStatus } from '@/components/services/ServiceStatus';
 import { ServiceMenu, type SuspendOffer } from './ServiceMenu';
 import { StorefrontDetails } from './StorefrontDetails';
 import { AddDnsRecord, DnsRecordMenu, CopyRegistrarFacts } from './DnsRecords';
+import { RegistrarControls } from '../domains/DomainForms';
 import styles from '../../Admin.module.css';
 import forms from '@/styles/forms.module.css';
 import table from '@/styles/table.module.css';
@@ -57,9 +60,10 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
   const owner = staff.role === 'owner';
   const isApp = row.kind === 'website' || row.kind === 'app';
   const inShop = isStorefront(row);
-  const [shop, registrar, activity, removal, suspension] = await Promise.all([
+  const [shop, registrar, purchases, activity, removal, suspension] = await Promise.all([
     inShop ? storefrontUrl() : null,
     registrarView(staff, row),
+    row.kind === 'domain' ? ordersAgreed(staff, { serviceId: row.id }, 5) : [],
     activityFor(staff, [row.id], 60),
     owner && row.isActive ? removalFacts(staff, row.id) : null,
     isApp && row.isActive ? stopFacts(row.id, now) : null,
@@ -368,7 +372,48 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
                   <CopyRegistrarFacts serviceId={row.id} />
                 </div>
               )}
+              {owner && row.isActive && (
+                <RegistrarControls serviceId={row.id} autoRenew={registrar.domain.autoRenew} />
+              )}
             </section>
+
+            {purchases.length > 0 && (
+              <div className={table.frame}>
+                <div className={table.toolbar}>
+                  <div className={table.toolbarText}>
+                    <h2 className={table.title}>Purchases</h2>
+                  </div>
+                </div>
+                <div className={table.scroll}>
+                  <table className={`${table.table} ${table.compact}`}>
+                    <thead>
+                      <tr>
+                        <th className={table.th} scope="col">Purchase</th>
+                        <th className={table.th} scope="col">Status</th>
+                        <th className={table.th} scope="col">Agreed</th>
+                        <th className={`${table.th} ${table.numericHead}`} scope="col">Price</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {purchases.map((order) => (
+                        <tr key={order.id} className={table.tr}>
+                          <td className={`${table.td} ${table.primary}`}>
+                            <Link href={`/services/domains/orders/${order.id}`} className={table.link}>
+                              {order.kind === 'register' ? 'Registration' : 'Renewal'}
+                            </Link>
+                          </td>
+                          <td className={table.td}>
+                            <ServiceStatus state={ORDER_STATUS[order.status]} />
+                          </td>
+                          <td className={`${table.td} ${table.nowrap}`}>{order.agreedAt ? formatShortDate(order.agreedAt) : <span className={table.muted}>—</span>}</td>
+                          <td className={`${table.td} ${table.numeric}`}>{order.price}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
 
             <div className={table.frame}>
               <div className={table.toolbar}>

@@ -366,16 +366,18 @@ change a domain's DNS records without leaving the service's page.
   anything the registrar says back. It lists the account's domains, reads
   one, and lists, adds, replaces and removes DNS records. Every call
   answers with a result and never throws.
-- **What it never sends.** Nothing that spends money (a registration, a
-  renewal, a transfer) and nothing that moves a domain (name servers, the
-  transfer lock, contacts). The token needs only `domains.domain:read` and
-  `domains.dns:update`. `npm run check:registrar` fails if the file starts
-  to send any of them.
+- **What that file never sends.** Nothing that spends money (a
+  registration, a renewal, a transfer) and nothing that moves a domain
+  (name servers, the transfer lock, contacts). For reading and DNS the
+  token needs only `domains.domain:read` and `domains.dns:update`.
+  `npm run check:registrar` fails if the file starts to send any of them.
+  Buying is a separate file, below.
 - **The stand-in.** `GODADDY_ACCESS_TOKEN="fake"` uses
   `integrations/fake-godaddy.ts`, which stands in for `fetch` and answers
   in the shapes GoDaddy's contract gives. Three domains, kept in
   `.next/fake-godaddy.json`. `FAKE_GODADDY_FAULT` makes it fail
-  (`unreachable`, `refused`, `no_scope`, `busy`, `slow`). It is refused in
+  (`unreachable`, `refused`, `no_scope`, `busy`, `slow`, `no_card`,
+  `declined`, `pending`). It is refused in
   production, and a production build with it stops. `GODADDY_ENV="ote"`
   points a real token at GoDaddy's test environment.
 - **The rules** for a record need no registrar and are in
@@ -394,6 +396,43 @@ change a domain's DNS records without leaving the service's page.
   and neither assistant can reach it.
 - **Settings, Hosting** (owners) lists every domain in the account, with
   the service that records each.
+
+### Buying and renewing a domain
+
+The second part ([plan, section 13.1](docs/HOSTING_SERVICES_PLAN.md)). The
+registrar charges the card saved on our account and a purchase cannot be
+undone, so the order of things is fixed and a check holds it there.
+
+- **Find a domain** (Services, then a client) asks the registrar whether a
+  name is free and what a year costs. Looking keeps nothing.
+- **A price** is asked for by an owner and kept as a `DomainOrder`, status
+  `quoted`. The registrar holds it for a few minutes. Nothing is bought.
+- **The purchase** happens on the order's page only. An owner types the
+  domain and ticks the registrar's agreements; that moment is written down
+  (`submitted`, who, when) before the registrar is asked, and is what the
+  registrar is told. Each order has its own key, so sending it twice buys
+  once. A registration makes the domain's service when the registrar says
+  it is done; a renewal moves the service's date.
+- **What is refused.** Anyone but an owner; a price that ran out; a premium
+  name; a price not in US dollars or over US$300 (`ORDER_CEILING_MINOR`);
+  our own domains; a name already a service.
+- **When the registrar is slow or silent**, the order stays `submitted` and
+  its page offers "Check again". Only an owner's press sends the same
+  purchase again, and only while the price still stands. No schedule and
+  no retry starts or repeats a purchase.
+- **Whose name.** GoDaddy registers to the account's own profile; the
+  console sends no registrant. The order shows that name before the owner
+  agrees.
+- **Auto-renew** on a domain's page is an owner's switch, since on means
+  our card is charged when the domain comes due.
+- **The token** needs `domains.domain:create` to register and
+  `domains.domain:update` to renew or change auto-renew, on top of the two
+  above. Without them the registrar refuses and the console says so.
+- **Where the code is.** `integrations/godaddy-purchases.ts` holds the
+  calls and is imported by `services/domain-orders.ts` alone;
+  `domain-order-rules.ts` holds the rules. `npm run check:domain-orders`
+  covers the rules, what is sent, whole purchases against the stand-in,
+  and that no schedule, client page or assistant reaches any of it.
 
 ### Available scripts
 

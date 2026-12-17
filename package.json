@@ -15,7 +15,7 @@
     "check:hero-assets": "node scripts/check-hero-assets.mjs",
     "check:product-art": "node scripts/check-product-art.mjs",
     "brand:export": "node scripts/export-brand-assets.mjs",
-    "check": "npm run lint && npm run typecheck && npm run check:typography && npm run check:editor && npm run check:diff && npm run check:dates && npm run check:css && npm run check:hosting && npm run check:apps && npm run check:services && npm run check:registrar",
+    "check": "npm run lint && npm run typecheck && npm run check:typography && npm run check:editor && npm run check:diff && npm run check:dates && npm run check:css && npm run check:hosting && npm run check:apps && npm run check:services && npm run check:registrar && npm run check:domain-orders",
     "postinstall": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
@@ -39,6 +39,7 @@
     "check:hosting": "tsx scripts/check-hosting.mts",
     "check:services": "tsx scripts/check-services.mts",
     "check:registrar": "tsx scripts/check-registrar.mts",
+    "check:domain-orders": "tsx scripts/check-domain-orders.mts",
     "check:apps": "tsx scripts/check-apps.mts"
   },
   "engines": {

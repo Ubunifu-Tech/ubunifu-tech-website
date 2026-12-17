@@ -1,0 +1,218 @@
+/* The bar along the bottom of a phone, and the sheet More lifts up from it.
+   Whoever shows the bar leaves room for it under the page: --tab-height and
+   the safe area below it. */
+
+.bar {
+  position: fixed;
+  z-index: 30;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: none;
+  height: calc(3.75rem + env(safe-area-inset-bottom));
+  padding: 0 max(var(--space-2), env(safe-area-inset-right)) env(safe-area-inset-bottom)
+    max(var(--space-2), env(safe-area-inset-left));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.item {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1875rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-tertiary);
+  font: inherit;
+  font-size: var(--font-size-caption);
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.item[aria-current='page'],
+.item[data-current] {
+  color: var(--accent-deep);
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -4px;
+  border-radius: var(--app-radius-control);
+}
+
+/* The icon sits on a short pill that fills in for the page you are on. */
+.icon {
+  position: relative;
+  display: inline-flex;
+  width: 3.25rem;
+  height: 1.75rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  transition: background var(--transition-fast);
+}
+
+.item[aria-current='page'] .icon,
+.item[data-current] .icon {
+  background: var(--accent-dim);
+}
+
+.text {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Something is waiting there: open it to see how much. */
+.dot {
+  position: absolute;
+  top: 0.1875rem;
+  right: 0.875rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  border: 1.5px solid var(--surface);
+  border-radius: 50%;
+  background: var(--accent-deep);
+  box-sizing: content-box;
+}
+
+/* More: the rest of the menu, lifted up from the bar. */
+.sheet {
+  display: flex;
+  max-height: 85dvh;
+  flex-direction: column;
+  padding: 0 var(--space-3) calc(var(--space-4) + env(safe-area-inset-bottom));
+  border-radius: 18px 18px 0 0;
+  background: var(--surface);
+  box-shadow: var(--app-shadow-pop);
+  overflow-y: auto;
+  animation: sheetUp 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.grip {
+  display: flex;
+  width: 100%;
+  height: 1.75rem;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.grip::before {
+  width: 2.25rem;
+  height: 0.25rem;
+  border-radius: var(--radius-pill);
+  background: var(--border-active);
+  content: '';
+}
+
+.grip:focus-visible {
+  outline: none;
+}
+
+.grip:focus-visible::before {
+  background: var(--accent);
+}
+
+.list {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.8125rem 0.75rem;
+  border-radius: var(--app-radius-control);
+  color: var(--text-secondary);
+  font-size: var(--font-size-body);
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.row[aria-current='page'] {
+  background: var(--accent-dim);
+  color: var(--accent-deep);
+}
+
+.rowIcon {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-tertiary);
+}
+
+.row[aria-current='page'] .rowIcon {
+  color: var(--accent);
+}
+
+.rowText {
+  min-width: 0;
+  flex: 1;
+}
+
+.rowCount {
+  display: inline-flex;
+  min-width: 1.375rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0.4375rem;
+  border-radius: var(--radius-pill);
+  background: var(--accent-deep);
+  color: var(--text-inverse);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+
+@keyframes sheetUp {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet {
+    animation: none;
+  }
+}
+
+
+/* Shown up to a tablet's width, or only up to a phone's. */
+@media (max-width: 60rem) {
+  .bar[data-up-to='tablet'] {
+    display: flex;
+  }
+}
+
+@media (max-width: 48rem) {
+  .bar[data-up-to='phone'] {
+    display: flex;
+  }
+}
+
+@media print {
+  .bar {
+    display: none;
+  }
+}

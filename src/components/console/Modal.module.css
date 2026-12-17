@@ -32,6 +32,16 @@
   overflow: visible;
 }
 
+/* A sheet from the bottom edge, the full width of the screen. */
+.end {
+  margin: 0;
+  inset: auto 0 0 0;
+  width: 100%;
+  max-width: none;
+  max-height: 85dvh;
+  overflow: visible;
+}
+
 /* The page behind stays where it is while a dialog is open. */
 :global(html):has(.modal[open]) {
   overflow: hidden;

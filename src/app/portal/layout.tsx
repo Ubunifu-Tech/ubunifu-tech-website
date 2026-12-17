@@ -1,5 +1,5 @@
 import React from 'react';
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
 import { headers } from 'next/headers';
 import { unstable_rethrow } from 'next/navigation';
@@ -10,7 +10,8 @@ import { getClientActor } from '@/lib/console/auth';
 import { db } from '@/lib/db';
 import { awaitingSignature, liveInvoice, liveTicket } from '@/lib/console/live';
 import { clientServiceList, needingClient } from '@/lib/console/services/client-services';
-import { PortalNav, type PortalCounts } from './PortalNav';
+import { PhoneTableLabels } from '@/components/console/PhoneTableLabels';
+import { PortalNav, PortalTabs, type PortalCounts } from './PortalNav';
 import styles from './Portal.module.css';
 
 /**
@@ -29,6 +30,10 @@ export const metadata: Metadata = {
   title: { default: 'Your portal · Ubunifu', template: '%s · Ubunifu portal' },
   robots: { index: false, follow: false, nocache: true },
 };
+
+// The page runs to the edges of a phone's screen, and the bar at the bottom
+// keeps clear of the home indicator with its own padding.
+export const viewport: Viewport = { viewportFit: 'cover' };
 
 /** Entrance screens under /portal, which are always shown without the bar. */
 const ENTRANCE = /^\/portal\/(sign-in|reset|link)(\/|\?|$)/;
@@ -120,6 +125,8 @@ export default async function PortalLayout({ children }: { children: React.React
         </div>
       </header>
       {children}
+      <PortalTabs counts={counts} hasServices={hasServices} />
+      <PhoneTableLabels />
       <Assistant variant="portal" />
     </div>
   );

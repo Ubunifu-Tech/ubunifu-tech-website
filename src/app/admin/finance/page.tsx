@@ -358,7 +358,7 @@ export default async function ReportsPage({
             </div>
           </div>
           <div className={table.scroll}>
-            <table className={table.table}>
+            <table className={`${table.table} ${table.matrix}`}>
               <thead>
                 <tr>
                   <th className={table.th} scope="col">

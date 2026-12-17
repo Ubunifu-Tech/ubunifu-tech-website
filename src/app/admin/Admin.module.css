@@ -359,66 +359,13 @@
   padding-top: var(--space-5);
 }
 
-/* Phone only: the button that opens the navigation. */
-.menuButton {
-  display: none;
-}
-
-.menuButton {
-  width: 2.5rem;
-  height: 2.5rem;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--border);
-  border-radius: var(--app-radius-control);
-  background: var(--surface);
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
-.menuButton:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.drawer {
-  display: flex;
-  width: min(19rem, 86vw);
-  height: 100%;
-  flex-direction: column;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--space-3) var(--space-6);
-  background: var(--surface);
-  box-shadow: var(--app-shadow-pop);
-  overflow-y: auto;
-  animation: slideIn 200ms ease-out;
-}
-
-.drawerHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.drawerHead .menuButton {
-  display: inline-flex;
-}
-
-@keyframes slideIn {
-  from {
-    transform: translateX(-100%);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .drawer {
-    animation: none;
-  }
-}
+/* ── Phone and tablet ── */
 
 @media (max-width: 60rem) {
   .shell {
+    --band-height: 3.5rem;
+    --tab-height: 3.75rem;
+
     grid-template-areas:
       'band'
       'work';
@@ -427,36 +374,52 @@
 
   .band {
     display: flex;
-    justify-content: space-between;
-    padding: 0 var(--space-4);
+    gap: var(--space-3);
+    padding: 0 max(var(--space-4), env(safe-area-inset-right)) 0 max(var(--space-4), env(safe-area-inset-left));
   }
 
   .bandStart {
+    flex: none;
     padding: 0;
     border-right: 0;
   }
 
   .bandEnd {
+    flex: 1;
     padding: 0;
+  }
+
+  .brand {
+    padding: 0;
+  }
+
+  .search {
+    max-width: none;
   }
 
   .sidebar {
     display: none;
   }
 
-  .menuButton {
-    display: inline-flex;
-  }
-
+  /* The page ends above the bar, never behind it. */
   .work {
-    padding-top: var(--space-4);
+    padding-top: var(--space-2);
+    padding-bottom: calc(var(--tab-height) + env(safe-area-inset-bottom));
   }
 }
 
 /* A phone has room for the mark but not the words beside it. */
-@media (max-width: 30rem) {
+@media (max-width: 40rem) {
   .band .brandText {
     display: none;
+  }
+
+  /* Sixteen pixels in every field: anything smaller and iOS zooms the page
+     in when the field is tapped, and leaves it there. */
+  :global(html):has(.shell) input,
+  :global(html):has(.shell) select,
+  :global(html):has(.shell) textarea {
+    font-size: var(--font-size-body);
   }
 }
 
@@ -1619,4 +1582,32 @@
   align-items: flex-start;
   gap: var(--space-2);
   min-width: 0;
+}
+
+/* ── A phone: the last of the tidying ──────────── */
+
+@media (max-width: 40rem) {
+  /* Facts under a title sit close together, one short line after another. */
+  .facts {
+    gap: var(--space-1) var(--space-4);
+    margin-top: var(--space-2);
+  }
+
+  /* The dots between them go: a line that wraps would start with one. */
+  .projectMeta {
+    gap: var(--space-1) var(--space-4);
+  }
+
+  .projectMeta > span:not(:first-child)::before,
+  .projectMeta > a + span::before {
+    content: none;
+  }
+
+  .frameForm {
+    padding: var(--space-4);
+  }
+
+  .lead {
+    line-height: 1.45;
+  }
 }

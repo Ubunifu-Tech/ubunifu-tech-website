@@ -41,7 +41,7 @@ export type NavCounts = {
   services: number;
 };
 
-const ICONS = {
+export const ICONS = {
   home: LayoutDashboard,
   enquiries: Inbox,
   clients: Building2,
@@ -56,7 +56,7 @@ const ICONS = {
   settings: Settings,
 } as const;
 
-type Item = {
+export type Item = {
   href: string;
   label: string;
   icon: keyof typeof ICONS;
@@ -72,7 +72,7 @@ type Item = {
 
 const MONEY_PAGES = ['/invoices', '/payments', '/receipts', '/refunds', '/renewals', '/finance'];
 
-function items(permissions: readonly Permission[]): { main: Item[]; record: Item[] } {
+export function items(permissions: readonly Permission[]): { main: Item[]; record: Item[] } {
   // Money opens on invoices, or on the reports for a role that sees the books
   // but not the invoices.
   const moneyHref = permissions.includes('invoices') ? '/invoices' : '/finance';
@@ -104,6 +104,38 @@ function items(permissions: readonly Permission[]): { main: Item[]; record: Item
   };
 }
 
+/** What this person may open, in the menu's two groups. */
+export function allowedItems(permissions: readonly Permission[]): { main: Item[]; record: Item[] } {
+  const allowed = (item: Item) => !item.need || item.need.some((need) => permissions.includes(need));
+  const { main, record } = items(permissions);
+  return { main: main.filter(allowed), record: record.filter(allowed) };
+}
+
+/** The item the page at this address belongs to. */
+export function currentItem(all: Item[], pathname: string): Item | undefined {
+  const under = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  return all
+    .filter((item) =>
+      item.href === '/' ? pathname === '/' : under(item.href) || (item.also ?? []).some(under),
+    )
+    .sort((a, b) => b.href.length - a.href.length)[0];
+}
+
+/** The count on an item, for those whose job it is. */
+export function itemCount(item: Item, counts: NavCounts, permissions: readonly Permission[]): number {
+  return item.count && (!item.countNeed || permissions.includes(item.countNeed)) ? counts[item.count] : 0;
+}
+
+/**
+ * Where an item leads from this page. Copilot, opened from a record's own
+ * page, carries that record along so the conversation starts about it.
+ */
+export function itemHref(item: Item, pathname: string): string {
+  if (item.href !== '/copilot') return item.href;
+  const onRecord = /^\/(projects|clients|documents|invoices)\/(?!new$)[A-Za-z0-9_-]+$/.test(pathname);
+  return onRecord ? `/copilot?about=${encodeURIComponent(pathname)}` : '/copilot';
+}
+
 export function ConsoleNav({
   counts,
   permissions,
@@ -113,8 +145,7 @@ export function ConsoleNav({
   permissions: readonly Permission[];
   /**
    * Set in the sidebar, where the navigation can be narrowed to its icons:
-   * whether it starts that way. Left out in the phone drawer, which is always
-   * full width and has no such button.
+   * whether it starts that way.
    */
   rail?: boolean;
 }) {
@@ -132,15 +163,9 @@ export function ConsoleNav({
     }
     document.cookie = `${NAV_COOKIE}=${next ? 'rail' : 'wide'}; path=/; max-age=31536000; samesite=lax`;
   };
-  const allowed = (item: Item) => !item.need || item.need.some((need) => permissions.includes(need));
-  const { main, record } = items(permissions);
-  const groups = [main.filter(allowed), record.filter(allowed)];
-  const under = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
-  const matching = [...main, ...record]
-    .filter((item) =>
-      item.href === '/' ? pathname === '/' : under(item.href) || (item.also ?? []).some(under),
-    )
-    .sort((a, b) => b.href.length - a.href.length)[0];
+  const { main, record } = allowedItems(permissions);
+  const groups = [main, record];
+  const matching = currentItem([...main, ...record], pathname);
 
   return (
     <nav className={styles.nav} aria-label="Console">
@@ -149,15 +174,12 @@ export function ConsoleNav({
           {group.map((item) => {
             const Icon = ICONS[item.icon];
             const current = matching?.href === item.href;
-            const count =
-              item.count && (!item.countNeed || permissions.includes(item.countNeed))
-                ? counts[item.count]
-                : 0;
+            const count = itemCount(item, counts, permissions);
 
             return (
               <Link
                 key={item.href}
-                href={item.href}
+                href={itemHref(item, pathname)}
                 className={styles.navLink}
                 aria-current={current ? 'page' : undefined}
                 // Icons alone need their name on hover; the label still reads aloud.

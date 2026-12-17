@@ -350,3 +350,12 @@
     display: grid;
   }
 }
+
+/* Phone and tablet: the bar along the bottom takes its share of the screen,
+   and the box to type in sits just above it. */
+@media (max-width: 60rem) {
+  .workspace {
+    height: calc(100dvh - var(--band-height, 3.5rem) - var(--tab-height, 3.75rem) - env(safe-area-inset-bottom));
+    margin-top: calc(-1 * var(--space-2));
+  }
+}

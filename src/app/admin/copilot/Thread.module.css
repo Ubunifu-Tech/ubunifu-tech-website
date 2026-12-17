@@ -1,37 +1,5 @@
-/* The console assistant: a button in the top band and a panel docked to the
-   right edge, under the band. On a wide screen the page makes room for it; on
-   anything narrower it lies over the page. Controls borrow the console's
+/* The console assistant's conversation. Controls borrow the console's
    tokens so it reads as part of the shell, not something added to it. */
-
-.trigger {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-2);
-  height: 2.375rem;
-  padding: 0 0.875rem;
-  border: 1px solid var(--border);
-  border-radius: var(--app-radius-control);
-  background: var(--surface);
-  color: var(--text-primary);
-  font-family: var(--font-body);
-  font-size: var(--font-size-small);
-  font-weight: var(--font-weight-medium);
-  cursor: pointer;
-}
-
-.trigger:hover {
-  border-color: var(--border-active);
-}
-
-.trigger {
-  text-decoration: none;
-}
-
-.trigger[aria-current='page'] {
-  border-color: var(--border-active);
-  background: var(--surface-3);
-}
 
 .starter {
   width: 100%;
@@ -361,18 +329,6 @@
 .send:disabled {
   opacity: 0.4;
   cursor: default;
-}
-
-@media (max-width: 40rem) {
-  .trigger span {
-    display: none;
-  }
-
-  .trigger {
-    width: 2.375rem;
-    justify-content: center;
-    padding: 0;
-  }
 }
 
 /* ── What a reply is made of ─────────────────────── */

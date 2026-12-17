@@ -141,15 +141,15 @@ export default async function ClientsPage({
             <thead>
               <tr>
                 <th className={table.th} scope="col">Client</th>
-                <th className={table.th} scope="col">Country</th>
+                <th className={`${table.th} ${table.deskOnly}`} scope="col">Country</th>
                 <th className={table.th} scope="col">Main contact</th>
-                <th className={table.th} scope="col">Email</th>
+                <th className={`${table.th} ${table.deskOnly}`} scope="col">Email</th>
                 <th className={table.th} scope="col">Portal</th>
                 <th className={`${table.th} ${table.numericHead}`} scope="col">Open projects</th>
                 {seesValue && (
                   <th className={`${table.th} ${table.numericHead}`} scope="col">Committed</th>
                 )}
-                <th className={table.th} scope="col">Added</th>
+                <th className={`${table.th} ${table.deskOnly}`} scope="col">Added</th>
               </tr>
             </thead>
             <tbody>
@@ -205,11 +205,11 @@ export default async function ClientsPage({
                           {client.name}
                         </Link>
                       </td>
-                      <td className={`${table.td} ${table.nowrap}`}>{client.country}</td>
+                      <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>{client.country}</td>
                       <td className={table.td}>
                         {primary ? primary.name : <span className={table.muted}>No contact</span>}
                       </td>
-                      <td className={table.td}>
+                      <td className={`${table.td} ${table.deskOnly}`}>
                         {primary?.email ?? <span className={table.muted}>None yet</span>}
                       </td>
                       <td className={table.td}>
@@ -240,7 +240,7 @@ export default async function ClientsPage({
                           )}
                         </td>
                       )}
-                      <td className={`${table.td} ${table.nowrap}`}>
+                      <td className={`${table.td} ${table.nowrap} ${table.deskOnly}`}>
                         {formatShortDate(client.createdAt)}
                       </td>
                     </tr>

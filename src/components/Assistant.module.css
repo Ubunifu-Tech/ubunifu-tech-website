@@ -9,7 +9,9 @@
 .launcher {
   position: fixed;
   right: var(--space-5);
-  bottom: var(--space-5);
+  /* --tab-clear is set where a bar runs along the bottom of the screen, as in
+     the portal on a phone, so the button sits above it. */
+  bottom: calc(var(--space-5) + var(--tab-clear, 0px));
   z-index: 60;
   display: inline-flex;
   min-height: 3rem;
@@ -544,7 +546,7 @@
 @media (max-width: 40rem) {
   .launcher {
     right: var(--space-4);
-    bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
+    bottom: calc(var(--space-4) + var(--tab-clear, 0px) + env(safe-area-inset-bottom));
     width: 3.25rem;
     height: 3.25rem;
     min-height: 0;

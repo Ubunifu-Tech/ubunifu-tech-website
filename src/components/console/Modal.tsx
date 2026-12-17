@@ -28,7 +28,7 @@ export function Modal({
   id?: string;
   label?: string;
   labelledBy?: string;
-  placement?: 'center' | 'start';
+  placement?: 'center' | 'start' | 'end';
   /** The box itself. */
   className?: string;
   /** Called on Escape, a backdrop click or a close by the browser. Must be safe to call twice. */

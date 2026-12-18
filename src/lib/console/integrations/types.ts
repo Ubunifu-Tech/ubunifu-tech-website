@@ -19,7 +19,7 @@ export type ProviderProblem =
 
 export type ProviderResult<Value> =
   | { ok: true; value: Value }
-  | { ok: false; problem: ProviderProblem; detail?: string };
+  | { ok: false; problem: ProviderProblem; detail?: string; /** The outside system's own name for the error, when it gave one. */ code?: string };
 
 /** Where a website or app runs. The same names as the AppPlatform enum. */
 export type AppPlatformName = 'vercel' | 'railway';

@@ -86,6 +86,11 @@ model Client {
   currency  String    @default("USD")
   website   String?
   notes     String?
+  /// The client's own customer account at the registrar, made or tied by an
+  /// owner. Their domains are bought in it, in their name. Never a password.
+  registrarShopperId    String?   @unique
+  registrarAccountEmail String?
+  registrarAccountAt    DateTime?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
@@ -95,6 +100,7 @@ model Client {
   invoices        Invoice[]
   tickets         Ticket[]
   managedServices ManagedService[]
+  domainOrders    DomainOrder[]
   enquiries       Enquiry[]
   conversations   Conversation[]
   costs           Cost[]
@@ -913,6 +919,8 @@ model ManagedService {
   selfService Boolean            @default(false)
   /// For a domain, whose name it is registered in.
   registrant  String?
+  /// The customer account at the registrar that holds this domain. Null: our own account.
+  registrarShopperId String?
   /// Anything staff need to remember about it.
   notes       String?
   createdAt   DateTime           @default(now())
@@ -922,9 +930,73 @@ model ManagedService {
   /// For a website or app: its parts, each on a platform.
   hostedApps     HostedApp[]
   tickets        Ticket[]
+  /// What was bought for it at the registrar: its registration and each renewal.
+  domainOrders   DomainOrder[]
 
   @@index([clientId])
   @@index([renewsAt])
+}
+
+enum DomainOrderKind {
+  register
+  renew
+}
+
+enum DomainOrderStatus {
+  quoted // a price is held; nothing is bought
+  submitted // an owner agreed and the registrar was asked; written before the call, so a timeout is not a mystery
+  completed
+  failed // the registrar said no, or holds nothing; failure says why
+}
+
+/// One purchase at the registrar: a domain's registration or a renewal. It
+/// starts as a price the registrar holds for a few minutes, and becomes a
+/// purchase only when an owner agrees with that price in front of them. The
+/// registrar charges the card on our account there and it cannot be undone,
+/// so who agreed and when is kept for good.
+model DomainOrder {
+  id               String            @id @default(cuid())
+  kind             DomainOrderKind
+  status           DomainOrderStatus @default(quoted)
+  domain           String
+  /// Years.
+  period           Int
+  clientId         String
+  client           Client            @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  /// The service renewed, or the one a registration made once it completed.
+  serviceId        String?
+  service          ManagedService?   @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  /// The customer account at the registrar the purchase is made in. Null: our own account.
+  shopperId        String?
+  priceMinor       Int
+  currency         String
+  /// What a later year costs, when the registrar said.
+  renewalMinor     Int?
+  /// Whose name the registrar will put on it, in its own words.
+  registrant       String?
+  /// The agreements the registrar wants accepted: [{ type, title, url }].
+  agreements       Json              @default("[]")
+  /// The registrar's handle for the price. Emptied once it is used or dead.
+  quoteToken       String?
+  quoteExpiresAt   DateTime
+  /// Sent with the purchase, so sending it twice buys once.
+  idempotencyKey   String            @unique
+  /// The registrar's id for the registration or renewal, once it answered.
+  externalId       String?
+  /// Before a renewal, and what the registrar said it becomes.
+  expiresBefore    DateTime?
+  expiresAfter     DateTime?
+  quotedById       String
+  /// The moment an owner agreed, sent to the registrar as it is.
+  agreedAt         DateTime?
+  agreedById       String?
+  failure          String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  @@index([clientId])
+  @@index([status])
+  @@index([domain])
 }
 
 enum HostingAccountStatus {

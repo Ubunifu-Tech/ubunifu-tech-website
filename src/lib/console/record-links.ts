@@ -30,6 +30,7 @@ export async function recordLinks(refs: Ref[], staff: StaffActor): Promise<Map<s
     RegularCost: can(staff, 'finance'),
     OrgSettings: can(staff, 'billing_settings'),
     ManagedService: can(staff, 'services'),
+    DomainOrder: can(staff, 'services'),
     HostingSettings: staff.role === 'owner',
   };
   const ids = (type: string) =>
@@ -160,6 +161,7 @@ export async function recordLinks(refs: Ref[], staff: StaffActor): Promise<Map<s
   for (const id of ids('RegularCost')) put('RegularCost', id, '/finance/costs#regular-costs');
   for (const id of ids('OrgSettings')) put('OrgSettings', id, '/settings/billing');
   for (const id of ids('ManagedService')) put('ManagedService', id, `/services/${id}`);
+  for (const id of ids('DomainOrder')) put('DomainOrder', id, `/services/domains/orders/${id}`);
   for (const id of ids('HostingSettings')) put('HostingSettings', id, '/settings/hosting');
   // Lines kept from when a hosting server could be connected.
   for (const id of ids('HostingServer')) put('HostingServer', id, '/settings/hosting');

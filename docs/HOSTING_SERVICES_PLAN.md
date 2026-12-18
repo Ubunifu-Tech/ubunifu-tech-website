@@ -1904,11 +1904,14 @@ earlier phases were:
 1. **Domains and DNS, reading and records.** Done: the account's domains,
    a domain's standing, and its DNS records added, changed and removed.
    Nothing that spends money.
-2. **Finding and buying a name.** Search, a quote, and a registration an
-   owner confirms with the price in front of them. GoDaddy charges the card
-   on our account and the purchase cannot be undone; it also wants the real
-   moment a person agreed to its terms, so the confirmation is a person's
-   click and never automatic. Renewals and auto-renew go with it.
+2. **Finding and buying a name.** Done (17 December 2026), against the
+   stand-in only: search, a held price, and a registration or renewal an
+   owner confirms on the order's page by typing the domain and ticking the
+   registrar's agreements. GoDaddy charges the card on our account and the
+   purchase cannot be undone; it also wants the real moment a person agreed,
+   so that moment is written down first and nothing automatic ever buys.
+   One purchase is capped at US$300 before tax, and premium names are left
+   to the registrar's own site. Auto-renew is an owner's switch.
 3. **Email.** Plans and mailboxes on domains the account holds.
 
 What the first real connection needs from the owner: a GoDaddy account for
@@ -1916,10 +1919,28 @@ client domains with a card and contact details on file, holding at least
 one domain (GoDaddy refuses management calls on an empty account), and a
 personal access token with `domains.domain:read` and `domains.dns:update`.
 
-Not yet known, to settle against the real API before step 2: whether a name
-can be registered in the client's own name. The guide says the registrant
-comes from the account's profile; the contract also takes a registrant in
-the quote. `GODADDY_ENV="ote"` is where to try it.
+Whose name a domain is in (17 and 18 December 2026). Version 3 takes no
+registrant and no payment method in the call: both come from the profile of
+the account the call acts in. The owner's rule is that the console must do
+what the reseller storefront does, where each client has an account of
+their own and never sees GoDaddy. So the console makes a customer account
+per client (Shoppers API, `POST /v1/shoppers/subaccount`) and buys inside
+it with `X-Shopper-Id`, which the version 3 contract describes as
+"Reseller on-behalf-of". Built against the stand-in on 18 December.
+
+Three things GoDaddy has to confirm before a real purchase, asked of the
+owner on 17 December:
+
+1. Whether the reseller plan (Basic or Pro) includes this API access.
+2. Whose payment method is charged for a purchase in a customer's account.
+3. Whether a personal access token is accepted, or only the older key.
+
+The answer to 2 decides how payment is shown and collected; the code that
+agrees and buys does not change. The token also needs
+`domains.domain:create` and `domains.domain:update`.
+
+Not built: a client finding and buying a name themselves in the portal.
+That needs the answer to 2 first.
 
 ## 14. The hosting server's code removed (16 December 2026)
 

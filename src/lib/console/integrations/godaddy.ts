@@ -22,10 +22,10 @@ import type { ProviderProblem, ProviderResult } from './types';
  * environment, where nothing is real and nothing is charged.
  *
  * What this file does not send, and a check fails if it starts to: nothing
- * that spends money (a registration, a renewal, a transfer), nothing that
- * moves a domain away (nameservers, transfer lock, contacts), and no
- * DELETE except one DNS record by its id. Those arrive with their own
- * screens, their own confirmation and their own check.
+ * that spends money, nothing that moves a domain away (nameservers,
+ * transfer lock, contacts), and no DELETE except one DNS record by its id.
+ * What spends money is in godaddy-purchases.ts, which sends through
+ * registrarCall below and is reached only by services/domain-orders.ts.
  */
 
 export const GODADDY_API = 'https://api.godaddy.com';
@@ -144,11 +144,31 @@ function saidBy(body: unknown, token: string): string | undefined {
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
+/** The registrar's own name for an error (QUOTE_EXPIRED, DOMAIN_UNAVAILABLE), when it gave one. */
+function namedBy(body: unknown): string | undefined {
+  const name = (body as { name?: unknown } | null)?.name;
+  return typeof name === 'string' && /^[A-Za-z_]{3,60}$/.test(name) ? name.toUpperCase() : undefined;
+}
+
+/** A customer account's number at the registrar: digits only, ten at most. */
+export const SHOPPER_ID = /^\d{1,10}$/;
+
+/**
+ * What a call may carry besides its body. `once` is sent as the
+ * Idempotency-Key, so the same call sent twice is done once. `as` is a
+ * customer account of ours to act in (X-Shopper-Id); without it the call
+ * acts in our own account. `whole` means the path is given in full, for the
+ * one API outside /v3/domains that godaddy-accounts.ts uses.
+ */
+export type CallOptions = { once?: string; as?: string | null; whole?: boolean };
+
 /** One call. `path` starts after /v3/domains, or is a whole path the registrar gave as a link to the next page. */
-async function call(method: Method, path: string, body?: unknown): Promise<ProviderResult<unknown>> {
+async function call(method: Method, path: string, body?: unknown, options: CallOptions = {}): Promise<ProviderResult<unknown>> {
   const using = transport();
   if (!using) return { ok: false, problem: 'not_configured' };
-  const url = new URL(path.startsWith(`${BASE_PATH}/`) ? path : `${BASE_PATH}${path}`, using.api);
+  // Never sent as it was typed: an account number that is not one stops here.
+  if (options.as && !SHOPPER_ID.test(options.as)) return { ok: false, problem: 'invalid' };
+  const url = new URL(options.whole || path.startsWith(`${BASE_PATH}/`) ? path : `${BASE_PATH}${path}`, using.api);
   // A link to the next page is followed only on the registrar's own address.
   if (url.origin !== new URL(using.api).origin) return { ok: false, problem: 'unreachable' };
 
@@ -160,6 +180,8 @@ async function call(method: Method, path: string, body?: unknown): Promise<Provi
         Authorization: `Bearer ${using.token}`,
         Accept: 'application/json',
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(options.once ? { 'Idempotency-Key': options.once } : {}),
+        ...(options.as ? { 'X-Shopper-Id': options.as } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       cache: 'no-store',
@@ -172,23 +194,27 @@ async function call(method: Method, path: string, body?: unknown): Promise<Provi
   const read = await response.json().catch(() => null);
   if (response.ok) return { ok: true, value: read };
   const detail = saidBy(read, using.token);
+  const code = namedBy(read);
   switch (response.status) {
     case 401:
       return { ok: false, problem: 'refused' };
     case 403:
-      return { ok: false, problem: 'not_allowed', detail };
+      return { ok: false, problem: 'not_allowed', detail, code };
     case 404:
       return { ok: false, problem: 'not_found' };
     case 409:
-      return { ok: false, problem: 'conflict', detail };
+      return { ok: false, problem: 'conflict', detail, code };
     case 400:
     case 422:
-      return { ok: false, problem: 'invalid', detail };
+      return { ok: false, problem: 'invalid', detail, code };
     default:
       // 429 and every 5xx: nothing a person typed, and worth another try later.
       return { ok: false, problem: 'unreachable' };
   }
 }
+
+/** The same call, for godaddy-purchases.ts and godaddy-accounts.ts alone: the token never leaves this file. */
+export const registrarCall = call;
 
 const date = (value: unknown): Date | null => {
   if (typeof value !== 'string') return null;
@@ -252,18 +278,18 @@ export async function listRegistrarDomains(): Promise<ProviderResult<RegistrarDo
 }
 
 /** One domain, as the registrar holds it now. not_found when it is not in our account. */
-export async function getRegistrarDomain(domain: string): Promise<ProviderResult<RegistrarDomain>> {
-  const read = await call('GET', `/domain-names/${encodeURIComponent(domain)}`);
+export async function getRegistrarDomain(domain: string, as?: string | null): Promise<ProviderResult<RegistrarDomain>> {
+  const read = await call('GET', `/domain-names/${encodeURIComponent(domain)}`, undefined, { as });
   if (!read.ok) return read;
   const found = readDomain(read.value);
   return found ? { ok: true, value: found } : { ok: false, problem: 'unreachable' };
 }
 
 /** Every DNS record in a zone, following its pages. */
-export async function listDnsRecords(zone: string): Promise<ProviderResult<DnsRecord[]>> {
+export async function listDnsRecords(zone: string, as?: string | null): Promise<ProviderResult<DnsRecord[]>> {
   const records: DnsRecord[] = [];
   for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const read = await call('GET', `/zones/${encodeURIComponent(zone)}/dns-records?page=${page}&pageSize=${PAGE_SIZE}`);
+    const read = await call('GET', `/zones/${encodeURIComponent(zone)}/dns-records?page=${page}&pageSize=${PAGE_SIZE}`, undefined, { as });
     if (!read.ok) return read;
     const items = (read.value as { items?: unknown } | null)?.items;
     if (!Array.isArray(items)) return { ok: false, problem: 'unreachable' };
@@ -290,23 +316,23 @@ const written = (record: DnsRecordInput) => ({
  * failure can leave two, so an answer that never came is reported and the
  * person looks before trying again.
  */
-export async function createDnsRecord(zone: string, record: DnsRecordInput): Promise<ProviderResult<DnsRecord>> {
-  const made = await call('POST', `/zones/${encodeURIComponent(zone)}/dns-records`, written(record));
+export async function createDnsRecord(zone: string, record: DnsRecordInput, as?: string | null): Promise<ProviderResult<DnsRecord>> {
+  const made = await call('POST', `/zones/${encodeURIComponent(zone)}/dns-records`, written(record), { as });
   if (!made.ok) return made;
   const read = readRecord(made.value);
   return read ? { ok: true, value: read } : { ok: false, problem: 'unreachable' };
 }
 
 /** Replaces one record, by its id, with every field given. */
-export async function replaceDnsRecord(zone: string, recordId: string, record: DnsRecordInput): Promise<ProviderResult<DnsRecord>> {
-  const made = await call('PUT', `/zones/${encodeURIComponent(zone)}/dns-records/${encodeURIComponent(recordId)}`, written(record));
+export async function replaceDnsRecord(zone: string, recordId: string, record: DnsRecordInput, as?: string | null): Promise<ProviderResult<DnsRecord>> {
+  const made = await call('PUT', `/zones/${encodeURIComponent(zone)}/dns-records/${encodeURIComponent(recordId)}`, written(record), { as });
   if (!made.ok) return made;
   const read = readRecord(made.value);
   return read ? { ok: true, value: read } : { ok: false, problem: 'unreachable' };
 }
 
 /** Removes one record, by its id. The only DELETE this file sends. */
-export async function deleteDnsRecord(zone: string, recordId: string): Promise<ProviderResult<null>> {
-  const removed = await call('DELETE', `/zones/${encodeURIComponent(zone)}/dns-records/${encodeURIComponent(recordId)}`);
+export async function deleteDnsRecord(zone: string, recordId: string, as?: string | null): Promise<ProviderResult<null>> {
+  const removed = await call('DELETE', `/zones/${encodeURIComponent(zone)}/dns-records/${encodeURIComponent(recordId)}`, undefined, { as });
   return removed.ok ? { ok: true, value: null } : removed;
 }

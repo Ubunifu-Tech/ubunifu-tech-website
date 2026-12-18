@@ -639,7 +639,7 @@ function walk(folder: string): string[] {
   });
 }
 {
-  const SERVICE_FILES = 'managed-services|domains|hosting-server|client-services|service-stop|apps|renewal-alerts|overdue-reminders|registrar|storefront|removal';
+  const SERVICE_FILES = 'managed-services|domains|domain-orders|registrar-accounts|hosting-server|client-services|service-stop|apps|renewal-alerts|overdue-reminders|registrar|storefront|removal';
   const assistant = walk('src/lib/console/staff-agent');
   expect('assistant: its files were found', assistant.length >= 10, true);
   const banned = new RegExp(`from ['"](@/lib/console/|\\.\\.?/(\\.\\./)*)(integrations(/[\\w-]+)?|services/(${SERVICE_FILES})|service-rules)['"]`);

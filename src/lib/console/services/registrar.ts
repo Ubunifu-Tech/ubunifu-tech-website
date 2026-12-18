@@ -87,14 +87,14 @@ const sameDay = (a: Date | null, b: Date | null) => (a ? toDateInputValue(a) : n
 /** How a domain service stands at the registrar, for its page. Asks the registrar twice at most. */
 export async function registrarView(
   staff: StaffActor,
-  row: Pick<Row, 'kind' | 'identifier' | 'renewsAt' | 'autoRenew' | 'isActive'>,
+  row: Pick<Row, 'kind' | 'identifier' | 'renewsAt' | 'autoRenew' | 'isActive' | 'registrarShopperId'>,
 ): Promise<RegistrarView> {
   if (!mayManage(staff) || !row.isActive || !registrarConfigured()) return { kind: 'off' };
   const domain = domainOf(row);
   if (!domain) return { kind: 'off' };
   if (guarded(domain)) return { kind: 'protected' };
 
-  const [held, read] = await Promise.all([getRegistrarDomain(domain), listDnsRecords(domain)]);
+  const [held, read] = await Promise.all([getRegistrarDomain(domain, row.registrarShopperId), listDnsRecords(domain, row.registrarShopperId)]);
   if (!held.ok) {
     if (held.problem === 'not_found') return { kind: 'elsewhere', domain };
     return { kind: 'problem', domain, message: registrarProblemSentence(held) };
@@ -134,7 +134,7 @@ export async function addDnsRecord(input: { staff: StaffActor; serviceId: string
   const read = readDnsRecord(input, on.domain);
   if (!read.ok) return read;
 
-  const made = await createDnsRecord(on.domain, read.record);
+  const made = await createDnsRecord(on.domain, read.record, on.row.registrarShopperId);
   if (!made.ok) return { ok: false, message: registrarProblemSentence(made) };
   await recordAudit({
     actorType: 'staff',
@@ -148,8 +148,8 @@ export async function addDnsRecord(input: { staff: StaffActor; serviceId: string
 }
 
 /** The record with this id as the registrar holds it now, when it is one the console may change. */
-async function current(domain: string, recordId: string): Promise<{ ok: true; record: DnsRecord } | { ok: false; message: string }> {
-  const listed = await listDnsRecords(domain);
+async function current(domain: string, recordId: string, as: string | null): Promise<{ ok: true; record: DnsRecord } | { ok: false; message: string }> {
+  const listed = await listDnsRecords(domain, as);
   if (!listed.ok) return { ok: false, message: registrarProblemSentence(listed) };
   const record = listed.value.find((candidate) => candidate.id === recordId);
   if (!record) return { ok: false, message: 'That record is no longer there. Someone may have changed it at the registrar.' };
@@ -163,7 +163,7 @@ export async function changeDnsRecord(
 ): Promise<RegistrarResult> {
   const on = await forChange(input.staff, input.serviceId);
   if (!on.ok) return on;
-  const before = await current(on.domain, input.recordId);
+  const before = await current(on.domain, input.recordId, on.row.registrarShopperId);
   if (!before.ok) return before;
   const read = readDnsRecord({ ...input, type: before.record.type }, on.domain);
   if (!read.ok) return read;
@@ -177,7 +177,7 @@ export async function changeDnsRecord(
     return { ok: true, message: 'Nothing changed.' };
   }
 
-  const made = await replaceDnsRecord(on.domain, input.recordId, next);
+  const made = await replaceDnsRecord(on.domain, input.recordId, next, on.row.registrarShopperId);
   if (!made.ok) return { ok: false, message: registrarProblemSentence(made) };
   await recordAudit({
     actorType: 'staff',
@@ -194,10 +194,10 @@ export async function changeDnsRecord(
 export async function removeDnsRecord(input: { staff: StaffActor; serviceId: string; recordId: string }): Promise<RegistrarResult> {
   const on = await forChange(input.staff, input.serviceId);
   if (!on.ok) return on;
-  const before = await current(on.domain, input.recordId);
+  const before = await current(on.domain, input.recordId, on.row.registrarShopperId);
   if (!before.ok) return before;
 
-  const removed = await deleteDnsRecord(on.domain, input.recordId);
+  const removed = await deleteDnsRecord(on.domain, input.recordId, on.row.registrarShopperId);
   if (!removed.ok) return { ok: false, message: registrarProblemSentence(removed) };
   await recordAudit({
     actorType: 'staff',
@@ -218,7 +218,7 @@ export async function removeDnsRecord(input: { staff: StaffActor; serviceId: str
 export async function copyRegistrarFacts(input: { staff: StaffActor; serviceId: string }): Promise<RegistrarResult> {
   const on = await forChange(input.staff, input.serviceId);
   if (!on.ok) return on;
-  const held = await getRegistrarDomain(on.domain);
+  const held = await getRegistrarDomain(on.domain, on.row.registrarShopperId);
   if (!held.ok) return { ok: false, message: registrarProblemSentence(held) };
   const { expiresAt, autoRenew } = held.value;
   if (!expiresAt) return { ok: false, message: 'The registrar gave no expiry date for it.' };

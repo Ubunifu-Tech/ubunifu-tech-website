@@ -196,7 +196,7 @@ try {
     return godaddy.replaceDnsRecord('example.com', 'rec_1', A);
   };
   expect('401: the token was turned away', await problem(json(401, { name: 'UNAUTHENTICATED', message: 'no' })), { ok: false, problem: 'refused' });
-  expect('403: the token may not, with what was said', await problem(json(403, { name: 'FORBIDDEN', message: 'Missing scope domains.dns:update' })), { ok: false, problem: 'not_allowed', detail: 'Missing scope domains.dns:update' });
+  expect('403: the token may not, with what was said', await problem(json(403, { name: 'FORBIDDEN', message: 'Missing scope domains.dns:update' })), { ok: false, problem: 'not_allowed', detail: 'Missing scope domains.dns:update', code: 'FORBIDDEN' });
   expect('404: not ours', await problem(json(404, { name: 'NOT_FOUND', message: 'x' })), { ok: false, problem: 'not_found' });
   expect('409: the registrar’s own record', (await problem(json(409, { name: 'dns_record_not_mutable', message: 'Managed record' }))).ok === false && (await problem(json(409, { message: 'Managed record' }))), { ok: false, problem: 'conflict', detail: 'Managed record' });
   expect('422: not accepted, with the detail, in the v3 shape', await problem(json(422, { name: 'X', message: 'Invalid.', details: [{ issue: 'Y', description: 'CNAME at apex.' }] })), { ok: false, problem: 'invalid', detail: 'Invalid. CNAME at apex.' });
@@ -247,13 +247,13 @@ try {
     expect('stand-in: removed', await godaddy.deleteDnsRecord(zone, id), { ok: true, value: null });
     expect('stand-in: removing it twice is not found', await godaddy.deleteDnsRecord(zone, id), { ok: false, problem: 'not_found' });
     const ns = before.ok ? before.value.find((row) => row.type === 'NS')!.id! : '';
-    expect('stand-in: its own NS record is not removed', (await godaddy.deleteDnsRecord(zone, ns)).ok === false && (await godaddy.deleteDnsRecord(zone, ns)), { ok: false, problem: 'conflict', detail: 'Registrar-managed NS and SOA records cannot be changed.' });
+    expect('stand-in: its own NS record is not removed', (await godaddy.deleteDnsRecord(zone, ns)).ok === false && (await godaddy.deleteDnsRecord(zone, ns)), { ok: false, problem: 'conflict', detail: 'Registrar-managed NS and SOA records cannot be changed.', code: 'DNS_RECORD_NOT_MUTABLE' });
     const apex = await godaddy.createDnsRecord(zone, { name: '@', type: 'CNAME', data: 'x.example.com', ttl: 3600, priority: null });
     expect('stand-in: a CNAME on the domain itself is not accepted', apex.ok === false && apex.problem, 'invalid');
     const no = await again(`https://api.godaddy.com/v3/domains/domain-names`, { headers: {} });
     expect('stand-in: no bearer token, no answer', no.status, 401);
-    const other = await again(`https://api.godaddy.com/v3/domains/registrations`, { method: 'POST', headers: { Authorization: 'Bearer x' }, body: '{}' });
-    expect('stand-in: it does not answer a registration', other.status, 404);
+    const other = await again(`https://api.godaddy.com/v3/domains/transfers`, { method: 'POST', headers: { Authorization: 'Bearer x' }, body: '{}' });
+    expect('stand-in: it does not answer a transfer', other.status, 404);
 
     expect('faults: only the ones it knows', readGodaddyFaults(' Refused, nonsense ,busy'), ['refused', 'busy']);
     env({ FAKE_GODADDY_FAULT: 'refused' });
@@ -320,9 +320,9 @@ function walk(folder: string): string[] {
   expect("never sent: one DELETE, a DNS record by its id", [...code.matchAll(/call\('DELETE',\s*`([^`]+)`/g)].map((match) => match[1]), ['/zones/${encodeURIComponent(zone)}/dns-records/${encodeURIComponent(recordId)}']);
   expect('never logged: the client writes nothing to the console', /console\.(log|info|warn|error)/.test(code), false);
   expect(
-    'only the registrar service and the two pages that show it import the client',
+    'only the three registrar services and the two pages that show it import the client',
     files.filter(({ text }) => /from ['"][^'"]*integrations\/godaddy['"]/.test(text)).map(({ file }) => file).sort(),
-    ['src/app/admin/services/[id]/page.tsx', 'src/app/admin/settings/hosting/page.tsx', 'src/lib/console/services/registrar.ts'],
+    ['src/app/admin/services/[id]/page.tsx', 'src/app/admin/settings/hosting/page.tsx', 'src/lib/console/services/domain-orders.ts', 'src/lib/console/services/registrar-accounts.ts', 'src/lib/console/services/registrar.ts'],
   );
   const pages = files.filter(({ file }) => /^src\/app\/admin\//.test(file) && /integrations\/godaddy/.test(readFileSync(file, 'utf8')));
   expect(
@@ -350,5 +350,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  `Registrar check passed: ${count} cases. The registrar is asked only to list domains and to read, add, replace and remove DNS records, through one file that alone holds the token; nothing that spends money or moves a domain is sent; the stand-in is refused in production.`,
+  `Registrar check passed: ${count} cases. The registrar is asked only to list domains and to read, add, replace and remove DNS records, through one file that alone holds the token; nothing that spends money or moves a domain is sent from that file (check:domain-orders covers the one that does); the stand-in is refused in production.`,
 );

@@ -50,6 +50,7 @@ export const ROW = {
   autoRenew: true,
   renewsAt: true,
   registrant: true,
+  registrarShopperId: true,
   notes: true,
   createdAt: true,
   client: { select: { id: true, name: true, slug: true } },

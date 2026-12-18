@@ -20,8 +20,14 @@ import type { ProviderResult } from './types';
  *   fee and tax, so the card is charged a little more.
  * - A purchase sends the quote's token back with the moment a person agreed
  *   and an Idempotency-Key. It charges the card saved on our account and
- *   cannot be undone. The registrant is the account's own profile: the
- *   quote says whose name that is, and this file never sends another.
+ *   cannot be undone. The registrant is the profile of the account the
+ *   call acts in: the quote says whose name that is, and this file never
+ *   sends another.
+ * - `as` on a call is a customer account of ours to act in. A reseller
+ *   sends it as X-Shopper-Id and everything is then scoped to that
+ *   customer; without it the call acts in our own account. Whether our
+ *   plan may do this, and whose payment method is then charged, is not in
+ *   the contract and is GoDaddy's to confirm.
  * - A purchase is answered at once with "accepted" and finishes later, so
  *   its record is read again until it says COMPLETED or FAILED.
  *
@@ -123,8 +129,8 @@ export type RegistrationQuote = {
 export type QuoteRefusal = { ok: false; problem: 'unavailable' };
 
 /** Asks what registering a name for so many years costs. Never charges. */
-export async function quoteRegistration(domain: string, period: number): Promise<ProviderResult<RegistrationQuote> | QuoteRefusal> {
-  const read = await registrarCall('POST', '/registration-quotes', { domain, period });
+export async function quoteRegistration(domain: string, period: number, as?: string | null): Promise<ProviderResult<RegistrationQuote> | QuoteRefusal> {
+  const read = await registrarCall('POST', '/registration-quotes', { domain, period }, { as });
   if (!read.ok) return read;
   const row = read.value as Record<string, unknown> | null;
   if (row?.available === false) return { ok: false, problem: 'unavailable' };
@@ -179,6 +185,7 @@ export async function buyRegistration(input: {
   agreedAt: Date;
   agreementTypes: string[];
   once: string;
+  as?: string | null;
 }): Promise<ProviderResult<PurchaseState>> {
   const sent = await registrarCall(
     'POST',
@@ -189,7 +196,7 @@ export async function buyRegistration(input: {
       period: input.period,
       consent: { agreedAt: input.agreedAt.toISOString(), agreementTypes: input.agreementTypes },
     },
-    input.once,
+    { once: input.once, as: input.as },
   );
   if (!sent.ok) return sent;
   const read = readPurchase(sent.value, 'registrationId');
@@ -197,8 +204,8 @@ export async function buyRegistration(input: {
 }
 
 /** How a registration stands now. Reads only. */
-export async function readRegistration(id: string): Promise<ProviderResult<PurchaseState>> {
-  const got = await registrarCall('GET', `/registrations/${encodeURIComponent(id)}`);
+export async function readRegistration(id: string, as?: string | null): Promise<ProviderResult<PurchaseState>> {
+  const got = await registrarCall('GET', `/registrations/${encodeURIComponent(id)}`, undefined, { as });
   if (!got.ok) return got;
   const read = readPurchase(got.value, 'registrationId');
   return read ? { ok: true, value: read } : BROKEN;
@@ -216,8 +223,8 @@ export type RenewalQuote = {
   to: Date | null;
 };
 
-export async function quoteRenewal(domain: string, period: number): Promise<ProviderResult<RenewalQuote>> {
-  const read = await registrarCall('POST', '/renewal-quotes', { domain, period });
+export async function quoteRenewal(domain: string, period: number, as?: string | null): Promise<ProviderResult<RenewalQuote>> {
+  const read = await registrarCall('POST', '/renewal-quotes', { domain, period }, { as });
   if (!read.ok) return read;
   const row = read.value as Record<string, unknown> | null;
   const price = money(row?.price);
@@ -238,20 +245,20 @@ export async function quoteRenewal(domain: string, period: number): Promise<Prov
 }
 
 /** Renews at the quoted price. Charges the card on our account and cannot be undone. */
-export async function buyRenewal(input: { token: string; domain: string; period: number; agreedAt: Date; once: string }): Promise<ProviderResult<PurchaseState>> {
+export async function buyRenewal(input: { token: string; domain: string; period: number; agreedAt: Date; once: string; as?: string | null }): Promise<ProviderResult<PurchaseState>> {
   const sent = await registrarCall(
     'POST',
     '/renewals',
     { quoteToken: input.token, domain: input.domain, period: input.period, consent: { agreedAt: input.agreedAt.toISOString() } },
-    input.once,
+    { once: input.once, as: input.as },
   );
   if (!sent.ok) return sent;
   const read = readPurchase(sent.value, 'renewalId');
   return read ? { ok: true, value: read } : BROKEN;
 }
 
-export async function readRenewal(id: string): Promise<ProviderResult<PurchaseState>> {
-  const got = await registrarCall('GET', `/renewals/${encodeURIComponent(id)}`);
+export async function readRenewal(id: string, as?: string | null): Promise<ProviderResult<PurchaseState>> {
+  const got = await registrarCall('GET', `/renewals/${encodeURIComponent(id)}`, undefined, { as });
   if (!got.ok) return got;
   const read = readPurchase(got.value, 'renewalId');
   return read ? { ok: true, value: read } : BROKEN;
@@ -262,7 +269,7 @@ export async function readRenewal(id: string): Promise<ProviderResult<PurchaseSt
  * registrar charges our card each time it comes due. The body is the bare
  * word true or false, as the contract has it.
  */
-export async function setAutoRenew(domain: string, on: boolean, once: string): Promise<ProviderResult<null>> {
-  const sent = await registrarCall('POST', `/domain-names/${encodeURIComponent(domain)}/auto-renew`, on, once);
+export async function setAutoRenew(domain: string, on: boolean, once: string, as?: string | null): Promise<ProviderResult<null>> {
+  const sent = await registrarCall('POST', `/domain-names/${encodeURIComponent(domain)}/auto-renew`, on, { once, as });
   return sent.ok ? { ok: true, value: null } : sent;
 }

@@ -27,6 +27,8 @@ standIn('server-only', {});
 
 const rules = await import('../src/lib/console/domain-order-rules');
 const purchases = await import('../src/lib/console/integrations/godaddy-purchases');
+const accounts = await import('../src/lib/console/integrations/godaddy-accounts');
+const godaddy = await import('../src/lib/console/integrations/godaddy');
 
 const failures: string[] = [];
 let count = 0;
@@ -76,12 +78,13 @@ const realFetch = globalThis.fetch;
 }
 
 // ── What is sent ────────────────────────────────────────────────────────────
-type Call = { method: string; url: string; body: string | null; once: string | null };
+type Call = { method: string; url: string; body: string | null; once: string | null; as?: string };
 function stub(answers: Response[]): Call[] {
   const calls: Call[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
-    calls.push({ method: init?.method ?? 'GET', url: String(input), body: typeof init?.body === 'string' ? init.body : null, once: headers.get('idempotency-key') });
+    const as = headers.get('x-shopper-id');
+    calls.push({ method: init?.method ?? 'GET', url: String(input), body: typeof init?.body === 'string' ? init.body : null, once: headers.get('idempotency-key'), ...(as ? { as } : {}) });
     const answer = answers.shift();
     if (!answer) throw new Error('unexpected call');
     return answer;
@@ -147,6 +150,38 @@ try {
   calls = stub([json(202, {})]);
   expect('auto-renew: said', await purchases.setAutoRenew('a.com', false, KEY), { ok: true, value: null });
   expect('auto-renew: one POST, the bare word, and a key', calls, [{ method: 'POST', url: `${BASE}/domain-names/a.com/auto-renew`, body: 'false', once: KEY }]);
+
+  // In a customer's account.
+  calls = stub([json(200, { domain: 'a.com', period: 1, available: false })]);
+  await purchases.quoteRegistration('a.com', 1, '700000123');
+  expect('account: a quote names the customer account in one header', [calls[0]?.as, calls[0]?.url], ['700000123', `${BASE}/registration-quotes`]);
+  calls = stub([json(202, { registrationId: 'reg_2', status: 'EXECUTING' })]);
+  await purchases.buyRegistration({ token: 'qt_1', domain: 'a.com', period: 1, agreedAt, agreementTypes: ['DNRA'], once: KEY, as: '700000123' });
+  expect('account: so does the purchase, with its key', [calls[0]?.as, calls[0]?.once], ['700000123', KEY]);
+  calls = stub([json(200, { registrationId: 'reg_2', status: 'EXECUTING' })]);
+  await purchases.readRegistration('reg_2', '700000123');
+  expect('account: and reading it again', calls[0]?.as, '700000123');
+  calls = stub([json(202, {})]);
+  await purchases.setAutoRenew('a.com', true, KEY, '700000123');
+  expect('account: and auto-renew', calls[0]?.as, '700000123');
+  calls = stub([json(200, {})]);
+  await godaddy.listDnsRecords('a.com', '700000123');
+  expect('account: and its DNS records', calls[0]?.as, '700000123');
+  calls = stub([]);
+  expect('account: a number that is not one is never sent', [await purchases.quoteRegistration('a.com', 1, '12 34'), await godaddy.getRegistrarDomain('a.com', '../x'), calls.length], [{ ok: false, problem: 'invalid' }, { ok: false, problem: 'invalid' }, 0]);
+  calls = stub([json(200, { quoteToken: 'q', domain: 'a.com', period: 1, available: false })]);
+  await purchases.quoteRegistration('a.com', 1);
+  expect('account: with none, no header at all', 'as' in calls[0]!, false);
+
+  calls = stub([json(200, { shopperId: '700000123', customerId: 'c-1' })]);
+  const opened = await accounts.createCustomerAccount({ email: 'amina@example.com', firstName: 'Amina', lastName: 'Mwanga', password: 'pw-for-the-check-1A!' });
+  expect('account: made with one POST, no key and no customer header', [calls.length, calls[0]?.method, calls[0]?.url, calls[0]?.once, 'as' in calls[0]!], [1, 'POST', 'https://api.godaddy.com/v1/shoppers/subaccount', null, false]);
+  expect('account: what is sent', JSON.parse(calls[0]!.body!), { email: 'amina@example.com', password: 'pw-for-the-check-1A!', nameFirst: 'Amina', nameLast: 'Mwanga' });
+  expect('account: its number comes back, and never the password', [opened.ok && opened.value.shopperId, JSON.stringify(opened).includes('pw-for-the-check')], ['700000123', false]);
+  calls = stub([json(200, { shopperId: 'not-a-number' })]);
+  expect('account: an answer with no number is not believed', await accounts.createCustomerAccount({ email: 'a@example.com', firstName: 'A', lastName: 'B', password: 'pw-for-the-check-1A!' }), { ok: false, problem: 'unreachable' });
+  calls = stub([json(200, { shopperId: '700000999', email: 'x@example.com', nameFirst: 'X', nameLast: 'Y' })]);
+  expect('account: reading one checks it is the one asked for', [await accounts.getCustomerAccount('700000123'), calls[0]?.url], [{ ok: false, problem: 'unreachable' }, 'https://api.godaddy.com/v1/shoppers/700000123']);
 } finally {
   globalThis.fetch = realFetch;
   process.env = { ...savedEnv };
@@ -170,6 +205,8 @@ await (async () => {
     return;
   }
   const orders = await import('../src/lib/console/services/domain-orders');
+  const clientAccounts = await import('../src/lib/console/services/registrar-accounts');
+  const registrar = await import('../src/lib/console/services/registrar');
   const { PERMISSION_KEYS } = await import('../src/lib/console/permissions');
 
   const started = new Date();
@@ -188,6 +225,8 @@ await (async () => {
 
   const scratch = mkdtempSync(join(tmpdir(), 'check-domain-orders-'));
   const client = await db.client.create({ data: { name: `Check Orders ${tag}`, slug: `check-orders-${tag}` }, select: { id: true } });
+  const second = await db.client.create({ data: { name: `Check Orders Other ${tag}`, slug: `check-orders-other-${tag}` }, select: { id: true } });
+  const clientIds = [client.id, second.id];
   try {
     env({ GODADDY_ACCESS_TOKEN: 'fake', FAKE_GODADDY_STATE: join(scratch, 'fake-godaddy.json'), FAKE_GODADDY_FAULT: undefined, GODADDY_ENV: undefined, VERCEL_ENV: undefined, PROTECTED_DOMAINS: undefined });
     const fault = (name?: string) => env({ FAKE_GODADDY_FAULT: name });
@@ -210,6 +249,32 @@ await (async () => {
     expect('find: a premium name is marked, not offered', premium.ok && premium.offers[0]?.blocked, 'Premium');
     expect('find: looking keeps nothing', await db.domainOrder.count({ where: { clientId: client.id } }), 0);
 
+    // The client's own account at the registrar.
+    const who = { firstName: 'Amina', lastName: 'Mwanga', email: `amina.${tag}@check.example` };
+    const noAccount = await orders.quoteNewDomain({ staff: owner, clientId: client.id, domain: name, years: 1 });
+    expect('account: with none, no price is asked for', [noAccount.ok, /no account at the registrar/.test(noAccount.message)], [false, true]);
+    expect('account: an admin cannot make one', (await clientAccounts.openClientAccount({ staff: admin, clientId: client.id, ...who })).ok, false);
+    expect('account: not without a name or with a bad email', [(await clientAccounts.openClientAccount({ staff: owner, clientId: client.id, ...who, firstName: ' ' })).ok, (await clientAccounts.openClientAccount({ staff: owner, clientId: client.id, ...who, email: 'amina' })).ok], [false, false]);
+    fault('not_reseller');
+    const notAllowed = await clientAccounts.openClientAccount({ staff: owner, clientId: client.id, ...who });
+    expect('account: an account of ours that is no reseller is told so, and nothing is kept', [notAllowed.ok, /reseller/.test(notAllowed.message), (await db.client.findUniqueOrThrow({ where: { id: client.id } })).registrarShopperId], [false, true, null]);
+    fault('unreachable');
+    expect('account: no answer keeps nothing', [(await clientAccounts.openClientAccount({ staff: owner, clientId: client.id, ...who })).ok, (await db.client.findUniqueOrThrow({ where: { id: client.id } })).registrarShopperId], [false, null]);
+    fault();
+    expect('account: an owner makes it', (await clientAccounts.openClientAccount({ staff: owner, clientId: client.id, ...who })).ok, true);
+    const withAccount = await db.client.findUniqueOrThrow({ where: { id: client.id } });
+    const shopperId = withAccount.registrarShopperId!;
+    expect('account: its number, email and day are kept', [/^\d{1,10}$/.test(shopperId), withAccount.registrarAccountEmail, Boolean(withAccount.registrarAccountAt)], [true, who.email, true]);
+    expect('account: not a second one', (await clientAccounts.openClientAccount({ staff: owner, clientId: client.id, ...who, email: `other.${tag}@check.example` })).ok, false);
+    const seen = await clientAccounts.clientAccount(admin, client.id);
+    expect('account: shown to staff who manage services, changed by owners', [seen?.account?.shopperId, seen?.mayChange, await clientAccounts.clientAccount(member, client.id)], [shopperId, false, null]);
+    expect('account: one number is never tied to two clients', (await clientAccounts.linkClientAccount({ staff: owner, clientId: second.id, shopperId })).ok, false);
+    expect('account: a number we have no customer for is not tied', (await clientAccounts.linkClientAccount({ staff: owner, clientId: second.id, shopperId: '123' })).ok, false);
+    expect('account: nor one that is not a number', (await clientAccounts.linkClientAccount({ staff: owner, clientId: second.id, shopperId: '12a' })).ok, false);
+    const opening = await db.auditEvent.findFirst({ where: { entityId: client.id, action: 'client.registrar_account_opened' }, select: { actorId: true, summary: true } });
+    expect('account: making it is in Activity under the owner', [opening?.actorId, (opening?.summary ?? '').includes(shopperId)], [owner.id, true]);
+    expect('account: the password is kept nowhere', [/password/i.test(JSON.stringify(withAccount)), /password/i.test(opening?.summary ?? ''), /password/i.test(readFileSync(join(scratch, 'fake-godaddy.json'), 'utf8'))], [false, false, false]);
+
     // A price.
     expect('quote: an admin cannot ask', (await orders.quoteNewDomain({ staff: admin, clientId: client.id, domain: name, years: 1 })).ok, false);
     expect('quote: nor someone without the permission', (await orders.quoteNewDomain({ staff: member, clientId: client.id, domain: name, years: 1 })).ok, false);
@@ -225,7 +290,7 @@ await (async () => {
 
     const first = await quoteFor(name, 2);
     const held = await row(first);
-    expect('quote: kept, with its price and whose name', [held.status, held.kind, held.period, held.priceMinor, held.currency, held.agreedAt, held.externalId, Boolean(held.quoteToken), Boolean(held.registrant)], ['quoted', 'register', 2, 919 + 1159, 'USD', null, null, true, true]);
+    expect('quote: kept, with its price and whose name', [held.status, held.kind, held.period, held.priceMinor, held.currency, held.agreedAt, held.externalId, Boolean(held.quoteToken), held.registrant, held.shopperId], ['quoted', 'register', 2, 919 + 1159, 'USD', null, null, true, 'Amina Mwanga', shopperId]);
     expect('quote: buys nothing', (await servicesFor(name)).length, 0);
 
     // Agreeing.
@@ -242,6 +307,9 @@ await (async () => {
     expect('buy: bought, and when and by whom is kept', [boughtRow.status, boughtRow.agreedById, Boolean(boughtRow.agreedAt), Boolean(boughtRow.externalId), boughtRow.quoteToken], ['completed', owner.id, true, true, null]);
     const made = await servicesFor(name);
     expect('buy: the domain becomes one service, at the registrar', [made.length, made[0]?.provider, made[0]?.id === boughtRow.serviceId, Boolean(made[0]?.renewsAt)], [1, 'GoDaddy', true, true]);
+    expect('buy: it sits in the client’s account, not ours', [made[0]?.registrarShopperId, (await godaddy.getRegistrarDomain(name, shopperId)).ok, await godaddy.getRegistrarDomain(name)], [shopperId, true, { ok: false, problem: 'not_found' }]);
+    const shown = await registrar.registrarView(admin, { ...made[0]!, kind: 'domain' });
+    expect('buy: its page reads it there, and a DNS record is added there', [shown.kind, (await registrar.addDnsRecord({ staff: admin, serviceId: made[0]!.id, type: 'A', name: 'www', data: '76.76.21.21', ttl: '3600', priority: '' })).ok, (await godaddy.listDnsRecords(name, shopperId)).ok], ['held', true, true]);
     expect('buy: not a second time', (await agree(owner, first)).ok, false);
     expect('buy: a name already a service gets no new price', (await orders.quoteNewDomain({ staff: owner, clientId: client.id, domain: name, years: 1 })).ok, false);
     const written = await db.auditEvent.findMany({ where: { OR: [{ entityId: first }, { entityId: boughtRow.serviceId! }] }, select: { action: true, actorId: true } });
@@ -286,7 +354,7 @@ await (async () => {
     const renewal = await orders.quoteDomainRenewal({ staff: owner, serviceId: service.id, years: 1 });
     const renewalId = renewal.ok ? renewal.orderId : '';
     const renewalRow = await row(renewalId);
-    expect('renew: a price is kept, with the date before and after', [renewalRow.kind, renewalRow.priceMinor, renewalRow.serviceId, renewalRow.expiresAfter!.getTime() > renewalRow.expiresBefore!.getTime()], ['renew', 1159, service.id, true]);
+    expect('renew: a price is kept, with the date before and after', [renewalRow.kind, renewalRow.priceMinor, renewalRow.serviceId, renewalRow.shopperId, renewalRow.expiresAfter!.getTime() > renewalRow.expiresBefore!.getTime()], ['renew', 1159, service.id, shopperId, true]);
     expect('renew: asking moves nothing', (await db.managedService.findUniqueOrThrow({ where: { id: service.id } })).renewsAt?.getTime(), before.getTime());
     expect('renew: not without the name typed', (await agree(owner, renewalId, true, '')).ok, false);
     expect('renew: bought', (await agree(owner, renewalId)).ok, true);
@@ -312,18 +380,18 @@ await (async () => {
 
     env({ VERCEL_ENV: 'production' });
     const prodId = await db.domainOrder.create({
-      data: { kind: 'register', domain: `${tag}-prod.com`, period: 1, clientId: client.id, priceMinor: 919, currency: 'USD', agreements: [], quoteToken: 'q', quoteExpiresAt: new Date(Date.now() + 600_000), idempotencyKey: `${tag}-prod-key-0000000000`, quotedById: owner.id },
+      data: { kind: 'register', domain: `${tag}-prod.com`, period: 1, clientId: client.id, shopperId, priceMinor: 919, currency: 'USD', agreements: [], quoteToken: 'q', quoteExpiresAt: new Date(Date.now() + 600_000), idempotencyKey: `${tag}-prod-key-0000000000`, quotedById: owner.id },
       select: { id: true },
     });
     expect('production: with the stand-in, nothing is bought', [(await agree(owner, prodId.id, true, `${tag}-prod.com`)).ok, (await row(prodId.id)).status], [false, 'quoted']);
     env({ VERCEL_ENV: undefined });
   } finally {
-    const serviceIds = (await db.managedService.findMany({ where: { clientId: client.id }, select: { id: true } })).map((service) => service.id);
-    const orderIds = (await db.domainOrder.findMany({ where: { clientId: client.id }, select: { id: true } })).map((order) => order.id);
-    await db.auditEvent.deleteMany({ where: { OR: [{ entityId: { in: [...serviceIds, ...orderIds] } }, { actorId: { startsWith: 'check-orders-' }, createdAt: { gte: started } }] } });
-    await db.domainOrder.deleteMany({ where: { clientId: client.id } });
-    await db.managedService.deleteMany({ where: { clientId: client.id } });
-    await db.client.deleteMany({ where: { id: client.id } });
+    const serviceIds = (await db.managedService.findMany({ where: { clientId: { in: clientIds } }, select: { id: true } })).map((service) => service.id);
+    const orderIds = (await db.domainOrder.findMany({ where: { clientId: { in: clientIds } }, select: { id: true } })).map((order) => order.id);
+    await db.auditEvent.deleteMany({ where: { OR: [{ entityId: { in: [...serviceIds, ...orderIds, ...clientIds] } }, { actorId: { startsWith: 'check-orders-' }, createdAt: { gte: started } }] } });
+    await db.domainOrder.deleteMany({ where: { clientId: { in: clientIds } } });
+    await db.managedService.deleteMany({ where: { clientId: { in: clientIds } } });
+    await db.client.deleteMany({ where: { id: { in: clientIds } } });
     await db.$disconnect();
     rmSync(scratch, { recursive: true, force: true });
     process.env = { ...savedEnv };
@@ -344,6 +412,14 @@ function walk(folder: string): string[] {
   const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
   expect('only the order service imports the calls that spend', importing(/from ['"][^'"]*godaddy-purchases['"]/), ['src/lib/console/services/domain-orders.ts']);
+  expect('only the accounts service imports the calls that make an account', importing(/from ['"][^'"]*godaddy-accounts['"]/), ['src/lib/console/services/registrar-accounts.ts']);
+  expect('only the purchase forms’ actions and the page that finds a name import the accounts service', importing(/from ['"][^'"]*services\/registrar-accounts['"]/), ['src/app/admin/services/domains/actions.ts', 'src/app/admin/services/domains/page.tsx']);
+  const accountsService = strip(readFileSync('src/lib/console/services/registrar-accounts.ts', 'utf8'));
+  for (const name of ['openClientAccount', 'linkClientAccount']) {
+    expect(`${name}: the owner is asked for first`, new RegExp(`export async function ${name}\\([^\\n]*\\n\\s*if \\(!isOwner\\(input\\.staff\\)\\)`).test(accountsService), true);
+  }
+  expect('the password made for an account goes to the registrar and nowhere else', (accountsService.match(/\bpassword\b/g) ?? []).length, 2);
+  expect('only the accounts service writes a client’s account number', files.filter(({ file, text }) => /registrarShopperId: (?!true|order|as\b|null)/.test(strip(text)) && !/^src\/lib\/console\/services\/(registrar-accounts|domain-orders)\.ts$/.test(file)).map(({ file }) => file), []);
   expect(
     'only the purchase forms’ actions and three pages import the order service',
     importing(/from ['"][^'"]*services\/domain-orders['"]/),
@@ -364,13 +440,14 @@ function walk(folder: string): string[] {
   for (const name of ['quoteNewDomain', 'quoteDomainRenewal', 'agreeAndBuy', 'setDomainAutoRenew']) {
     expect(`${name}: the owner is asked for first`, /^[^{]*\{[^{}]*\}\): Promise<[^\n]*\{\n\s*if \(!isOwner\(input\.staff\)\)/.test(body(name)), true);
   }
+  expect('a new name is never priced without the client’s own account', /if \(!client\.registrarShopperId\) return[\s\S]*?await quoteRegistration\(domain, years, as\)/.test(body('quoteNewDomain')), true);
   expect('the calls that buy are made in one place, send', [(service.match(/await buyRegistration\(/g) ?? []).length, (service.match(/await buyRenewal\(/g) ?? []).length, /async function send\([\s\S]*?await buyRegistration\([\s\S]*?await buyRenewal\(/.test(service)], [1, 1, true]);
   expect('send is reached from an owner’s agreement, and from an owner checking again', (service.match(/\bsend\(/g) ?? []).length, 3);
   expect('agreeing is written down before anything is sent', /status: 'submitted', agreedAt: now, agreedById: input\.staff\.id[\s\S]*?recordAudit\([\s\S]*?return send\(/.test(body('agreeAndBuy')), true);
   expect('checking again sends only for an owner', /settle\(order, undefined, isOwner\(input\.staff\)\)/.test(body('checkOrder')), true);
   expect('a view of an order never sends', /settle\(order\);/.test(body('orderView')), true);
 
-  const reach = /services\/domain-orders|godaddy-purchases|domains\/DomainForms|domains\/actions/;
+  const reach = /services\/domain-orders|services\/registrar-accounts|godaddy-purchases|godaddy-accounts|domains\/DomainForms|domains\/actions/;
   expect('schedule: no cron route reaches a purchase', files.filter(({ file, text }) => /^src\/app\/api\//.test(file) && reach.test(text)).map(({ file }) => file), []);
   expect('portal: no page for clients reaches a purchase', files.filter(({ file, text }) => /^src\/app\/portal\//.test(file) && reach.test(text)).map(({ file }) => file), []);
   const assistant = walk('src/lib/console/staff-agent').map((file) => ({ file, text: readFileSync(file, 'utf8') }));
@@ -380,7 +457,7 @@ function walk(folder: string): string[] {
   const forms = strip(readFileSync('src/app/admin/services/domains/DomainForms.tsx', 'utf8'));
   expect('the form that buys asks for the name typed and the box ticked', [/name="typed"/.test(forms), /name="agreed"/.test(forms)], [true, true]);
   const actions = strip(readFileSync('src/app/admin/services/domains/actions.ts', 'utf8'));
-  expect('every action asks who is signed in', [(actions.match(/export async function \w+Action/g) ?? []).length, (actions.match(/const staff = await staffForAction\(\);\n\s*if \(!staff\) return signedOut;/g) ?? []).length], [5, 5]);
+  expect('every action asks who is signed in', [(actions.match(/export async function \w+Action/g) ?? []).length, (actions.match(/const staff = await staffForAction\(\);\n\s*if \(!staff\) return signedOut;/g) ?? []).length], [7, 7]);
 }
 
 if (failures.length > 0) {
@@ -389,5 +466,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  `Domain orders check passed: ${count} cases. A purchase at the registrar starts only from an owner who typed the domain and ticked the box, on a price still held and under the ceiling; that moment is written down first; one key makes a second sending buy nothing; no schedule, client page or assistant reaches any of it.`,
+  `Domain orders check passed: ${count} cases. A purchase at the registrar starts only from an owner who typed the domain and ticked the box, on a price still held and under the ceiling; a new name is bought in the client’s own account at the registrar, which an owner makes; that moment is written down first; one key makes a second sending buy nothing; no schedule, client page or assistant reaches any of it.`,
 );

@@ -37,6 +37,7 @@ export default async function DomainOrderPage({ params }: { params: Promise<{ id
         </Link>
       ),
     },
+    { label: 'Registrar account', value: order.account ?? 'Ours' },
     { label: renewing ? 'Renewal' : 'Registration', value: yearsWords(order.years) },
     { label: 'Price', value: `${order.price} before tax and fees` },
   ];

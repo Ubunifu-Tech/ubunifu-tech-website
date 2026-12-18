@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { CheckField, SelectField, TextField } from '@/components/console/Fields';
 import { ORDER_YEARS, yearsWords } from '@/lib/console/domain-order-rules';
 import type { FormState } from '../actions';
-import { agreeAndBuyAction, checkOrderAction, quoteNewDomainAction, quoteRenewalAction, setAutoRenewAction } from './actions';
+import { agreeAndBuyAction, checkOrderAction, linkAccountAction, openAccountAction, quoteNewDomainAction, quoteRenewalAction, setAutoRenewAction } from './actions';
 import forms from '@/styles/forms.module.css';
 import own from './Domains.module.css';
 
@@ -156,7 +156,7 @@ export function AgreeAndBuy({
                       )}
                     </span>
                   ))}
-              , and to our card being charged. It cannot be undone.
+              , and to the payment being taken. It cannot be undone.
             </>
           }
           disabled={pending}
@@ -194,5 +194,42 @@ export function RegistrarControls({ serviceId, autoRenew }: { serviceId: string;
       <RenewDomain serviceId={serviceId} />
       <AutoRenewButton serviceId={serviceId} on={autoRenew} />
     </div>
+  );
+}
+
+/** A client with no account at the registrar yet: make one, or use the one they have. */
+export function AccountForms({ clientId, suggested }: { clientId: string; suggested: { firstName: string; lastName: string; email: string } }) {
+  const [made, open, opening] = useActionState(openAccountAction, IDLE);
+  const [tied, link, linking] = useActionState(linkAccountAction, IDLE);
+  const wrong = (state: FormState, field: string) => (state.field === field ? true : undefined);
+  return (
+    <>
+      <form action={open} className={forms.form}>
+        <input type="hidden" name="clientId" value={clientId} />
+        <div className={forms.grid}>
+          <TextField name="firstName" label="First name" defaultValue={suggested.firstName} maxLength={60} invalid={wrong(made, 'firstName')} disabled={opening} required />
+          <TextField name="lastName" label="Last name" defaultValue={suggested.lastName} maxLength={60} invalid={wrong(made, 'lastName')} disabled={opening} required />
+          <TextField name="email" type="email" label="Email" defaultValue={suggested.email} maxLength={160} invalid={wrong(made, 'email')} disabled={opening} required wide />
+        </div>
+        <div className={forms.actions}>
+          <button type="submit" className={forms.button} disabled={opening}>
+            {opening ? 'Making…' : 'Make the account'}
+          </button>
+          <Said state={made} />
+        </div>
+      </form>
+      <form action={link} className={own.existing}>
+        <input type="hidden" name="clientId" value={clientId} />
+        <TextField name="shopperId" label="Or an existing customer number" inputMode="numeric" autoComplete="off" maxLength={10} invalid={wrong(tied, 'shopperId')} disabled={linking} required />
+        <button type="submit" className={`${forms.button} ${forms.quiet}`} disabled={linking}>
+          {linking ? 'Checking…' : 'Use it'}
+        </button>
+        {tied.status !== 'idle' && tied.message && (
+          <div className={own.said}>
+            <Said state={tied} />
+          </div>
+        )}
+      </form>
+    </>
   );
 }

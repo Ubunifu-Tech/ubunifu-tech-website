@@ -83,5 +83,7 @@ export const ORDER_REFUSAL: Record<string, string> = {
   DOMAIN_UNAVAILABLE: 'Someone else registered it first. Nothing was bought.',
   PAYMENT_PROFILE_REQUIRED: 'Our account at the registrar has no payment method. Add a card there first.',
   UNSUPPORTED_TLD: 'The registrar does not sell that ending through the console.',
+  RESELLER_REQUIRED: 'Our account at the registrar is not allowed to buy for a customer account. GoDaddy has to turn that on for our reseller plan.',
+  SUBACCOUNT_NOT_OWNED: 'That customer account is not one of ours at the registrar.',
   INVALID_AGREEMENT_KEYS: 'The registrar changed its agreements. Nothing was bought. Get a new price.',
 };

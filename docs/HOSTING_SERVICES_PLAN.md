@@ -1919,17 +1919,28 @@ client domains with a card and contact details on file, holding at least
 one domain (GoDaddy refuses management calls on an empty account), and a
 personal access token with `domains.domain:read` and `domains.dns:update`.
 
-Settled on 17 December 2026 from GoDaddy's registration guide: version 3
-takes no registrant and no payment method in the call. Both come from the
-account's profile, so every name bought from the console is registered to
-our account's contact, and the quote says whose name that is. A client who
-must be the registrant on paper needs the contact changed at GoDaddy
-afterwards, or a separate account.
+Whose name a domain is in (17 and 18 December 2026). Version 3 takes no
+registrant and no payment method in the call: both come from the profile of
+the account the call acts in. The owner's rule is that the console must do
+what the reseller storefront does, where each client has an account of
+their own and never sees GoDaddy. So the console makes a customer account
+per client (Shoppers API, `POST /v1/shoppers/subaccount`) and buys inside
+it with `X-Shopper-Id`, which the version 3 contract describes as
+"Reseller on-behalf-of". Built against the stand-in on 18 December.
 
-Before the first real purchase the owner needs a new token that adds
-`domains.domain:create` and `domains.domain:update`, and a card on the
-account. `GODADDY_ENV="ote"` with a test token is the place to try one
-without spending.
+Three things GoDaddy has to confirm before a real purchase, asked of the
+owner on 17 December:
+
+1. Whether the reseller plan (Basic or Pro) includes this API access.
+2. Whose payment method is charged for a purchase in a customer's account.
+3. Whether a personal access token is accepted, or only the older key.
+
+The answer to 2 decides how payment is shown and collected; the code that
+agrees and buys does not change. The token also needs
+`domains.domain:create` and `domains.domain:update`.
+
+Not built: a client finding and buying a name themselves in the portal.
+That needs the answer to 2 first.
 
 ## 14. The hosting server's code removed (16 December 2026)
 

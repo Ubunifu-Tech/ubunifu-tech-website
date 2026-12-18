@@ -38,8 +38,11 @@ import { REGISTRAR } from './registrar';
  * Buying at the registrar: a new domain for a client, a renewal, and whether
  * a domain renews by itself.
  *
- * The registrar charges the card saved on our account and a purchase cannot
- * be undone, so the order of things here is fixed:
+ * A new name is bought inside the client's own customer account at the
+ * registrar (services/registrar-accounts.ts), so it is registered in their
+ * name; a renewal is bought in whichever account holds the domain. The
+ * registrar takes payment at once and a purchase cannot be undone, so the
+ * order of things here is fixed:
  *
  * 1. A price is asked for and kept as a DomainOrder, status `quoted`.
  *    Nothing is bought. The registrar holds the price for a few minutes.
@@ -60,6 +63,7 @@ import { REGISTRAR } from './registrar';
 const OWNER_ONLY = 'Only an owner can buy at the registrar.';
 const NOT_CONNECTED = 'The registrar is not connected.';
 const GONE = 'That order no longer exists.';
+const NO_ACCOUNT = (client: string) => `${client} has no account at the registrar yet. Make one first.`;
 const mayManage = (staff: StaffActor) => can(staff, 'services');
 const isOwner = (staff: StaffActor) => staff.role === 'owner';
 const guarded = (domain: string) => isProtectedDomain(domain, protectedDomains());
@@ -147,8 +151,11 @@ export async function quoteNewDomain(input: {
   if (guarded(domain)) return { ok: false, message: PROTECTED_DOMAIN, field: 'domain' };
   const years = readYears(input.years);
   if (!years) return { ok: false, message: 'Choose how many years.', field: 'years' };
-  const client = await db.client.findFirst({ where: { id: input.clientId, deletedAt: null }, select: { id: true } });
+  const client = await db.client.findFirst({ where: { id: input.clientId, deletedAt: null }, select: { id: true, name: true, registrarShopperId: true } });
   if (!client) return { ok: false, message: 'That client no longer exists.' };
+  // A new name is always bought in the client's own account, never in ours.
+  if (!client.registrarShopperId) return { ok: false, message: NO_ACCOUNT(client.name) };
+  const as = client.registrarShopperId;
   const already = await db.managedService.findFirst({
     where: { kind: 'domain', isActive: true, identifier: { equals: domain, mode: 'insensitive' } },
     select: { client: { select: { name: true } } },
@@ -157,7 +164,7 @@ export async function quoteNewDomain(input: {
   const underway = await db.domainOrder.findFirst({ where: { kind: 'register', domain, status: 'submitted' }, select: { id: true } });
   if (underway) return { ok: false, message: `${domain} is already being bought.`, field: 'domain' };
 
-  const quote = await quoteRegistration(domain, years);
+  const quote = await quoteRegistration(domain, years, as);
   if (!quote.ok) {
     if (quote.problem === 'unavailable') return { ok: false, message: `${domain} is taken.`, field: 'domain' };
     return { ok: false, message: refusal(quote) };
@@ -172,6 +179,7 @@ export async function quoteNewDomain(input: {
       domain,
       period: years,
       clientId: client.id,
+      shopperId: as,
       priceMinor: quote.value.price.minor,
       currency: quote.value.price.currency,
       renewalMinor: quote.value.renewal?.currency === quote.value.price.currency ? quote.value.renewal.minor : null,
@@ -198,7 +206,7 @@ export async function quoteDomainRenewal(input: { staff: StaffActor; serviceId: 
   const underway = await db.domainOrder.findFirst({ where: { kind: 'renew', serviceId: on.row.id, status: 'submitted' }, select: { id: true } });
   if (underway) return { ok: false, message: 'A renewal is already in progress.' };
 
-  const quote = await quoteRenewal(on.domain, years);
+  const quote = await quoteRenewal(on.domain, years, on.row.registrarShopperId);
   if (!quote.ok) {
     if (quote.problem === 'not_found') return { ok: false, message: `${on.domain} is not in our account at the registrar.` };
     return { ok: false, message: refusal(quote) };
@@ -214,6 +222,7 @@ export async function quoteDomainRenewal(input: { staff: StaffActor; serviceId: 
       period: years,
       clientId: on.row.client.id,
       serviceId: on.row.id,
+      shopperId: on.row.registrarShopperId,
       priceMinor: quote.value.price.minor,
       currency: quote.value.price.currency,
       quoteToken: quote.value.token,
@@ -250,6 +259,7 @@ const ORDER = {
   period: true,
   clientId: true,
   serviceId: true,
+  shopperId: true,
   priceMinor: true,
   currency: true,
   renewalMinor: true,
@@ -322,7 +332,7 @@ export async function agreeAndBuy(input: { staff: StaffActor; orderId: string; a
 /** Sends an agreed order, with its own key, and deals with the answer. */
 async function send(order: Order): Promise<OrderResult> {
   if (order.status !== 'submitted' || !order.agreedAt || !order.quoteToken) return { ok: false, message: 'There is nothing to send.' };
-  const common = { token: order.quoteToken, domain: order.domain, period: order.period, agreedAt: order.agreedAt, once: order.idempotencyKey };
+  const common = { token: order.quoteToken, domain: order.domain, period: order.period, agreedAt: order.agreedAt, once: order.idempotencyKey, as: order.shopperId };
   const sent: ProviderResult<PurchaseState> =
     order.kind === 'register'
       ? await buyRegistration({ ...common, agreementTypes: agreementsOf(order).map((agreement) => agreement.type) })
@@ -357,7 +367,7 @@ async function fail(order: Pick<Order, 'id' | 'kind' | 'domain' | 'client' | 'ag
 /** Marks an order bought, once, and does what follows: a registration makes the service, a renewal moves its date. */
 async function complete(order: Order, expiresAt: Date | null): Promise<void> {
   // What the registrar holds now, for the date and whether it renews by itself. Best effort.
-  const held = await getRegistrarDomain(order.domain);
+  const held = await getRegistrarDomain(order.domain, order.shopperId);
   const expires = expiresAt ?? (held.ok ? held.value.expiresAt : null) ?? order.expiresAfter;
   await db.$transaction(async (tx) => {
     const changed = await tx.domainOrder.updateMany({
@@ -383,6 +393,7 @@ async function complete(order: Order, expiresAt: Date | null): Promise<void> {
               identifier: order.domain,
               provider: REGISTRAR,
               registrant: order.registrant?.slice(0, 160) ?? null,
+              registrarShopperId: order.shopperId,
               autoRenew: held.ok ? held.value.autoRenew : true,
               startsAt: order.agreedAt,
               renewsAt: expires,
@@ -425,7 +436,7 @@ async function settle(order: Order, known?: PurchaseState, resend = false): Prom
       return { ok: true, message: 'The registrar has not answered yet.' };
     }
     // After that, the registrar's own list says whether it happened.
-    const held = await getRegistrarDomain(order.domain);
+    const held = await getRegistrarDomain(order.domain, order.shopperId);
     if (held.ok) {
       const moved = order.kind === 'register' || (held.value.expiresAt && order.expiresBefore && held.value.expiresAt.getTime() > order.expiresBefore.getTime());
       if (moved) {
@@ -446,7 +457,7 @@ async function settle(order: Order, known?: PurchaseState, resend = false): Prom
 
   let state = known;
   if (!state) {
-    const read = await (order.kind === 'register' ? readRegistration(order.externalId) : readRenewal(order.externalId));
+    const read = await (order.kind === 'register' ? readRegistration(order.externalId, order.shopperId) : readRenewal(order.externalId, order.shopperId));
     if (!read.ok) return { ok: false, message: registrarProblemSentence(read) };
     state = read.value;
   }
@@ -485,7 +496,7 @@ export async function setDomainAutoRenew(input: { staff: StaffActor; serviceId: 
   if (!registrarConfigured()) return { ok: false, message: NOT_CONNECTED };
   const on = await domainService(input.serviceId);
   if (!on.ok) return on;
-  const changed = await setAutoRenew(on.domain, input.on, randomUUID());
+  const changed = await setAutoRenew(on.domain, input.on, randomUUID(), on.row.registrarShopperId);
   if (!changed.ok) {
     if (changed.problem === 'not_found') return { ok: false, message: `${on.domain} is not in our account at the registrar.` };
     return { ok: false, message: refusal(changed) };
@@ -526,6 +537,8 @@ export type OrderView = {
   failure: string | null;
   /** Whether this person may agree to it. */
   mayBuy: boolean;
+  /** The customer account at the registrar it is bought in. Null: our own. */
+  account: string | null;
 };
 
 /**
@@ -561,6 +574,7 @@ export async function orderView(staff: StaffActor, id: string, now: Date): Promi
     agreedBy: agreedBy?.name ?? null,
     failure: order.failure,
     mayBuy: isOwner(staff),
+    account: order.shopperId,
   };
 }
 

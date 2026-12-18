@@ -5,6 +5,7 @@ import { staffForAction } from '@/lib/console/auth';
 import { formText } from '@/lib/console/form';
 import { STAFF_SIGNED_OUT } from '@/lib/console/permissions';
 import { agreeAndBuy, checkOrder, quoteDomainRenewal, quoteNewDomain, setDomainAutoRenew } from '@/lib/console/services/domain-orders';
+import { linkClientAccount, openClientAccount } from '@/lib/console/services/registrar-accounts';
 import type { FormState } from '../actions';
 
 /**
@@ -74,4 +75,28 @@ export async function setAutoRenewAction(_previous: FormState, formData: FormDat
   const result = await setDomainAutoRenew({ staff, serviceId, on: formText(formData, 'on') === 'yes' });
   if (result.ok) refresh();
   return result.ok ? { status: 'done', message: result.message } : { status: 'error', message: result.message };
+}
+
+/** Makes a client's own customer account at the registrar. */
+export async function openAccountAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const staff = await staffForAction();
+  if (!staff) return signedOut;
+  const result = await openClientAccount({
+    staff,
+    clientId: formText(formData, 'clientId'),
+    firstName: formText(formData, 'firstName'),
+    lastName: formText(formData, 'lastName'),
+    email: formText(formData, 'email'),
+  });
+  if (result.ok) refresh();
+  return result.ok ? { status: 'done', message: result.message } : { status: 'error', message: result.message, field: result.field };
+}
+
+/** Ties a client to a customer account they already have at the registrar. */
+export async function linkAccountAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const staff = await staffForAction();
+  if (!staff) return signedOut;
+  const result = await linkClientAccount({ staff, clientId: formText(formData, 'clientId'), shopperId: formText(formData, 'shopperId') });
+  if (result.ok) refresh();
+  return result.ok ? { status: 'done', message: result.message } : { status: 'error', message: result.message, field: result.field };
 }

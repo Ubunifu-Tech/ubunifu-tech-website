@@ -344,12 +344,16 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
                   <dd>{REGISTRAR_STATUS_LABEL[registrar.domain.status] ?? registrar.domain.status}</dd>
                 </div>
                 <div className={services.fact}>
+                  <dt>Account</dt>
+                  <dd>{row.registrarShopperId ? `Client’s own, ${row.registrarShopperId}` : 'Ours'}</dd>
+                </div>
+                <div className={services.fact}>
                   <dt>Expires</dt>
                   <dd>{registrar.domain.expiresAt ? formatShortDate(registrar.domain.expiresAt) : 'Not given'}</dd>
                 </div>
                 <div className={services.fact}>
                   <dt>Renews by itself</dt>
-                  <dd>{registrar.domain.autoRenew ? 'Yes, charged to our card there' : 'No'}</dd>
+                  <dd>{registrar.domain.autoRenew ? (row.registrarShopperId ? 'Yes' : 'Yes, charged to our card there') : 'No'}</dd>
                 </div>
                 <div className={services.fact}>
                   <dt>Owner’s details hidden</dt>

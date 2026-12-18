@@ -5,9 +5,10 @@ import { can, requireStaff } from '@/lib/console/auth';
 import { DEFAULT_YEARS, ORDER_STATUS, readYears, yearsWords } from '@/lib/console/domain-order-rules';
 import { formatMoney, formatShortDate } from '@/lib/console/money';
 import { findDomains, ordersAgreed, registrarOn } from '@/lib/console/services/domain-orders';
+import { clientAccount } from '@/lib/console/services/registrar-accounts';
 import { ClientPicker } from '@/components/console/ClientPicker';
 import { ServiceStatus } from '@/components/services/ServiceStatus';
-import { FindForm, QuoteButton } from './DomainForms';
+import { AccountForms, FindForm, QuoteButton } from './DomainForms';
 import styles from '../../Admin.module.css';
 import forms from '@/styles/forms.module.css';
 import table from '@/styles/table.module.css';
@@ -30,7 +31,8 @@ export default async function FindDomainPage({ searchParams }: { searchParams: P
 
   const years = readYears(typedYears) ?? DEFAULT_YEARS;
   const query = (q ?? '').trim().slice(0, 100);
-  const [found, orders] = await Promise.all([query ? findDomains(staff, query) : null, ordersAgreed(staff)]);
+  const [found, orders, held] = await Promise.all([query ? findDomains(staff, query) : null, ordersAgreed(staff), clientAccount(staff, client.id)]);
+  const account = held?.account ?? null;
   const owner = staff.role === 'owner';
 
   return (
@@ -41,10 +43,26 @@ export default async function FindDomainPage({ searchParams }: { searchParams: P
             ← {client.name}
           </Link>
           <h1 className={styles.heading}>Find a domain</h1>
+          {account && (
+            <p className={styles.projectMeta}>
+              <span>Registrar account {account.shopperId}</span>
+              {account.email && <span>{account.email}</span>}
+            </p>
+          )}
         </div>
       </div>
 
       <div className={styles.stack}>
+        {held && !account && (
+          <section className={forms.card}>
+            <div className={forms.cardHeader}>
+              <h2 className={forms.cardTitle}>Registrar account</h2>
+              <span className={forms.cardMeta}>None yet</span>
+            </div>
+            {owner ? <AccountForms clientId={client.id} suggested={held.suggested} /> : <p className={styles.note}>An owner sets it up.</p>}
+          </section>
+        )}
+
         <section className={forms.card}>
           <FindForm client={client.slug} query={query} years={years} />
         </section>
@@ -105,7 +123,7 @@ export default async function FindDomainPage({ searchParams }: { searchParams: P
                           {offer.available && offer.renewal ? formatMoney(offer.renewal.minor, offer.renewal.currency) : <span className={table.muted}>—</span>}
                         </td>
                         <td className={`${table.td} ${table.actions}`}>
-                          {owner && offer.available && !offer.blocked && <QuoteButton clientId={client.id} domain={offer.domain} years={years} />}
+                          {owner && account && offer.available && !offer.blocked && <QuoteButton clientId={client.id} domain={offer.domain} years={years} />}
                         </td>
                       </tr>
                     ))}

@@ -377,7 +377,7 @@ change a domain's DNS records without leaving the service's page.
   in the shapes GoDaddy's contract gives. Three domains, kept in
   `.next/fake-godaddy.json`. `FAKE_GODADDY_FAULT` makes it fail
   (`unreachable`, `refused`, `no_scope`, `busy`, `slow`, `no_card`,
-  `declined`, `pending`). It is refused in
+  `declined`, `pending`, `not_reseller`). It is refused in
   production, and a production build with it stops. `GODADDY_ENV="ote"`
   points a real token at GoDaddy's test environment.
 - **The rules** for a record need no registrar and are in
@@ -403,6 +403,22 @@ The second part ([plan, section 13.1](docs/HOSTING_SERVICES_PLAN.md)). The
 registrar charges the card saved on our account and a purchase cannot be
 undone, so the order of things is fixed and a check holds it there.
 
+- **The client's own account.** A new name is never bought in our account.
+  Each client has a customer account of their own at the registrar, as
+  they would had they bought in the storefront, and the purchase is made
+  inside it (`X-Shopper-Id`), so the domain is registered in the client's
+  name. An owner makes the account from Find a domain (first name, last
+  name, email) or ties the client to a customer number they already have.
+  The registrar wants a password when an account is made: one is made for
+  that call alone and kept nowhere, and the client sets their own from the
+  storefront's forgotten-password link. `services/registrar-accounts.ts`,
+  `integrations/godaddy-accounts.ts`.
+- **Not yet confirmed by GoDaddy**, so only ever run against the stand-in:
+  that our reseller plan may make customer accounts and act in them through
+  the API, that a personal access token is accepted for it, and whose
+  payment method is charged for a purchase made in a customer's account.
+  The stand-in's `not_reseller` fault answers as GoDaddy would if it may
+  not, and the console says so in plain words.
 - **Find a domain** (Services, then a client) asks the registrar whether a
   name is free and what a year costs. Looking keeps nothing.
 - **A price** is asked for by an owner and kept as a `DomainOrder`, status
@@ -420,9 +436,10 @@ undone, so the order of things is fixed and a check holds it there.
   its page offers "Check again". Only an owner's press sends the same
   purchase again, and only while the price still stands. No schedule and
   no retry starts or repeats a purchase.
-- **Whose name.** GoDaddy registers to the account's own profile; the
-  console sends no registrant. The order shows that name before the owner
-  agrees.
+- **Whose name.** GoDaddy registers to the profile of the account the
+  purchase is made in, which is the client's; the console sends no
+  registrant. The order shows that name before the owner agrees. Domains
+  already in our own account stay there and are renewed there.
 - **Auto-renew** on a domain's page is an owner's switch, since on means
   our card is charged when the domain comes due.
 - **The token** needs `domains.domain:create` to register and

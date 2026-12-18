@@ -86,6 +86,11 @@ model Client {
   currency  String    @default("USD")
   website   String?
   notes     String?
+  /// The client's own customer account at the registrar, made or tied by an
+  /// owner. Their domains are bought in it, in their name. Never a password.
+  registrarShopperId    String?   @unique
+  registrarAccountEmail String?
+  registrarAccountAt    DateTime?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
@@ -914,6 +919,8 @@ model ManagedService {
   selfService Boolean            @default(false)
   /// For a domain, whose name it is registered in.
   registrant  String?
+  /// The customer account at the registrar that holds this domain. Null: our own account.
+  registrarShopperId String?
   /// Anything staff need to remember about it.
   notes       String?
   createdAt   DateTime           @default(now())
@@ -959,6 +966,8 @@ model DomainOrder {
   /// The service renewed, or the one a registration made once it completed.
   serviceId        String?
   service          ManagedService?   @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  /// The customer account at the registrar the purchase is made in. Null: our own account.
+  shopperId        String?
   priceMinor       Int
   currency         String
   /// What a later year costs, when the registrar said.

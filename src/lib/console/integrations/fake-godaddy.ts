@@ -34,7 +34,7 @@ import { dirname, join } from 'node:path';
  * refuses it there, and so does this file.
  */
 
-export const FAKE_GODADDY_FAULTS = ['unreachable', 'refused', 'no_scope', 'busy', 'slow', 'no_card', 'declined', 'pending'] as const;
+export const FAKE_GODADDY_FAULTS = ['unreachable', 'refused', 'no_scope', 'busy', 'slow', 'no_card', 'declined', 'pending', 'not_reseller'] as const;
 export type FakeGodaddyFault = (typeof FAKE_GODADDY_FAULTS)[number];
 const SLOW_MS = 8_000;
 
@@ -61,15 +61,19 @@ type FakeDomain = {
   transferLock: boolean;
   nameServers: string[];
   records: FakeRecord[];
+  /** The customer account that holds it. Absent: our own account. */
+  shopper?: string;
 };
-type FakeQuote = { token: string; kind: 'register' | 'renew'; domain: string; period: number; value: number; expiresAt: string; used: boolean };
-type FakePurchase = { id: string; kind: 'register' | 'renew'; key: string; domain: string; period: number; status: string; expiresAt?: string; polls: number };
+type FakeQuote = { token: string; kind: 'register' | 'renew'; domain: string; period: number; value: number; expiresAt: string; used: boolean; shopper?: string };
+type FakePurchase = { id: string; kind: 'register' | 'renew'; key: string; domain: string; period: number; status: string; expiresAt?: string; polls: number; shopper?: string };
+type FakeShopper = { shopperId: string; customerId: string; email: string; nameFirst: string; nameLast: string; externalId?: number };
 type FakeState = {
   version: 1;
   nextId: number;
   domains: Record<string, FakeDomain>;
   quotes?: Record<string, FakeQuote>;
   purchases?: Record<string, FakePurchase>;
+  shoppers?: Record<string, FakeShopper>;
 };
 
 /** What a year costs, in cents: [the first year, each later year]. */
@@ -283,10 +287,20 @@ export function createFakeGodaddy(options: { stateFile?: string; faults?: FakeGo
     if (faults.has('no_scope') && method !== 'GET') {
       return error(403, 'FORBIDDEN', 'The token does not include the scope domains.dns:update.');
     }
-    if (!url.pathname.startsWith('/v3/domains/')) return error(404, 'NOT_FOUND', 'The requested resource was not found.');
-    const path = url.pathname.slice('/v3/domains'.length);
     const state = load();
-    const body = (): Record<string, unknown> => {
+    const shoppers = (state.shoppers ??= {});
+    // A reseller acting in a customer's account. Only an account it made is accepted.
+    const shopper = new Headers(init.headers).get('x-shopper-id') ?? undefined;
+    if (shopper !== undefined) {
+      if (faults.has('not_reseller')) return error(403, 'RESELLER_REQUIRED', 'This account cannot act on behalf of another shopper.');
+      if (!shoppers[shopper]) return error(403, 'SUBACCOUNT_NOT_OWNED', 'Specified Subaccount not owned by authenticated Shopper.');
+    }
+    /** A domain by name, when the account being acted in holds it. */
+    const heldBy = (name: string): FakeDomain | undefined => {
+      const domain = state.domains[name];
+      return domain && domain.shopper === shopper ? domain : undefined;
+    };
+    const readBody = (): Record<string, unknown> => {
       try {
         const read = JSON.parse(typeof init.body === 'string' ? init.body : '');
         return read && typeof read === 'object' && !Array.isArray(read) ? (read as Record<string, unknown>) : {};
@@ -295,12 +309,49 @@ export function createFakeGodaddy(options: { stateFile?: string; faults?: FakeGo
       }
     };
 
+    // ── Customer accounts (the Shoppers API, version 1) ─────────────────────
+    if (method === 'POST' && url.pathname === '/v1/shoppers/subaccount') {
+      if (faults.has('not_reseller')) return error(403, 'RESELLER_REQUIRED', 'Only API Resellers can create subaccounts.');
+      const sent = readBody();
+      const missing = ['email', 'password', 'nameFirst', 'nameLast'].find((field) => typeof sent[field] !== 'string' || !sent[field]);
+      if (missing) return error(422, 'MISSING_FIELD', '`subaccount` does not fulfill the schema.', [{ field: `/${missing}`, issue: 'MISSING_REQUIRED_FIELD' }]);
+      const email = String(sent.email).toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return error(422, 'INVALID_FIELD', 'The email is not valid.', [{ field: '/email', issue: 'INVALID_VALUE' }]);
+      if (String(sent.password).length < 9) return error(422, 'INVALID_FIELD', 'The password is too weak.', [{ field: '/password', issue: 'INVALID_VALUE' }]);
+      if (Object.values(shoppers).some((row) => row.email === email)) return error(422, 'DUPLICATE_EMAIL', 'A shopper with that email already exists.', [{ field: '/email', issue: 'DUPLICATE' }]);
+      state.nextId += 1;
+      const shopperId = String(700_000_000 + state.nextId);
+      const made: FakeShopper = {
+        shopperId,
+        customerId: `00000000-0000-4000-8000-${String(state.nextId).padStart(12, '0')}`,
+        email,
+        nameFirst: String(sent.nameFirst),
+        nameLast: String(sent.nameLast),
+        ...(typeof sent.externalId === 'number' ? { externalId: sent.externalId } : {}),
+      };
+      shoppers[shopperId] = made;
+      save(state);
+      // The password is taken and never kept or given back.
+      return json({ shopperId: made.shopperId, customerId: made.customerId });
+    }
+    const oneShopper = /^\/v1\/shoppers\/(\d{1,10})$/.exec(url.pathname);
+    if (method === 'GET' && oneShopper) {
+      if (faults.has('not_reseller')) return error(403, 'RESELLER_REQUIRED', 'This account cannot read another shopper.');
+      const found = shoppers[oneShopper[1]!];
+      if (!found) return error(404, 'NOT_FOUND', 'The requested resource was not found.');
+      return json({ shopperId: found.shopperId, customerId: found.customerId, email: found.email, nameFirst: found.nameFirst, nameLast: found.nameLast, marketId: 'en-US' });
+    }
+
+    if (!url.pathname.startsWith('/v3/domains/')) return error(404, 'NOT_FOUND', 'The requested resource was not found.');
+    const path = url.pathname.slice('/v3/domains'.length);
+    const body = readBody;
+
     // GET /domain-names: by name, a page at a time, a link to the next.
     if (method === 'GET' && path === '/domain-names') {
       const size = Math.min(100, Math.max(1, Number(url.searchParams.get('pageSize') ?? 25) || 25));
       const after = url.searchParams.get('pageToken') ?? '';
       const sorted = Object.values(state.domains)
-        .filter((domain) => domain.domain > after)
+        .filter((domain) => domain.shopper === shopper && domain.domain > after)
         .sort((a, b) => a.domain.localeCompare(b.domain));
       const page = sorted.slice(0, size);
       const links = [{ rel: 'self', href: `/v3/domains/domain-names?pageSize=${size}${after ? `&pageToken=${after}` : ''}` }];
@@ -311,7 +362,7 @@ export function createFakeGodaddy(options: { stateFile?: string; faults?: FakeGo
     // GET /domain-names/{domain}
     const one = /^\/domain-names\/([^/]+)$/.exec(path);
     if (method === 'GET' && one) {
-      const domain = state.domains[decodeURIComponent(one[1]!).toLowerCase()];
+      const domain = heldBy(decodeURIComponent(one[1]!).toLowerCase());
       return domain ? json(domainBody(domain)) : error(404, 'NOT_FOUND', 'The requested resource was not found.');
     }
 
@@ -355,7 +406,7 @@ export function createFakeGodaddy(options: { stateFile?: string; faults?: FakeGo
       const token = `qt_fake${String(state.nextId).padStart(6, '0')}`;
       const value = price[0] + price[1] * (period - 1);
       const expiresAt = new Date(Date.now() + QUOTE_MINUTES * 60_000).toISOString();
-      quotes[token] = { token, kind: 'register', domain, period, value, expiresAt, used: false };
+      quotes[token] = { token, kind: 'register', domain, period, value, expiresAt, used: false, ...(shopper ? { shopper } : {}) };
       save(state);
       return json({
         quoteToken: token,
@@ -367,7 +418,7 @@ export function createFakeGodaddy(options: { stateFile?: string; faults?: FakeGo
         renewalPrice: usd(price[1]),
         resolved: {
           contactSource: 'ACCOUNT',
-          registrantSummary: 'Ubunifu Technologies, Dar es Salaam, TZ',
+          registrantSummary: shopper ? `${shoppers[shopper]!.nameFirst} ${shoppers[shopper]!.nameLast}` : 'Ubunifu Technologies, Dar es Salaam, TZ',
           autoRenew: true,
           privacy: true,
           nameServers: OWN_SERVERS,
@@ -382,7 +433,7 @@ export function createFakeGodaddy(options: { stateFile?: string; faults?: FakeGo
 
     if (method === 'POST' && path === '/renewal-quotes') {
       const sent = body();
-      const held = state.domains[String(sent.domain ?? '').toLowerCase()];
+      const held = heldBy(String(sent.domain ?? '').toLowerCase());
       const period = sent.period === undefined ? 1 : Number(sent.period);
       if (!held) return error(404, 'NOT_FOUND', 'The requested resource was not found.');
       if (!Number.isInteger(period) || period < 1 || period > 10) return error(422, 'INVALID_PERIOD', 'The period must be between 1 and 10 years.');
@@ -392,7 +443,7 @@ export function createFakeGodaddy(options: { stateFile?: string; faults?: FakeGo
       state.nextId += 1;
       const token = `qt_fake${String(state.nextId).padStart(6, '0')}`;
       const expiresAt = new Date(Date.now() + QUOTE_MINUTES * 60_000).toISOString();
-      quotes[token] = { token, kind: 'renew', domain: held.domain, period, value: price[1] * period, expiresAt, used: false };
+      quotes[token] = { token, kind: 'renew', domain: held.domain, period, value: price[1] * period, expiresAt, used: false, ...(shopper ? { shopper } : {}) };
       save(state);
       return json({
         quoteToken: token,
@@ -414,7 +465,7 @@ export function createFakeGodaddy(options: { stateFile?: string; faults?: FakeGo
       if (before) return json(purchaseBody(before), 202);
       const sent = body();
       const quote = quotes[String(sent.quoteToken ?? '')];
-      if (!quote || quote.kind !== buying) return error(422, 'QUOTE_MISMATCH', 'The quote token is not valid for this request.');
+      if (!quote || quote.kind !== buying || quote.shopper !== shopper) return error(422, 'QUOTE_MISMATCH', 'The quote token is not valid for this request.');
       if (quote.used) return error(409, 'QUOTE_CONSUMED', 'The quote has already been used.');
       if (new Date(quote.expiresAt).getTime() < Date.now()) return error(409, 'QUOTE_EXPIRED', 'The quote has expired. Request a new quote.');
       if (String(sent.domain ?? '').toLowerCase() !== quote.domain || (sent.period === undefined ? 1 : Number(sent.period)) !== quote.period) {
@@ -434,7 +485,7 @@ export function createFakeGodaddy(options: { stateFile?: string; faults?: FakeGo
       quote.used = true;
       state.nextId += 1;
       const id = `${buying === 'register' ? 'reg' : 'ren'}_fake${String(state.nextId).padStart(6, '0')}`;
-      const purchase: FakePurchase = { id, kind: buying, key: once, domain: quote.domain, period: quote.period, status: 'EXECUTING', polls: 0 };
+      const purchase: FakePurchase = { id, kind: buying, key: once, domain: quote.domain, period: quote.period, status: 'EXECUTING', polls: 0, ...(shopper ? { shopper } : {}) };
       purchases[id] = purchase;
       save(state);
       return json(purchaseBody(purchase), 202, { location: `/v3/domains/${path.slice(1)}/${id}` });
@@ -444,7 +495,7 @@ export function createFakeGodaddy(options: { stateFile?: string; faults?: FakeGo
     const record = /^\/(registrations|renewals)\/([^/]+)$/.exec(path);
     if (method === 'GET' && record) {
       const purchase = purchases[decodeURIComponent(record[2]!)];
-      if (!purchase || (purchase.kind === 'register') !== (record[1] === 'registrations')) return error(404, 'NOT_FOUND', 'The requested resource was not found.');
+      if (!purchase || purchase.shopper !== shopper || (purchase.kind === 'register') !== (record[1] === 'registrations')) return error(404, 'NOT_FOUND', 'The requested resource was not found.');
       purchase.polls += 1;
       if (purchase.status === 'EXECUTING' && !faults.has('pending')) {
         if (faults.has('declined')) {
@@ -463,6 +514,7 @@ export function createFakeGodaddy(options: { stateFile?: string; faults?: FakeGo
             transferLock: true,
             nameServers: OWN_SERVERS,
             records: [],
+            ...(purchase.shopper ? { shopper: purchase.shopper } : {}),
           };
         } else {
           const held = state.domains[purchase.domain];
@@ -481,7 +533,7 @@ export function createFakeGodaddy(options: { stateFile?: string; faults?: FakeGo
     // POST /domain-names/{domain}/auto-renew, with the bare word true or false.
     const renewing = /^\/domain-names\/([^/]+)\/auto-renew$/.exec(path);
     if (method === 'POST' && renewing) {
-      const held = state.domains[decodeURIComponent(renewing[1]!).toLowerCase()];
+      const held = heldBy(decodeURIComponent(renewing[1]!).toLowerCase());
       if (!held) return error(404, 'NOT_FOUND', 'The requested resource was not found.');
       if (once.length < 16) return error(400, 'MISSING_IDEMPOTENCY_KEY', 'An Idempotency-Key header of 16 to 64 characters is required.');
       const wanted = typeof init.body === 'string' ? init.body.trim() : '';
@@ -494,7 +546,7 @@ export function createFakeGodaddy(options: { stateFile?: string; faults?: FakeGo
     // /zones/{zone}/dns-records and /zones/{zone}/dns-records/{recordId}
     const zone = /^\/zones\/([^/]+)\/dns-records(?:\/([^/]+))?$/.exec(path);
     if (zone) {
-      const domain = state.domains[decodeURIComponent(zone[1]!).toLowerCase()];
+      const domain = heldBy(decodeURIComponent(zone[1]!).toLowerCase());
       if (!domain) return error(404, 'NOT_FOUND', 'The requested resource was not found.');
       const recordId = zone[2] ? decodeURIComponent(zone[2]) : null;
 

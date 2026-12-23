@@ -968,6 +968,8 @@ model DomainOrder {
   service          ManagedService?   @relation(fields: [serviceId], references: [id], onDelete: SetNull)
   /// The customer account at the registrar the purchase is made in. Null: our own account.
   shopperId        String?
+  /// Who asked for the price, then who agreed to it: "staff" or "client" (their own contact, in the portal).
+  placedBy         String            @default("staff")
   priceMinor       Int
   currency         String
   /// What a later year costs, when the registrar said.

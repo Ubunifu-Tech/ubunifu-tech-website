@@ -63,12 +63,23 @@ import { REGISTRAR } from './registrar';
 const OWNER_ONLY = 'Only an owner can buy at the registrar.';
 const NOT_CONNECTED = 'The registrar is not connected.';
 const GONE = 'That order no longer exists.';
+const GONE_SERVICE = 'That service no longer exists.';
 const NO_ACCOUNT = (client: string) => `${client} has no account at the registrar yet. Make one first.`;
 const mayManage = (staff: StaffActor) => can(staff, 'services');
 const isOwner = (staff: StaffActor) => staff.role === 'owner';
+
+/**
+ * Who is asking: someone on our staff, or the client's own contact in the
+ * portal. Each exported function for staff checks the role and calls the
+ * function beside it that does the work; services/client-domain-orders.ts
+ * checks the contact and calls the same one, always with `clientId`, which
+ * holds everything to that client and to their own account.
+ */
+export type Placer = { type: 'staff' | 'client'; id: string };
+const auditAs = (by: Placer) => (by.type === 'staff' ? ('staff' as const) : ('client_contact' as const));
 const guarded = (domain: string) => isProtectedDomain(domain, protectedDomains());
 
-export type OrderResult<Extra = object> = ({ ok: true; message: string } & Extra) | { ok: false; message: string; field?: string };
+export type OrderResult<Extra = object> = ({ ok: true; message: string } & Extra) | { ok: false; message: string; field?: string; /** The registrar's own name for why, when it gave one. */ code?: string };
 
 /** What the registrar said no with, in our words where we have them. */
 function refusal(result: { problem: Parameters<typeof registrarProblemSentence>[0]['problem']; detail?: string; code?: string }): string {
@@ -87,6 +98,11 @@ export type Found = { ok: true; exact: string | null; offers: FoundDomain[] } | 
 /** Looks for a name: the one typed, if it was a whole domain, and free names like it. Reads only. */
 export async function findDomains(staff: StaffActor, typed: string): Promise<Found> {
   if (!mayManage(staff)) return { ok: false, message: NO_PERMISSION };
+  return findFor(typed);
+}
+
+/** The same, for whoever may look. */
+export async function findFor(typed: string): Promise<Found> {
   if (!registrarConfigured()) return { ok: false, message: NOT_CONNECTED };
   const search = readSearch(typed);
   if (!search.ok) return search;
@@ -144,6 +160,11 @@ export async function quoteNewDomain(input: {
   years: string | number;
 }): Promise<OrderResult<{ orderId: string }>> {
   if (!isOwner(input.staff)) return { ok: false, message: OWNER_ONLY };
+  return quoteNewFor({ type: 'staff', id: input.staff.id }, input);
+}
+
+/** The same, for whoever may: the caller has settled that. */
+export async function quoteNewFor(by: Placer, input: { clientId: string; domain: string; years: string | number }): Promise<OrderResult<{ orderId: string }>> {
   if (!registrarConfigured()) return { ok: false, message: NOT_CONNECTED };
   const domain = normaliseDomain(input.domain);
   const said = domainProblem(domain);
@@ -167,7 +188,7 @@ export async function quoteNewDomain(input: {
   const quote = await quoteRegistration(domain, years, as);
   if (!quote.ok) {
     if (quote.problem === 'unavailable') return { ok: false, message: `${domain} is taken.`, field: 'domain' };
-    return { ok: false, message: refusal(quote) };
+    return { ok: false, message: refusal(quote), code: 'code' in quote ? quote.code : undefined };
   }
   const tooMuch = priceProblem(quote.value.price, quote.value.fees);
   if (tooMuch) return { ok: false, message: tooMuch };
@@ -188,7 +209,8 @@ export async function quoteNewDomain(input: {
       quoteToken: quote.value.token,
       quoteExpiresAt: quote.value.expiresAt,
       idempotencyKey: randomUUID(),
-      quotedById: input.staff.id,
+      quotedById: by.id,
+      placedBy: by.type,
     },
     select: { id: true },
   });
@@ -198,18 +220,24 @@ export async function quoteNewDomain(input: {
 /** Asks the registrar what renewing a domain service costs, and keeps the answer. Buys nothing. */
 export async function quoteDomainRenewal(input: { staff: StaffActor; serviceId: string; years: string | number }): Promise<OrderResult<{ orderId: string }>> {
   if (!isOwner(input.staff)) return { ok: false, message: OWNER_ONLY };
+  return quoteRenewalFor({ type: 'staff', id: input.staff.id }, input);
+}
+
+/** The same, for whoever may. With `clientId`, only that client's domain, and only one in their own account. */
+export async function quoteRenewalFor(by: Placer, input: { serviceId: string; years: string | number; clientId?: string }): Promise<OrderResult<{ orderId: string }>> {
   if (!registrarConfigured()) return { ok: false, message: NOT_CONNECTED };
   const years = readYears(input.years);
   if (!years) return { ok: false, message: 'Choose how many years.', field: 'years' };
   const on = await domainService(input.serviceId);
   if (!on.ok) return on;
+  if (input.clientId && (on.row.client.id !== input.clientId || !on.row.registrarShopperId)) return { ok: false, message: GONE_SERVICE };
   const underway = await db.domainOrder.findFirst({ where: { kind: 'renew', serviceId: on.row.id, status: 'submitted' }, select: { id: true } });
   if (underway) return { ok: false, message: 'A renewal is already in progress.' };
 
   const quote = await quoteRenewal(on.domain, years, on.row.registrarShopperId);
   if (!quote.ok) {
     if (quote.problem === 'not_found') return { ok: false, message: `${on.domain} is not in our account at the registrar.` };
-    return { ok: false, message: refusal(quote) };
+    return { ok: false, message: refusal(quote), code: 'code' in quote ? quote.code : undefined };
   }
   const tooMuch = priceProblem(quote.value.price, 0);
   if (tooMuch) return { ok: false, message: tooMuch };
@@ -230,7 +258,8 @@ export async function quoteDomainRenewal(input: { staff: StaffActor; serviceId: 
       expiresBefore: quote.value.from,
       expiresAfter: quote.value.to,
       idempotencyKey: randomUUID(),
-      quotedById: input.staff.id,
+      quotedById: by.id,
+      placedBy: by.type,
     },
     select: { id: true },
   });
@@ -274,6 +303,7 @@ const ORDER = {
   quotedById: true,
   agreedAt: true,
   agreedById: true,
+  placedBy: true,
   failure: true,
   createdAt: true,
   client: { select: { name: true, slug: true, deletedAt: true } },
@@ -301,9 +331,15 @@ const priceWords = (order: Pick<Order, 'priceMinor' | 'currency'>) => formatMone
  */
 export async function agreeAndBuy(input: { staff: StaffActor; orderId: string; agreed: boolean; typed: string; now?: Date }): Promise<OrderResult> {
   if (!isOwner(input.staff)) return { ok: false, message: OWNER_ONLY };
+  return agreeFor({ type: 'staff', id: input.staff.id }, input);
+}
+
+/** The same, for whoever may. With `clientId`, only that client's order, and only one in their own account. */
+export async function agreeFor(by: Placer, input: { orderId: string; agreed: boolean; typed: string; now?: Date; clientId?: string }): Promise<OrderResult> {
   if (!registrarConfigured()) return { ok: false, message: NOT_CONNECTED };
   const order = await loadOrder(input.orderId);
   if (!order || order.client.deletedAt) return { ok: false, message: GONE };
+  if (input.clientId && (order.clientId !== input.clientId || !order.shopperId)) return { ok: false, message: GONE };
   if (order.status !== 'quoted') return { ok: false, message: 'This was already sent to the registrar.' };
   const now = input.now ?? new Date();
   if (!quoteUsable(order, now)) return { ok: false, message: ORDER_REFUSAL.QUOTE_EXPIRED! };
@@ -314,19 +350,19 @@ export async function agreeAndBuy(input: { staff: StaffActor; orderId: string; a
   // Written before the registrar is asked. Only one click wins.
   const claimed = await db.domainOrder.updateMany({
     where: { id: order.id, status: 'quoted' },
-    data: { status: 'submitted', agreedAt: now, agreedById: input.staff.id },
+    data: { status: 'submitted', agreedAt: now, agreedById: by.id, placedBy: by.type },
   });
   if (claimed.count !== 1) return { ok: false, message: 'This was already sent to the registrar.' };
   await recordAudit({
-    actorType: 'staff',
-    actorId: input.staff.id,
+    actorType: auditAs(by),
+    actorId: by.id,
     action: order.kind === 'register' ? 'domain_order.registration_agreed' : 'domain_order.renewal_agreed',
     entityType: 'DomainOrder',
     entityId: order.id,
     summary: `${order.domain} for ${order.client.name}, ${yearsWords(order.period)}, ${priceWords(order)} before tax and fees`,
   });
 
-  return send({ ...order, status: 'submitted', agreedAt: now, agreedById: input.staff.id });
+  return send({ ...order, status: 'submitted', agreedAt: now, agreedById: by.id, placedBy: by.type });
 }
 
 /** Sends an agreed order, with its own key, and deals with the answer. */
@@ -407,7 +443,7 @@ async function complete(order: Order, expiresAt: Date | null): Promise<void> {
     }
     await tx.auditEvent.create({
       data: await auditData({
-        actorType: 'staff',
+        actorType: order.placedBy === 'client' ? 'client_contact' : 'staff',
         actorId: order.agreedById,
         action: order.kind === 'register' ? 'service.domain_registered' : 'service.domain_renewed',
         entityType: serviceId ? 'ManagedService' : 'DomainOrder',
@@ -482,10 +518,16 @@ async function settle(order: Order, known?: PurchaseState, resend = false): Prom
  */
 export async function checkOrder(input: { staff: StaffActor; orderId: string }): Promise<OrderResult> {
   if (!mayManage(input.staff)) return { ok: false, message: NO_PERMISSION };
+  return checkFor({ orderId: input.orderId, resend: isOwner(input.staff) });
+}
+
+/** The same, for whoever may. `resend` only for someone who could have agreed to it. */
+export async function checkFor(input: { orderId: string; resend: boolean; clientId?: string }): Promise<OrderResult> {
   if (!registrarConfigured()) return { ok: false, message: NOT_CONNECTED };
   const order = await loadOrder(input.orderId);
   if (!order) return { ok: false, message: GONE };
-  return settle(order, undefined, isOwner(input.staff));
+  if (input.clientId && (order.clientId !== input.clientId || !order.shopperId)) return { ok: false, message: GONE };
+  return settle(order, undefined, input.resend);
 }
 
 // ── Auto-renew ──────────────────────────────────────────────────────────────
@@ -493,9 +535,15 @@ export async function checkOrder(input: { staff: StaffActor; orderId: string }):
 /** Says at the registrar whether a domain renews by itself. On means our card is charged when it comes due, so an owner decides. */
 export async function setDomainAutoRenew(input: { staff: StaffActor; serviceId: string; on: boolean }): Promise<OrderResult> {
   if (!isOwner(input.staff)) return { ok: false, message: 'Only an owner can change this.' };
+  return autoRenewFor({ type: 'staff', id: input.staff.id }, input);
+}
+
+/** The same, for whoever may. With `clientId`, only that client's domain, and only one in their own account. */
+export async function autoRenewFor(by: Placer, input: { serviceId: string; on: boolean; clientId?: string }): Promise<OrderResult> {
   if (!registrarConfigured()) return { ok: false, message: NOT_CONNECTED };
   const on = await domainService(input.serviceId);
   if (!on.ok) return on;
+  if (input.clientId && (on.row.client.id !== input.clientId || !on.row.registrarShopperId)) return { ok: false, message: GONE_SERVICE };
   const changed = await setAutoRenew(on.domain, input.on, randomUUID(), on.row.registrarShopperId);
   if (!changed.ok) {
     if (changed.problem === 'not_found') return { ok: false, message: `${on.domain} is not in our account at the registrar.` };
@@ -503,12 +551,12 @@ export async function setDomainAutoRenew(input: { staff: StaffActor; serviceId: 
   }
   await db.managedService.update({ where: { id: on.row.id }, data: { autoRenew: input.on, provider: REGISTRAR } });
   await recordAudit({
-    actorType: 'staff',
-    actorId: input.staff.id,
+    actorType: auditAs(by),
+    actorId: by.id,
     action: 'service.auto_renew_changed',
     entityType: 'ManagedService',
     entityId: on.row.id,
-    summary: `${on.domain} ${input.on ? 'renews by itself at the registrar, charged to our card' : 'no longer renews by itself'}`,
+    summary: `${on.domain} ${input.on ? (on.row.registrarShopperId ? 'renews by itself at the registrar' : 'renews by itself at the registrar, charged to our card') : 'no longer renews by itself'}`,
   });
   return { ok: true, message: input.on ? 'It renews by itself now.' : 'It no longer renews by itself.' };
 }
@@ -547,13 +595,23 @@ export type OrderView = {
  */
 export async function orderView(staff: StaffActor, id: string, now: Date): Promise<OrderView | null> {
   if (!mayManage(staff)) return null;
+  return orderViewFor(id, now, { mayBuy: isOwner(staff) });
+}
+
+/** The same, for whoever may see it. With `clientId`, only that client's order in their own account. */
+export async function orderViewFor(id: string, now: Date, scope: { mayBuy: boolean; clientId?: string }): Promise<OrderView | null> {
   let order = await loadOrder(id);
   if (!order || order.client.deletedAt) return null;
+  if (scope.clientId && (order.clientId !== scope.clientId || !order.shopperId)) return null;
   if (order.status === 'submitted' && registrarConfigured()) {
     await settle(order);
     order = (await loadOrder(id)) ?? order;
   }
-  const agreedBy = order.agreedById ? await db.staffUser.findUnique({ where: { id: order.agreedById }, select: { name: true } }) : null;
+  const agreedBy = !order.agreedById
+    ? null
+    : order.placedBy === 'client'
+      ? await db.clientContact.findUnique({ where: { id: order.agreedById }, select: { name: true } })
+      : await db.staffUser.findUnique({ where: { id: order.agreedById }, select: { name: true } });
   return {
     id: order.id,
     kind: order.kind,
@@ -573,7 +631,7 @@ export async function orderView(staff: StaffActor, id: string, now: Date): Promi
     agreedAt: order.agreedAt,
     agreedBy: agreedBy?.name ?? null,
     failure: order.failure,
-    mayBuy: isOwner(staff),
+    mayBuy: scope.mayBuy,
     account: order.shopperId,
   };
 }
@@ -583,8 +641,18 @@ export type OrderLine = { id: string; kind: 'register' | 'renew'; status: 'submi
 /** The purchases an owner agreed to, newest first: for the page where names are found, or one service's own. */
 export async function ordersAgreed(staff: StaffActor, where: { serviceId?: string } = {}, take = 10): Promise<OrderLine[]> {
   if (!mayManage(staff)) return [];
+  return ordersFor(where, take);
+}
+
+/** The same, for whoever may see them. With `clientId`, only that client's, in their own account. */
+export async function ordersFor(where: { serviceId?: string; clientId?: string }, take = 10): Promise<OrderLine[]> {
   const rows = await db.domainOrder.findMany({
-    where: { status: { not: 'quoted' }, client: { deletedAt: null }, ...(where.serviceId ? { serviceId: where.serviceId } : {}) },
+    where: {
+      status: { not: 'quoted' },
+      client: { deletedAt: null },
+      ...(where.serviceId ? { serviceId: where.serviceId } : {}),
+      ...(where.clientId ? { clientId: where.clientId, shopperId: { not: null } } : {}),
+    },
     orderBy: { agreedAt: 'desc' },
     take,
     select: { id: true, kind: true, status: true, domain: true, priceMinor: true, currency: true, agreedAt: true, client: { select: { name: true } } },

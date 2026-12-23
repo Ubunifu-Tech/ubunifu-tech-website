@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { requireClient } from '@/lib/console/auth';
 import { clientServiceList } from '@/lib/console/services/client-services';
 import { storefrontUrl } from '@/lib/console/services/storefront';
+import { clientShop } from '@/lib/console/services/client-domain-orders';
 import { EmptyList } from '@/components/console/EmptyList';
 import { ServicesTable } from '@/components/services/ServicesTable';
 import styles from '../Portal.module.css';
@@ -17,18 +18,25 @@ export const metadata = { title: 'Services' };
  */
 export default async function PortalServices() {
   const actor = await requireClient();
-  const [rows, shop] = await Promise.all([clientServiceList(actor), storefrontUrl()]);
+  const [rows, shop, domains] = await Promise.all([clientServiceList(actor), storefrontUrl(), clientShop(actor)]);
 
   return (
     <main className={styles.page}>
       <div className={styles.pageHead}>
         <div className={styles.titleRow}>
           <h1 className={styles.heading}>Services</h1>
-          {shop && (
+          {(shop || domains.on) && (
             <div className={styles.headActions}>
-              <a href={shop} target="_blank" rel="noreferrer noopener" className={forms.button}>
-                Open the hosting shop
-              </a>
+              {domains.on && (
+                <Link href="/services/domains" className={`${forms.button} ${forms.quiet}`}>
+                  Find a domain
+                </Link>
+              )}
+              {shop && (
+                <a href={shop} target="_blank" rel="noreferrer noopener" className={forms.button}>
+                  Open the hosting shop
+                </a>
+              )}
             </div>
           )}
         </div>

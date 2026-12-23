@@ -124,7 +124,7 @@ export async function clientServiceNeeds(contact: ClientActor, rows: readonly Cl
 export type ClientServiceDetail = {
   row: ClientServiceRow;
   kind: string;
-  /** For a domain: who it is registered to, where, and whether it renews by itself. */
+  /** For a domain: who it is registered to, where, and whether it renews by itself. One in the client's own account names no registrar. */
   domain: { registrant: string | null; registrar: string | null; autoRenew: boolean; expires: Date | null } | null;
   state: ServiceState;
   /** The invoice to pay when a website is stopped, if one is unpaid. */
@@ -171,7 +171,7 @@ export async function clientServiceDetail(contact: ClientActor, serviceId: strin
     kind: row.kind,
     domain:
       row.kind === 'domain'
-        ? { registrant: row.registrant, registrar: row.provider, autoRenew: row.autoRenew, expires: row.renewsAt }
+        ? { registrant: row.registrant, registrar: row.registrarShopperId ? null : row.provider, autoRenew: row.autoRenew, expires: row.renewsAt }
         : null,
     state,
     invoice,

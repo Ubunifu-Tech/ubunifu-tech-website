@@ -81,9 +81,15 @@ export const ORDER_REFUSAL: Record<string, string> = {
   QUOTE_CONSUMED: 'That price was already used.',
   QUOTE_MISMATCH: 'The registrar no longer accepts that price. Nothing was bought. Get a new price.',
   DOMAIN_UNAVAILABLE: 'Someone else registered it first. Nothing was bought.',
-  PAYMENT_PROFILE_REQUIRED: 'Our account at the registrar has no payment method. Add a card there first.',
+  PAYMENT_PROFILE_REQUIRED: 'The account at the registrar has no payment method. Add a card there first.',
+  NO_PAYMENT_PROFILE: 'The account at the registrar has no payment method. Add a card there first.',
+  MISSING_CONTACT: 'The account at the registrar has no phone number or address yet. Complete them there first.',
+  INVALID_PAYMENT_INFO: 'The card on the account was declined. Nothing was bought.',
   UNSUPPORTED_TLD: 'The registrar does not sell that ending through the console.',
   RESELLER_REQUIRED: 'Our account at the registrar is not allowed to buy for a customer account. GoDaddy has to turn that on for our reseller plan.',
   SUBACCOUNT_NOT_OWNED: 'That customer account is not one of ours at the registrar.',
   INVALID_AGREEMENT_KEYS: 'The registrar changed its agreements. Nothing was bought. Get a new price.',
 };
+
+/** The registrar's reasons that mean the account has no card to charge yet. */
+export const NEEDS_CARD = ['PAYMENT_PROFILE_REQUIRED', 'NO_PAYMENT_PROFILE'] as const;

@@ -385,6 +385,67 @@ await (async () => {
     });
     expect('production: with the stand-in, nothing is bought', [(await agree(owner, prodId.id, true, `${tag}-prod.com`)).ok, (await row(prodId.id)).status], [false, 'quoted']);
     env({ VERCEL_ENV: undefined });
+
+    // A client buying for themselves, in the portal.
+    const own = await import('../src/lib/console/services/client-domain-orders');
+    const contact = (clientId: string, label: string, isPrimary = true) => ({ id: `check-orders-contact-${label}-${tag}`, email: `${label}.${tag}@check.example`, name: 'Neema Mushi', clientId, clientName: 'Check', isActivated: true, isPrimary });
+    const main = contact(second.id, 'main');
+    const colleague = contact(second.id, 'colleague', false);
+    const stranger = contact(client.id, 'stranger');
+    const theirs = `${tag}-duka.com`;
+    expect('portal: on, with no account yet', (({ on, hasAccount, maySpend }) => [on, hasAccount, maySpend])(await own.clientShop(main)), [true, false, true]);
+    expect('portal: a search shows only names that are free', await (async () => {
+      const free = await own.clientFind(main, theirs);
+      const gone = await own.clientFind(main, `taken-${tag}.com`);
+      return [free.ok && free.offers[0]?.domain, free.ok && free.offers[0]?.priceMinor, gone.ok && gone.taken, gone.ok && gone.offers.some((offer) => offer.domain === `taken-${tag}.com`)];
+    })(), [theirs, 919, true, false]);
+    expect('portal: no price before the account is set up', (await own.clientQuoteNew({ contact: main, domain: theirs, years: 1 })).ok, false);
+    expect('portal: only the main contact sets it up', [(await own.clientOpenAccount(colleague)).ok, (await db.client.findUniqueOrThrow({ where: { id: second.id } })).registrarShopperId], [false, null]);
+    expect('portal: the main contact sets it up, in their own name', (await own.clientOpenAccount(main)).ok, true);
+    const theirAccount = await db.client.findUniqueOrThrow({ where: { id: second.id } });
+    const madeBy = await db.auditEvent.findFirst({ where: { entityId: second.id, action: 'client.registrar_account_opened' }, select: { actorType: true, actorId: true } });
+    expect('portal: the account is theirs, and Activity says who made it', [Boolean(theirAccount.registrarShopperId), theirAccount.registrarShopperId === shopperId, theirAccount.registrarAccountEmail, madeBy], [true, false, main.email, { actorType: 'client_contact', actorId: main.id }]);
+    expect('portal: a colleague cannot ask a price', (await own.clientQuoteNew({ contact: colleague, domain: theirs, years: 1 })).ok, false);
+    fault('no_card');
+    const cardless = await own.clientQuoteNew({ contact: main, domain: theirs, years: 1 });
+    expect('portal: with no card on their account, they are sent to add one', [cardless.ok, !cardless.ok && cardless.needsCard, /registrar|godaddy|ubunifu/i.test(cardless.message)], [false, true, false]);
+    fault('refused');
+    const pRefused = await own.clientQuoteNew({ contact: main, domain: theirs, years: 1 });
+    expect('portal: what staff would be told is not told to a client', [pRefused.ok, /godaddy|token|credential|account/i.test(pRefused.message)], [false, false]);
+    fault();
+    const asked = await own.clientQuoteNew({ contact: main, domain: theirs, years: 1 });
+    if (!asked.ok) throw new Error(`no quote for ${theirs}: ${asked.message}`);
+    const theirOrder = await row(asked.orderId);
+    expect('portal: the price is held in their own account, under their name', [theirOrder.status, theirOrder.clientId, theirOrder.shopperId, theirOrder.placedBy, theirOrder.quotedById, theirOrder.registrant], ['quoted', second.id, theirAccount.registrarShopperId, 'client', main.id, 'Neema Mushi']);
+    expect('portal: another client cannot see it, agree to it or check it', [await own.clientOrderView(stranger, asked.orderId, new Date()), (await own.clientAgree({ contact: stranger, orderId: asked.orderId, agreed: true, typed: theirs })).ok, (await own.clientCheck({ contact: stranger, orderId: asked.orderId })).ok, (await row(asked.orderId)).status], [null, false, false, 'quoted']);
+    expect('portal: nor can a client agree to an order staff made in our own account', await (async () => {
+      const ours = await db.domainOrder.create({
+        data: { kind: 'register', domain: `${tag}-ours.com`, period: 1, clientId: second.id, priceMinor: 919, currency: 'USD', agreements: [], quoteToken: 'q', quoteExpiresAt: new Date(Date.now() + 600_000), idempotencyKey: `${tag}-ours-key-0000000000`, quotedById: owner.id },
+        select: { id: true },
+      });
+      return [(await own.clientAgree({ contact: main, orderId: ours.id, agreed: true, typed: `${tag}-ours.com` })).ok, (await row(ours.id)).status];
+    })(), [false, 'quoted']);
+    expect('portal: a colleague can look but not buy', [(await own.clientOrderView(colleague, asked.orderId, new Date()))?.mayBuy, (await own.clientAgree({ contact: colleague, orderId: asked.orderId, agreed: true, typed: theirs })).ok], [false, false]);
+    expect('portal: not without the tick, nor without the name typed', [(await own.clientAgree({ contact: main, orderId: asked.orderId, agreed: false, typed: theirs })).ok, (await own.clientAgree({ contact: main, orderId: asked.orderId, agreed: true, typed: 'other.com' })).ok, (await row(asked.orderId)).agreedAt], [false, false, null]);
+    const pBought = await own.clientAgree({ contact: main, orderId: asked.orderId, agreed: true, typed: theirs });
+    const pDone = await row(asked.orderId);
+    const theirService = await db.managedService.findFirst({ where: { clientId: second.id, kind: 'domain', identifier: theirs } });
+    expect('portal: the main contact buys, and the domain is theirs', [pBought.ok, pDone.status, pDone.agreedById, pDone.placedBy, theirService?.registrarShopperId, theirService?.registrant], [true, 'completed', main.id, 'client', theirAccount.registrarShopperId, 'Neema Mushi']);
+    const agreedBy = await db.auditEvent.findFirst({ where: { entityId: asked.orderId, action: 'domain_order.registration_agreed' }, select: { actorType: true, actorId: true } });
+    expect('portal: Activity says the client agreed, not staff', agreedBy, { actorType: 'client_contact', actorId: main.id });
+    expect('portal: their purchases list it, and nobody else’s', [(await own.clientOrders(main)).some((order) => order.id === asked.orderId), (await own.clientOrders(stranger)).some((order) => order.id === asked.orderId)], [true, false]);
+
+    // Renewing and auto-renew, on their own domain only.
+    const someoneElses = (await servicesFor(name))[0];
+    expect('portal: controls only on a domain in their own account', [await own.clientDomainControls(main, theirService!.id), someoneElses ? await own.clientDomainControls(main, someoneElses.id) : null], [{ autoRenew: theirService!.autoRenew, maySpend: true }, null]);
+    if (someoneElses) {
+      expect('portal: no price on another client’s domain, and its auto-renew stays', [(await own.clientQuoteRenewal({ contact: main, serviceId: someoneElses.id, years: 1 })).ok, (await own.clientSetAutoRenew({ contact: main, serviceId: someoneElses.id, on: !someoneElses.autoRenew })).ok, (await db.managedService.findUniqueOrThrow({ where: { id: someoneElses.id } })).autoRenew], [false, false, someoneElses.autoRenew]);
+    }
+    const kept = await db.managedService.create({ data: { clientId: second.id, kind: 'domain', label: `${tag}-kept.com`, identifier: `${tag}-kept.com`, provider: 'GoDaddy' }, select: { id: true } });
+    expect('portal: nor on a domain of theirs that sits in our account', [(await own.clientQuoteRenewal({ contact: main, serviceId: kept.id, years: 1 })).ok, await own.clientDomainControls(main, kept.id)], [false, null]);
+    const again = await own.clientQuoteRenewal({ contact: main, serviceId: theirService!.id, years: 1 });
+    expect('portal: a renewal is priced, then pBought by the main contact', [again.ok, again.ok && (await own.clientAgree({ contact: main, orderId: again.orderId, agreed: true, typed: theirs })).ok, again.ok && (await row(again.orderId)).status], [true, true, 'completed']);
+    expect('portal: a colleague cannot change auto-renew, the main contact can', [(await own.clientSetAutoRenew({ contact: colleague, serviceId: theirService!.id, on: !theirService!.autoRenew })).ok, (await own.clientSetAutoRenew({ contact: main, serviceId: theirService!.id, on: !theirService!.autoRenew })).ok, (await db.managedService.findUniqueOrThrow({ where: { id: theirService!.id } })).autoRenew], [false, true, !theirService!.autoRenew]);
   } finally {
     const serviceIds = (await db.managedService.findMany({ where: { clientId: { in: clientIds } }, select: { id: true } })).map((service) => service.id);
     const orderIds = (await db.domainOrder.findMany({ where: { clientId: { in: clientIds } }, select: { id: true } })).map((order) => order.id);
@@ -413,15 +474,15 @@ function walk(folder: string): string[] {
 
   expect('only the order service imports the calls that spend', importing(/from ['"][^'"]*godaddy-purchases['"]/), ['src/lib/console/services/domain-orders.ts']);
   expect('only the accounts service imports the calls that make an account', importing(/from ['"][^'"]*godaddy-accounts['"]/), ['src/lib/console/services/registrar-accounts.ts']);
-  expect('only the purchase forms’ actions and the page that finds a name import the accounts service', importing(/from ['"][^'"]*services\/registrar-accounts['"]/), ['src/app/admin/services/domains/actions.ts', 'src/app/admin/services/domains/page.tsx']);
+  expect('only the purchase forms’ actions, the page that finds a name and the portal’s own service import the accounts service', importing(/from ['"][^'"]*services\/registrar-accounts['"]/), ['src/app/admin/services/domains/actions.ts', 'src/app/admin/services/domains/page.tsx', 'src/lib/console/services/client-domain-orders.ts']);
   const accountsService = strip(readFileSync('src/lib/console/services/registrar-accounts.ts', 'utf8'));
   for (const name of ['openClientAccount', 'linkClientAccount']) {
     expect(`${name}: the owner is asked for first`, new RegExp(`export async function ${name}\\([^\\n]*\\n\\s*if \\(!isOwner\\(input\\.staff\\)\\)`).test(accountsService), true);
   }
   expect('the password made for an account goes to the registrar and nowhere else', (accountsService.match(/\bpassword\b/g) ?? []).length, 2);
-  expect('only the accounts service writes a client’s account number', files.filter(({ file, text }) => /registrarShopperId: (?!true|order|as\b|null)/.test(strip(text)) && !/^src\/lib\/console\/services\/(registrar-accounts|domain-orders)\.ts$/.test(file)).map(({ file }) => file), []);
+  expect('only the accounts service writes a client’s account number', files.filter(({ file, text }) => /registrarShopperId: (?!true|order|as\b|null|\{ not: null \})/.test(strip(text)) && !/^src\/lib\/console\/services\/(registrar-accounts|domain-orders)\.ts$/.test(file)).map(({ file }) => file), []);
   expect(
-    'only the purchase forms’ actions and three pages import the order service',
+    'only the purchase forms’ actions, the staff pages and the portal’s own service import the order service',
     importing(/from ['"][^'"]*services\/domain-orders['"]/),
     [
       'src/app/admin/services/[id]/page.tsx',
@@ -429,6 +490,7 @@ function walk(folder: string): string[] {
       'src/app/admin/services/domains/orders/[id]/page.tsx',
       'src/app/admin/services/domains/page.tsx',
       'src/app/admin/services/page.tsx',
+      'src/lib/console/services/client-domain-orders.ts',
     ],
   );
   const pages = files.filter(({ file, text }) => /page\.tsx$/.test(file) && /services\/domain-orders/.test(text));
@@ -440,16 +502,47 @@ function walk(folder: string): string[] {
   for (const name of ['quoteNewDomain', 'quoteDomainRenewal', 'agreeAndBuy', 'setDomainAutoRenew']) {
     expect(`${name}: the owner is asked for first`, /^[^{]*\{[^{}]*\}\): Promise<[^\n]*\{\n\s*if \(!isOwner\(input\.staff\)\)/.test(body(name)), true);
   }
-  expect('a new name is never priced without the client’s own account', /if \(!client\.registrarShopperId\) return[\s\S]*?await quoteRegistration\(domain, years, as\)/.test(body('quoteNewDomain')), true);
+  // Each of those hands on to a function that asks nobody: who may call it is settled by its two callers.
+  expect(
+    'what skips the owner check is imported only by the portal’s own service',
+    files.filter(({ text }) => /\b(quoteNewFor|quoteRenewalFor|agreeFor|autoRenewFor|checkFor|openAccountFor)\b/.test(strip(text))).map(({ file }) => file).sort(),
+    ['src/lib/console/services/client-domain-orders.ts', 'src/lib/console/services/domain-orders.ts', 'src/lib/console/services/registrar-accounts.ts'],
+  );
+  expect('a new name is never priced without the client’s own account', /if \(!client\.registrarShopperId\) return[\s\S]*?await quoteRegistration\(domain, years, as\)/.test(body('quoteNewFor')), true);
   expect('the calls that buy are made in one place, send', [(service.match(/await buyRegistration\(/g) ?? []).length, (service.match(/await buyRenewal\(/g) ?? []).length, /async function send\([\s\S]*?await buyRegistration\([\s\S]*?await buyRenewal\(/.test(service)], [1, 1, true]);
   expect('send is reached from an owner’s agreement, and from an owner checking again', (service.match(/\bsend\(/g) ?? []).length, 3);
-  expect('agreeing is written down before anything is sent', /status: 'submitted', agreedAt: now, agreedById: input\.staff\.id[\s\S]*?recordAudit\([\s\S]*?return send\(/.test(body('agreeAndBuy')), true);
-  expect('checking again sends only for an owner', /settle\(order, undefined, isOwner\(input\.staff\)\)/.test(body('checkOrder')), true);
-  expect('a view of an order never sends', /settle\(order\);/.test(body('orderView')), true);
+  expect('agreeing is written down before anything is sent', /status: 'submitted', agreedAt: now, agreedById: by\.id, placedBy: by\.type[\s\S]*?recordAudit\([\s\S]*?return send\(/.test(body('agreeFor')), true);
+  expect('checking again sends only for an owner', /resend: isOwner\(input\.staff\)/.test(body('checkOrder')) && /settle\(order, undefined, input\.resend\)/.test(body('checkFor')), true);
+  expect('a view of an order never sends', /settle\(order\);/.test(body('orderViewFor')), true);
 
-  const reach = /services\/domain-orders|services\/registrar-accounts|godaddy-purchases|godaddy-accounts|domains\/DomainForms|domains\/actions/;
+  const reach = /services\/(client-)?domain-orders|services\/registrar-accounts|godaddy-purchases|godaddy-accounts|domains\/DomainForms|domains\/actions/;
   expect('schedule: no cron route reaches a purchase', files.filter(({ file, text }) => /^src\/app\/api\//.test(file) && reach.test(text)).map(({ file }) => file), []);
-  expect('portal: no page for clients reaches a purchase', files.filter(({ file, text }) => /^src\/app\/portal\//.test(file) && reach.test(text)).map(({ file }) => file), []);
+  // A client buys for themselves, in their own account, through one service that takes only who is signed in.
+  const portal = files.filter(({ file }) => /^src\/app\/portal\//.test(file));
+  expect('portal: nothing for clients reaches the staff service, the accounts service or the registrar', portal.filter(({ text }) => /services\/domain-orders|services\/registrar-accounts|integrations\/|admin\/services/.test(text)).map(({ file }) => file), []);
+  expect(
+    'portal: the client’s own service is reached from the domain screens only',
+    importing(/from ['"][^'"]*services\/client-domain-orders['"]/),
+    [
+      'src/app/portal/services/[id]/page.tsx',
+      'src/app/portal/services/domains/actions.ts',
+      'src/app/portal/services/domains/orders/[id]/page.tsx',
+      'src/app/portal/services/domains/page.tsx',
+      'src/app/portal/services/page.tsx',
+    ],
+  );
+  const own = strip(readFileSync('src/lib/console/services/client-domain-orders.ts', 'utf8'));
+  expect('portal: no function takes a client from the request', /clientId: (?!contact\.clientId|input\.contact\.clientId)/.test(own), false);
+  const ownBody = (name: string) => own.slice(own.indexOf(`export async function ${name}(`)).split(/\nexport /)[0] ?? '';
+  for (const name of ['clientOpenAccount', 'clientQuoteNew', 'clientQuoteRenewal', 'clientAgree', 'clientSetAutoRenew']) {
+    expect(`portal: ${name} asks for the main contact first`, /\{\n\s*if \(!maySpend\((input\.)?contact\)\) return/.test(ownBody(name)), true);
+  }
+  expect('portal: every action finds who is signed in itself', (() => {
+    const actions = strip(readFileSync('src/app/portal/services/domains/actions.ts', 'utf8'));
+    const made = (actions.match(/export async function \w+Action\(/g) ?? []).length;
+    return [made, (actions.match(/const contact = await clientForAction\(\);\n\s*if \(!contact\) return signedOut;/g) ?? []).length];
+  })(), [6, 6]);
+  expect('portal: no screen for clients names the registrar', portal.filter(({ text }) => /godaddy/i.test(text)).map(({ file }) => file), []);
   const assistant = walk('src/lib/console/staff-agent').map((file) => ({ file, text: readFileSync(file, 'utf8') }));
   expect('assistant: its files were found', assistant.length >= 10, true);
   expect('assistant: no file reaches a purchase', assistant.filter(({ text }) => reach.test(text) || /domain-order-rules|domainOrder\b/.test(text)).map(({ file }) => file), []);
@@ -466,5 +559,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  `Domain orders check passed: ${count} cases. A purchase at the registrar starts only from an owner who typed the domain and ticked the box, on a price still held and under the ceiling; a new name is bought in the client’s own account at the registrar, which an owner makes; that moment is written down first; one key makes a second sending buy nothing; no schedule, client page or assistant reaches any of it.`,
+  `Domain orders check passed: ${count} cases. A purchase at the registrar starts only from an owner, or from a client’s main contact for their own client, who typed the domain and ticked the box, on a price still held and under the ceiling; a new name is bought in the client’s own account at the registrar; that moment is written down first; one key makes a second sending buy nothing; a client reaches only their own account, orders and domains; no schedule or assistant reaches any of it.`,
 );

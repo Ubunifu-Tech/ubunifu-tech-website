@@ -60,6 +60,15 @@ const clean = (value: string) => value.trim().replace(/\s+/g, ' ');
 /** Makes a customer account at the registrar for a client, and keeps its number. */
 export async function openClientAccount(input: { staff: StaffActor; clientId: string; firstName: string; lastName: string; email: string }): Promise<AccountResult> {
   if (!isOwner(input.staff)) return { ok: false, message: OWNER_ONLY };
+  return openAccountFor({ type: 'staff', id: input.staff.id }, input);
+}
+
+/**
+ * The same, for whoever may: the caller has settled that. The portal's
+ * caller is services/client-domain-orders.ts, for the client's own main
+ * contact, in their own name.
+ */
+export async function openAccountFor(by: { type: 'staff' | 'client'; id: string }, input: { clientId: string; firstName: string; lastName: string; email: string }): Promise<AccountResult> {
   if (!registrarConfigured()) return { ok: false, message: NOT_CONNECTED };
   const firstName = clean(input.firstName);
   const lastName = clean(input.lastName);
@@ -88,8 +97,8 @@ export async function openClientAccount(input: { staff: StaffActor; clientId: st
   });
   if (kept.count !== 1) return { ok: false, message: `${client.name} already has an account at the registrar.` };
   await recordAudit({
-    actorType: 'staff',
-    actorId: input.staff.id,
+    actorType: by.type === 'staff' ? 'staff' : 'client_contact',
+    actorId: by.id,
     action: 'client.registrar_account_opened',
     entityType: 'Client',
     entityId: client.id,

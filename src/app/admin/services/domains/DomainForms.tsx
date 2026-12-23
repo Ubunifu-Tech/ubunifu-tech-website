@@ -7,7 +7,7 @@ import { ORDER_YEARS, yearsWords } from '@/lib/console/domain-order-rules';
 import type { FormState } from '../actions';
 import { agreeAndBuyAction, checkOrderAction, linkAccountAction, openAccountAction, quoteNewDomainAction, quoteRenewalAction, setAutoRenewAction } from './actions';
 import forms from '@/styles/forms.module.css';
-import own from './Domains.module.css';
+import own from '@/styles/domains.module.css';
 
 const IDLE: FormState = { status: 'idle' };
 

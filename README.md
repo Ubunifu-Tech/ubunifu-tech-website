@@ -400,8 +400,9 @@ change a domain's DNS records without leaving the service's page.
 ### Buying and renewing a domain
 
 The second part ([plan, section 13.1](docs/HOSTING_SERVICES_PLAN.md)). The
-registrar charges the card saved on our account and a purchase cannot be
-undone, so the order of things is fixed and a check holds it there.
+registrar charges the card saved on the account a purchase is made in and
+a purchase cannot be undone, so the order of things is fixed and a check
+holds it there.
 
 - **The client's own account.** A new name is never bought in our account.
   Each client has a customer account of their own at the registrar, as
@@ -419,6 +420,26 @@ undone, so the order of things is fixed and a check holds it there.
   payment method is charged for a purchase made in a customer's account.
   The stand-in's `not_reseller` fault answers as GoDaddy would if it may
   not, and the console says so in plain words.
+- **A client buys for themselves, in the portal** (owner's decision, 23
+  December 2026). Services, Find a domain: the main contact sets up their
+  account in their own name, searches, asks a price, types the domain,
+  ticks the registrar's agreements and pays. The registrar charges the card
+  on the client's own account; we never see or hold a card, and what we
+  earn comes from the registrar afterwards. Our own products are still
+  invoiced by us. Renewing and auto-renew are on the domain's page in the
+  portal, for domains in the client's own account only.
+  `services/client-domain-orders.ts` is the portal's one way in: every
+  function takes the signed-in contact and holds it to their own client,
+  only the main contact may spend, and what a client is told never names
+  the registrar's company or our own account.
+- **The card cannot be entered here.** GoDaddy's API takes no card: a
+  payment method is added on the account's own pages, which for a
+  reseller's customers is the storefront ("the hosting shop"). With none,
+  the registrar refuses the price (`NO_PAYMENT_PROFILE`) and the portal
+  says "Add a card to your account first." with the link to the shop.
+- **An owner buying in the console** for a client with an account charges
+  that client's card, not ours. It stays an owner's action for clients who
+  ask us to do it for them.
 - **Find a domain** (Services, then a client) asks the registrar whether a
   name is free and what a year costs. Looking keeps nothing.
 - **A price** is asked for by an owner and kept as a `DomainOrder`, status
@@ -440,8 +461,9 @@ undone, so the order of things is fixed and a check holds it there.
   purchase is made in, which is the client's; the console sends no
   registrant. The order shows that name before the owner agrees. Domains
   already in our own account stay there and are renewed there.
-- **Auto-renew** on a domain's page is an owner's switch, since on means
-  our card is charged when the domain comes due.
+- **Auto-renew** on a domain's page is an owner's switch in the console
+  and the main contact's in the portal, since on means the card on the
+  account is charged when the domain comes due.
 - **The token** needs `domains.domain:create` to register and
   `domains.domain:update` to renew or change auto-renew, on top of the two
   above. Without them the registrar refuses and the console says so.

@@ -639,7 +639,7 @@ function walk(folder: string): string[] {
   });
 }
 {
-  const SERVICE_FILES = 'managed-services|domains|domain-orders|registrar-accounts|hosting-server|client-services|service-stop|apps|renewal-alerts|overdue-reminders|registrar|storefront|removal';
+  const SERVICE_FILES = 'managed-services|domains|domain-orders|client-domain-orders|registrar-accounts|hosting-server|client-services|service-stop|apps|renewal-alerts|overdue-reminders|registrar|storefront|removal';
   const assistant = walk('src/lib/console/staff-agent');
   expect('assistant: its files were found', assistant.length >= 10, true);
   const banned = new RegExp(`from ['"](@/lib/console/|\\.\\.?/(\\.\\./)*)(integrations(/[\\w-]+)?|services/(${SERVICE_FILES})|service-rules)['"]`);
@@ -739,5 +739,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  `Services check passed: ${count} cases. Domains and the storefront follow the rules; a service is removed by an owner alone; the portal reads and changes nothing; the team is told of each renewal once; reminders go only for a website that would be stopped; no hosting server is left in the code; the assistants cannot reach any of it.`,
+  `Services check passed: ${count} cases. Domains and the storefront follow the rules; a service is removed by an owner alone; the portal’s service pages read and change nothing but a client’s own domain purchases (check:domain-orders); the team is told of each renewal once; reminders go only for a website that would be stopped; no hosting server is left in the code; the assistants cannot reach any of it.`,
 );

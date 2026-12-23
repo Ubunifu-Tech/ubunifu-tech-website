@@ -1939,8 +1939,25 @@ The answer to 2 decides how payment is shown and collected; the code that
 agrees and buys does not change. The token also needs
 `domains.domain:create` and `domains.domain:update`.
 
-Not built: a client finding and buying a name themselves in the portal.
-That needs the answer to 2 first.
+The owner's answer to 2 (23 December 2026): the client enters their own
+card, GoDaddy charges it directly, the client controls their account, and
+commission reaches us later. Our own products stay invoiced by us. 1 and 3
+are still for GoDaddy to confirm; the owner will get new keys when ready.
+
+Built that day against the stand-in: the client's main contact finds a
+name, sets up their account, asks a price and buys in the portal, and
+renews or changes auto-renew on their own domains there
+(`services/client-domain-orders.ts`). `DomainOrder.placedBy` says whether
+staff or the client placed an order.
+
+The card itself cannot be taken in the portal. GoDaddy's payment-profile
+page says a payment method is set in the account's own pages, not through
+the API, and the Domains API accepts no card numbers; a call on an account
+with none fails with `NO_PAYMENT_PROFILE`. So the client adds a card once
+in the hosting shop, and the portal sends them there when the registrar
+says one is missing. Whether a reseller's customer may add it there, and
+whether a new customer account also needs an address and phone before its
+first purchase (`MISSING_CONTACT`), is for the first real try to show.
 
 ## 14. The hosting server's code removed (16 December 2026)
 

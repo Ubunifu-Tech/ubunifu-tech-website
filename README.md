@@ -440,6 +440,20 @@ holds it there.
 - **An owner buying in the console** for a client with an account charges
   that client's card, not ours. It stays an owner's action for clients who
   ask us to do it for them.
+- **Mailboxes** (23 December 2026). A domain's page, in the console and
+  in the portal, lists its mailboxes as the registrar holds them and adds
+  one: the address, a first and last name. A mailbox uses a plan on the
+  domain or the trial that comes with it. A trial renews by itself and
+  charges the card on the account, so the first press comes back with
+  that in words and a box to tick, and nothing is made until it is ticked.
+  An owner adds in the console, the main contact in the portal. Nothing is
+  kept in our database; Activity keeps who added one and what they agreed
+  to. `integrations/godaddy-email.ts`, `services/registrar-mailboxes.ts`,
+  `mailbox-rules.ts`. GoDaddy's Email API cannot remove a mailbox, change
+  one or set its password, and its pages do not say it may act in a
+  customer's account (`X-Shopper-Id`): not confirmed, stand-in only. When
+  a domain has no plan with room the page says so and links to the shop;
+  buying a plan here is not built yet.
 - **Find a domain** (Services, then a client) asks the registrar whether a
   name is free and what a year costs. Looking keeps nothing.
 - **A price** is asked for by an owner and kept as a `DomainOrder`, status

@@ -3,7 +3,9 @@
 import { revalidatePath } from 'next/cache';
 import { CLIENT_SIGNED_OUT, clientForAction } from '@/lib/console/auth';
 import { formText } from '@/lib/console/form';
+import type { MailboxState } from '@/components/services/AddMailbox';
 import {
+  clientAddMailbox,
   clientAgree,
   clientCheck,
   clientOpenAccount,
@@ -89,4 +91,23 @@ export async function autoRenewAction(_previous: DomainState, formData: FormData
   const result = await clientSetAutoRenew({ contact, serviceId: formText(formData, 'serviceId'), on: formText(formData, 'on') === 'yes' });
   if (result.ok) refresh();
   return result.ok ? { status: 'done', message: result.message } : { status: 'error', message: result.message };
+}
+
+/** Adds a mailbox on one of their domains. Comes back with what must be agreed to, when the plan wants that. */
+export async function addMailboxAction(_previous: MailboxState, formData: FormData): Promise<MailboxState> {
+  const contact = await clientForAction();
+  if (!contact) return signedOut;
+  const result = await clientAddMailbox({
+    contact,
+    serviceId: formText(formData, 'serviceId'),
+    local: formText(formData, 'local'),
+    firstName: formText(formData, 'firstName'),
+    lastName: formText(formData, 'lastName'),
+    agreed: formData.get('agreed') === 'on',
+  });
+  if (result.ok) {
+    refresh();
+    return { status: 'done', message: result.message };
+  }
+  return { status: 'error', message: result.message, field: result.field, consent: result.consent, needsPlan: result.needsPlan };
 }

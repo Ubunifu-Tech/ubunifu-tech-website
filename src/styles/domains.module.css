@@ -50,3 +50,29 @@
     flex-direction: column;
   }
 }
+
+/* Adding a mailbox: the address, whose it is, and the button, on one line. */
+.mailbox {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  padding: var(--space-5);
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 40rem) {
+  .mailbox {
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--space-4);
+  }
+
+  /* On a phone the box to tick comes before the button it allows. */
+  .mailbox > button {
+    order: 1;
+  }
+
+  .mailbox > p {
+    order: 2;
+  }
+}

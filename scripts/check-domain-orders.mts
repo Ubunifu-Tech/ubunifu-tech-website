@@ -446,6 +446,36 @@ await (async () => {
     const again = await own.clientQuoteRenewal({ contact: main, serviceId: theirService!.id, years: 1 });
     expect('portal: a renewal is priced, then pBought by the main contact', [again.ok, again.ok && (await own.clientAgree({ contact: main, orderId: again.orderId, agreed: true, typed: theirs })).ok, again.ok && (await row(again.orderId)).status], [true, true, 'completed']);
     expect('portal: a colleague cannot change auto-renew, the main contact can', [(await own.clientSetAutoRenew({ contact: colleague, serviceId: theirService!.id, on: !theirService!.autoRenew })).ok, (await own.clientSetAutoRenew({ contact: main, serviceId: theirService!.id, on: !theirService!.autoRenew })).ok, (await db.managedService.findUniqueOrThrow({ where: { id: theirService!.id } })).autoRenew], [false, true, !theirService!.autoRenew]);
+
+    // Mailboxes on a domain.
+    const mail = await import('../src/lib/console/services/registrar-mailboxes');
+    const boxTyped = { serviceId: theirService!.id, local: 'info', firstName: 'Neema', lastName: 'Mushi', agreed: false };
+    const boxes = async () => (await own.clientMailboxes(main, theirService!.id))?.mailboxes.map((box) => [box.address, box.status]);
+    expect('mailbox: a domain in their own account starts with none, and only the main contact may add', [await boxes(), (await own.clientMailboxes(main, theirService!.id))?.mayAdd, (await own.clientMailboxes(colleague, theirService!.id))?.mayAdd], [[], true, false]);
+    expect('mailbox: not shown for another client’s domain, nor one in our account', [someoneElses ? await own.clientMailboxes(main, someoneElses.id) : null, await own.clientMailboxes(main, kept.id)], [null, null]);
+    expect('mailbox: a colleague cannot add one', (await own.clientAddMailbox({ contact: colleague, ...boxTyped, agreed: true })).ok, false);
+    expect('mailbox: nor anyone on another client’s domain', someoneElses ? (await own.clientAddMailbox({ contact: main, ...boxTyped, serviceId: someoneElses.id, agreed: true })).ok : false, false);
+    const asked1 = await own.clientAddMailbox({ contact: main, ...boxTyped });
+    expect('mailbox: a trial that renews by itself is said in words first, and nothing is made', [asked1.ok, !asked1.ok && asked1.field, !asked1.ok && /card on the account is charged/.test(asked1.consent?.[0] ?? ''), await boxes()], [false, 'agreed', true, []]);
+    expect('mailbox: a bad address is refused before the registrar is asked', [(await own.clientAddMailbox({ contact: main, ...boxTyped, local: 'info@x.com', agreed: true })).ok, (await own.clientAddMailbox({ contact: main, ...boxTyped, local: 'in fo', agreed: true })).ok, (await own.clientAddMailbox({ contact: main, ...boxTyped, firstName: ' ', agreed: true })).ok], [false, false, false]);
+    fault('unreachable');
+    const noAnswer = await own.clientAddMailbox({ contact: main, ...boxTyped, agreed: true });
+    expect('mailbox: no answer makes nothing, and a client is not told why in our words', [noAnswer.ok, /registrar|godaddy|token/i.test(noAnswer.message)], [false, false]);
+    fault();
+    expect('mailbox: the main contact agrees and it is made', [(await own.clientAddMailbox({ contact: main, ...boxTyped, agreed: true })).ok, await boxes()], [true, [[`info@${theirs}`, 'EXECUTING']]]);
+    expect('mailbox: a moment later it is ready', await boxes(), [[`info@${theirs}`, 'COMPLETED']]);
+    const boxAdded = await db.auditEvent.findFirst({ where: { entityId: theirService!.id, action: 'service.mailbox_added' }, select: { actorType: true, actorId: true, summary: true } });
+    expect('mailbox: Activity says who added it and what they agreed to', [boxAdded?.actorType, boxAdded?.actorId, /FREETRIAL_AUTORENEW/.test(boxAdded?.summary ?? '')], ['client_contact', main.id, true]);
+    expect('mailbox: the same address is not made twice', [(await own.clientAddMailbox({ contact: main, ...boxTyped, agreed: true })).ok, (await boxes())?.length], [false, 1]);
+    expect('mailbox: a second fits the trial', (await own.clientAddMailbox({ contact: main, ...boxTyped, local: 'sales', agreed: true })).ok, true);
+    const noRoom = await own.clientAddMailbox({ contact: main, ...boxTyped, local: 'accounts', agreed: true });
+    expect('mailbox: with no room left, they are told a plan is needed', [noRoom.ok, !noRoom.ok && noRoom.needsPlan, (await boxes())?.length], [false, true, 2]);
+    expect('mailbox: staff who manage services see them, others do not', [(await mail.mailboxList(admin, theirService!.id))?.mailboxes.length, await mail.mailboxList(member, theirService!.id)], [2, null]);
+    expect('mailbox: only an owner adds one in the console', [(await mail.addMailbox({ staff: admin, ...boxTyped, local: 'team', agreed: true })).ok, (await mail.addMailbox({ staff: member, ...boxTyped, local: 'team', agreed: true })).ok], [false, false]);
+    expect('mailbox: nothing is made on one of our own domains', await (async () => {
+      const ours = await db.managedService.create({ data: { clientId: second.id, kind: 'domain', label: 'ours', identifier: 'ubunifutech.com', provider: 'GoDaddy' }, select: { id: true } });
+      return [await mail.mailboxList(owner, ours.id), (await mail.addMailbox({ staff: owner, ...boxTyped, serviceId: ours.id, agreed: true })).ok];
+    })(), [null, false]);
   } finally {
     const serviceIds = (await db.managedService.findMany({ where: { clientId: { in: clientIds } }, select: { id: true } })).map((service) => service.id);
     const orderIds = (await db.domainOrder.findMany({ where: { clientId: { in: clientIds } }, select: { id: true } })).map((order) => order.id);
@@ -493,6 +523,18 @@ function walk(folder: string): string[] {
       'src/lib/console/services/client-domain-orders.ts',
     ],
   );
+  expect('only the mailbox service imports the calls that make a mailbox', importing(/from ['"][^'"]*godaddy-email['"]/), ['src/lib/console/services/registrar-mailboxes.ts']);
+  expect(
+    'the mailbox service is reached from the console’s service page and its actions, and the portal’s own service',
+    importing(/from ['"][^'"]*services\/registrar-mailboxes['"]/),
+    ['src/app/admin/services/[id]/page.tsx', 'src/app/admin/services/domains/actions.ts', 'src/lib/console/services/client-domain-orders.ts'],
+  );
+  {
+    const mailService = strip(readFileSync('src/lib/console/services/registrar-mailboxes.ts', 'utf8'));
+    expect('addMailbox: the owner is asked for first', /export async function addMailbox\([^\n]*\n\s*if \(!isOwner\(input\.staff\)\)/.test(mailService), true);
+    expect('a mailbox is made in one place, after the consent is ticked', [(mailService.match(/await createMailbox\(/g) ?? []).length, /!input\.agreed\) return[\s\S]*?await createMailbox\(/.test(mailService)], [1, true]);
+    expect('what skips the owner check for a mailbox is imported only by the portal’s own service', files.filter(({ text }) => /\b(addMailboxFor|mailboxesFor)\b/.test(strip(text))).map(({ file }) => file).sort(), ['src/lib/console/services/client-domain-orders.ts', 'src/lib/console/services/registrar-mailboxes.ts']);
+  }
   const pages = files.filter(({ file, text }) => /page\.tsx$/.test(file) && /services\/domain-orders/.test(text));
   expect('the pages read from it and never buy', pages.filter(({ text }) => /\b(agreeAndBuy|quoteNewDomain|quoteDomainRenewal|setDomainAutoRenew|checkOrder)\b/.test(text)).map(({ file }) => file), []);
   expect('only the order service writes an order', files.filter(({ file, text }) => /domainOrder\.(create|update|updateMany|upsert|delete|deleteMany)\b/.test(text) && file !== 'src/lib/console/services/domain-orders.ts').map(({ file }) => file), []);
@@ -515,11 +557,11 @@ function walk(folder: string): string[] {
   expect('checking again sends only for an owner', /resend: isOwner\(input\.staff\)/.test(body('checkOrder')) && /settle\(order, undefined, input\.resend\)/.test(body('checkFor')), true);
   expect('a view of an order never sends', /settle\(order\);/.test(body('orderViewFor')), true);
 
-  const reach = /services\/(client-)?domain-orders|services\/registrar-accounts|godaddy-purchases|godaddy-accounts|domains\/DomainForms|domains\/actions/;
+  const reach = /services\/(client-)?domain-orders|services\/registrar-accounts|services\/registrar-mailboxes|godaddy-purchases|godaddy-accounts|godaddy-email|domains\/DomainForms|domains\/actions|services\/AddMailbox/;
   expect('schedule: no cron route reaches a purchase', files.filter(({ file, text }) => /^src\/app\/api\//.test(file) && reach.test(text)).map(({ file }) => file), []);
   // A client buys for themselves, in their own account, through one service that takes only who is signed in.
   const portal = files.filter(({ file }) => /^src\/app\/portal\//.test(file));
-  expect('portal: nothing for clients reaches the staff service, the accounts service or the registrar', portal.filter(({ text }) => /services\/domain-orders|services\/registrar-accounts|integrations\/|admin\/services/.test(text)).map(({ file }) => file), []);
+  expect('portal: nothing for clients reaches the staff service, the accounts service or the registrar', portal.filter(({ text }) => /services\/domain-orders|services\/registrar-accounts|services\/registrar-mailboxes|integrations\/|admin\/services/.test(text)).map(({ file }) => file), []);
   expect(
     'portal: the client’s own service is reached from the domain screens only',
     importing(/from ['"][^'"]*services\/client-domain-orders['"]/),
@@ -534,14 +576,14 @@ function walk(folder: string): string[] {
   const own = strip(readFileSync('src/lib/console/services/client-domain-orders.ts', 'utf8'));
   expect('portal: no function takes a client from the request', /clientId: (?!contact\.clientId|input\.contact\.clientId)/.test(own), false);
   const ownBody = (name: string) => own.slice(own.indexOf(`export async function ${name}(`)).split(/\nexport /)[0] ?? '';
-  for (const name of ['clientOpenAccount', 'clientQuoteNew', 'clientQuoteRenewal', 'clientAgree', 'clientSetAutoRenew']) {
+  for (const name of ['clientOpenAccount', 'clientQuoteNew', 'clientQuoteRenewal', 'clientAgree', 'clientSetAutoRenew', 'clientAddMailbox']) {
     expect(`portal: ${name} asks for the main contact first`, /\{\n\s*if \(!maySpend\((input\.)?contact\)\) return/.test(ownBody(name)), true);
   }
   expect('portal: every action finds who is signed in itself', (() => {
     const actions = strip(readFileSync('src/app/portal/services/domains/actions.ts', 'utf8'));
     const made = (actions.match(/export async function \w+Action\(/g) ?? []).length;
     return [made, (actions.match(/const contact = await clientForAction\(\);\n\s*if \(!contact\) return signedOut;/g) ?? []).length];
-  })(), [6, 6]);
+  })(), [7, 7]);
   expect('portal: no screen for clients names the registrar', portal.filter(({ text }) => /godaddy/i.test(text)).map(({ file }) => file), []);
   const assistant = walk('src/lib/console/staff-agent').map((file) => ({ file, text: readFileSync(file, 'utf8') }));
   expect('assistant: its files were found', assistant.length >= 10, true);
@@ -550,7 +592,7 @@ function walk(folder: string): string[] {
   const forms = strip(readFileSync('src/app/admin/services/domains/DomainForms.tsx', 'utf8'));
   expect('the form that buys asks for the name typed and the box ticked', [/name="typed"/.test(forms), /name="agreed"/.test(forms)], [true, true]);
   const actions = strip(readFileSync('src/app/admin/services/domains/actions.ts', 'utf8'));
-  expect('every action asks who is signed in', [(actions.match(/export async function \w+Action/g) ?? []).length, (actions.match(/const staff = await staffForAction\(\);\n\s*if \(!staff\) return signedOut;/g) ?? []).length], [7, 7]);
+  expect('every action asks who is signed in', [(actions.match(/export async function \w+Action/g) ?? []).length, (actions.match(/const staff = await staffForAction\(\);\n\s*if \(!staff\) return signedOut;/g) ?? []).length], [8, 8]);
 }
 
 if (failures.length > 0) {
@@ -559,5 +601,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  `Domain orders check passed: ${count} cases. A purchase at the registrar starts only from an owner, or from a client’s main contact for their own client, who typed the domain and ticked the box, on a price still held and under the ceiling; a new name is bought in the client’s own account at the registrar; that moment is written down first; one key makes a second sending buy nothing; a client reaches only their own account, orders and domains; no schedule or assistant reaches any of it.`,
+  `Domain orders check passed: ${count} cases. A purchase at the registrar starts only from an owner, or from a client’s main contact for their own client, who typed the domain and ticked the box, on a price still held and under the ceiling; a new name is bought in the client’s own account at the registrar; that moment is written down first; one key makes a second sending buy nothing; a client reaches only their own account, orders and domains; a mailbox is made only by an owner or the client’s main contact, after the trial’s renewal is agreed to in words; no schedule or assistant reaches any of it.`,
 );

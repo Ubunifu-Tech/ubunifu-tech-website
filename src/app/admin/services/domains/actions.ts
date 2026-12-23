@@ -6,6 +6,8 @@ import { formText } from '@/lib/console/form';
 import { STAFF_SIGNED_OUT } from '@/lib/console/permissions';
 import { agreeAndBuy, checkOrder, quoteDomainRenewal, quoteNewDomain, setDomainAutoRenew } from '@/lib/console/services/domain-orders';
 import { linkClientAccount, openClientAccount } from '@/lib/console/services/registrar-accounts';
+import { addMailbox } from '@/lib/console/services/registrar-mailboxes';
+import type { MailboxState } from '@/components/services/AddMailbox';
 import type { FormState } from '../actions';
 
 /**
@@ -99,4 +101,23 @@ export async function linkAccountAction(_previous: FormState, formData: FormData
   const result = await linkClientAccount({ staff, clientId: formText(formData, 'clientId'), shopperId: formText(formData, 'shopperId') });
   if (result.ok) refresh();
   return result.ok ? { status: 'done', message: result.message } : { status: 'error', message: result.message, field: result.field };
+}
+
+/** An owner adds a mailbox on a client's domain. Comes back with what must be agreed to, when the plan wants that. */
+export async function addMailboxAction(_previous: MailboxState, formData: FormData): Promise<MailboxState> {
+  const staff = await staffForAction();
+  if (!staff) return signedOut;
+  const result = await addMailbox({
+    staff,
+    serviceId: formText(formData, 'serviceId'),
+    local: formText(formData, 'local'),
+    firstName: formText(formData, 'firstName'),
+    lastName: formText(formData, 'lastName'),
+    agreed: formData.get('agreed') === 'on',
+  });
+  if (result.ok) {
+    refresh();
+    return { status: 'done', message: result.message };
+  }
+  return { status: 'error', message: result.message, field: result.field, consent: result.consent };
 }

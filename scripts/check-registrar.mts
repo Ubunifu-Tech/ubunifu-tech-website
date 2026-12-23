@@ -320,9 +320,9 @@ function walk(folder: string): string[] {
   expect("never sent: one DELETE, a DNS record by its id", [...code.matchAll(/call\('DELETE',\s*`([^`]+)`/g)].map((match) => match[1]), ['/zones/${encodeURIComponent(zone)}/dns-records/${encodeURIComponent(recordId)}']);
   expect('never logged: the client writes nothing to the console', /console\.(log|info|warn|error)/.test(code), false);
   expect(
-    'only the three registrar services and the two pages that show it import the client',
+    'only the four registrar services and the two pages that show it import the client',
     files.filter(({ text }) => /from ['"][^'"]*integrations\/godaddy['"]/.test(text)).map(({ file }) => file).sort(),
-    ['src/app/admin/services/[id]/page.tsx', 'src/app/admin/settings/hosting/page.tsx', 'src/lib/console/services/domain-orders.ts', 'src/lib/console/services/registrar-accounts.ts', 'src/lib/console/services/registrar.ts'],
+    ['src/app/admin/services/[id]/page.tsx', 'src/app/admin/settings/hosting/page.tsx', 'src/lib/console/services/domain-orders.ts', 'src/lib/console/services/registrar-accounts.ts', 'src/lib/console/services/registrar-mailboxes.ts', 'src/lib/console/services/registrar.ts'],
   );
   const pages = files.filter(({ file }) => /^src\/app\/admin\//.test(file) && /integrations\/godaddy/.test(readFileSync(file, 'utf8')));
   expect(

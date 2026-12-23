@@ -1959,6 +1959,21 @@ says one is missing. Whether a reseller's customer may add it there, and
 whether a new customer account also needs an address and phone before its
 first purchase (`MISSING_CONTACT`), is for the first real try to show.
 
+Mailboxes (step 3, first half, built 23 December against the stand-in).
+The Email API (`/v1/email`) lists mailboxes, checks whether an address can
+have one and makes one, on domains "owned by the authenticated account".
+It has no call to remove a mailbox, change one or set a password, and says
+nothing of resellers acting in a customer's account; we send
+`X-Shopper-Id` as the Domains API describes, unconfirmed. A mailbox needs
+an entitlement: a plan, or a trial whose consent (`FREETRIAL_AUTORENEW`)
+the buyer has to give. The console and portal list mailboxes on a domain's
+page and add one after that consent is ticked.
+
+Still to build: buying an email plan. It goes through the Shopping API
+(catalog, checkout session, complete), which charges a saved payment
+instrument on the account, the same card rule as domains. GoDaddy's
+Shopping pages do not mention reseller accounts either.
+
 ## 14. The hosting server's code removed (16 December 2026)
 
 The owner asked for the switched-off server support to go for good, so that

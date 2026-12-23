@@ -19,6 +19,8 @@ import {
   type Placer,
 } from '@/lib/console/services/domain-orders';
 import { openAccountFor } from '@/lib/console/services/registrar-accounts';
+import { addMailboxFor, mailboxesFor, type MailboxList } from '@/lib/console/services/registrar-mailboxes';
+import type { MailboxField } from '@/lib/console/mailbox-rules';
 import { storefrontUrl } from '@/lib/console/services/storefront';
 
 /**
@@ -41,7 +43,7 @@ import { storefrontUrl } from '@/lib/console/services/storefront';
 
 const MAIN_ONLY = 'Only your main contact can buy.';
 const LATER = 'We could not do that just now. Raise a request and we will sort it out.';
-const TOO_MANY = 'That is a lot of searches. Try again in a little while.';
+const TOO_MANY = 'That is a lot at once. Try again in a little while.';
 
 const maySpend = (contact: ClientActor) => contact.isPrimary && contact.isActivated;
 const placer = (contact: ClientActor): Placer => ({ type: 'client', id: contact.id });
@@ -68,6 +70,10 @@ const SAFE = [
   /^(Bought|Price held|Nothing to check|Account made)\.$/,
   /^It (renews by itself now|no longer renews by itself)\.$/,
   /^That (order|service) no longer exists\.$/,
+  /^Type (the address|only the part before the @|a first name|a last name)\.$/,
+  /^Use letters, numbers, dots and hyphens only\.$/,
+  /^Added\. It can take a few minutes to be ready\.$/,
+  /^This domain has no email plan with room for another mailbox\.$/,
 ];
 const forClient = (message: string) => (SAFE.some((safe) => safe.test(message)) ? message : LATER);
 
@@ -181,4 +187,25 @@ export async function clientDomainControls(contact: ClientActor, serviceId: stri
     select: { autoRenew: true },
   });
   return service && { autoRenew: service.autoRenew, maySpend: maySpend(contact) };
+}
+
+// ── Mailboxes ────────────────────────────────────────────────────────────────
+
+/** The mailboxes on one of their own domains. Null when it is not one of theirs in their own account. */
+export async function clientMailboxes(contact: ClientActor, serviceId: string): Promise<(MailboxList & { mayAdd: boolean }) | null> {
+  const list = await mailboxesFor(serviceId, { clientId: contact.clientId });
+  return list && { ...list, problem: list.problem ? LATER : null, mayAdd: maySpend(contact) };
+}
+
+export type ClientMailboxResult = { ok: true; message: string } | { ok: false; message: string; field?: MailboxField; consent?: string[]; needsPlan?: boolean };
+
+/** The main contact adds a mailbox on one of their own domains. A trial that renews by itself is theirs to agree to. */
+export async function clientAddMailbox(input: { contact: ClientActor; serviceId: string; local: string; firstName: string; lastName: string; agreed: boolean }): Promise<ClientMailboxResult> {
+  if (!maySpend(input.contact)) return { ok: false, message: MAIN_ONLY };
+  if (!(await allow('mailbox-add', input.contact.clientId, { limit: 20, windowMinutes: 60 }))) return { ok: false, message: TOO_MANY };
+  const { contact, ...typed } = input;
+  const result = await addMailboxFor(placer(contact), { ...typed, clientId: contact.clientId });
+  if (result.ok) return { ok: true, message: forClient(result.message) };
+  if (result.consent) return { ok: false, message: result.message, field: result.field, consent: result.consent };
+  return { ok: false, message: forClient(result.message), field: result.field, needsPlan: result.code === 'NO_PLAN' };
 }

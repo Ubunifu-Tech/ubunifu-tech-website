@@ -250,6 +250,7 @@ const ACTION_LABELS = {
   'service.domain_registered': 'Domain registered',
   'service.domain_renewed': 'Domain renewed',
   'service.auto_renew_changed': 'Domain auto-renew changed',
+  'service.mailbox_added': 'Mailbox added',
   'client.registrar_account_opened': 'Registrar account made',
   'client.registrar_account_linked': 'Registrar account tied',
   'domain_order.registration_agreed': 'Domain purchase agreed',

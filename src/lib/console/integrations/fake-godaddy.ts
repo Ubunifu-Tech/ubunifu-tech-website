@@ -34,7 +34,7 @@ import { dirname, join } from 'node:path';
  * refuses it there, and so does this file.
  */
 
-export const FAKE_GODADDY_FAULTS = ['unreachable', 'refused', 'no_scope', 'busy', 'slow', 'no_card', 'declined', 'pending', 'not_reseller'] as const;
+export const FAKE_GODADDY_FAULTS = ['unreachable', 'refused', 'no_scope', 'busy', 'slow', 'no_card', 'declined', 'pending', 'not_reseller', 'no_plan'] as const;
 export type FakeGodaddyFault = (typeof FAKE_GODADDY_FAULTS)[number];
 const SLOW_MS = 8_000;
 
@@ -74,7 +74,11 @@ type FakeState = {
   quotes?: Record<string, FakeQuote>;
   purchases?: Record<string, FakePurchase>;
   shoppers?: Record<string, FakeShopper>;
+  mailboxes?: Record<string, FakeMailbox>;
 };
+type FakeMailbox = { mailboxId: string; emailAddress: string; firstName: string; lastName: string; status: string; createdAt: string; key: string; shopper?: string; polls: number };
+/** How many mailboxes the trial that comes with a domain allows. */
+const TRIAL_MAILBOXES = 2;
 
 /** What a year costs, in cents: [the first year, each later year]. */
 const PRICES: Record<string, [number, number]> = {
@@ -340,6 +344,58 @@ export function createFakeGodaddy(options: { stateFile?: string; faults?: FakeGo
       const found = shoppers[oneShopper[1]!];
       if (!found) return error(404, 'NOT_FOUND', 'The requested resource was not found.');
       return json({ shopperId: found.shopperId, customerId: found.customerId, email: found.email, nameFirst: found.nameFirst, nameLast: found.nameLast, marketId: 'en-US' });
+    }
+
+    // ── Mailboxes (the Email API, version 1) ────────────────────────────────
+    if (url.pathname.startsWith('/v1/email/')) {
+      const mailboxes = (state.mailboxes ??= {});
+      const mine = () => Object.values(mailboxes).filter((row) => row.shopper === shopper);
+      const shown = (row: FakeMailbox) => ({ mailboxId: row.mailboxId, emailAddress: row.emailAddress, mailboxType: 'TITAN', firstName: row.firstName, lastName: row.lastName, displayName: `${row.firstName} ${row.lastName}`.trim(), status: row.status, createdAt: row.createdAt, updatedAt: row.createdAt });
+      /** Why an address cannot have a mailbox, or the trial it can be made on. */
+      const standing = (address: string): { refused: Response } | { accountId: string } => {
+        const [local, host] = address.toLowerCase().split('@');
+        if (!local || !host || !/^[a-z0-9._-]{1,64}$/.test(local)) return { refused: error(422, 'INVALID_EMAIL', 'The email address is not valid.', [{ field: 'email', issue: 'INVALID_VALUE' }]) };
+        if (!heldBy(host)) return { refused: error(422, 'DOMAIN_NOT_OWNED', 'The domain is not owned by the authenticated account.', [{ field: 'email', issue: 'DOMAIN_NOT_OWNED' }]) };
+        const taken = mine().filter((row) => row.emailAddress.endsWith(`@${host}`) && row.status !== 'DELETED');
+        if (taken.some((row) => row.emailAddress === address.toLowerCase())) return { refused: error(422, 'MAILBOX_ALREADY_EXISTS', 'A mailbox with that address already exists.', [{ field: 'email', issue: 'MAILBOX_ALREADY_EXISTS' }]) };
+        if (faults.has('no_plan') || taken.length >= TRIAL_MAILBOXES) return { refused: error(422, 'NOT_ELIGIBLE', 'The address is not eligible for provisioning.', [{ field: 'email', issue: 'EMAIL_PLAN_NOT_AVAILABLE' }]) };
+        return { accountId: `trial-${host}` };
+      };
+      if (method === 'GET' && url.pathname === '/v1/email/mailboxes') {
+        const page = Math.max(1, Number(url.searchParams.get('page') ?? 1) || 1);
+        const size = Math.min(100, Math.max(1, Number(url.searchParams.get('pageSize') ?? 25) || 25));
+        const all = mine();
+        // Making one takes a moment: the first look after it still says EXECUTING.
+        for (const row of all) {
+          if (row.status === 'EXECUTING' && !faults.has('pending')) row.status = (row.polls += 1) > 1 ? 'COMPLETED' : 'EXECUTING';
+        }
+        save(state);
+        return json({ items: all.slice((page - 1) * size, page * size).map(shown), links: [{ rel: 'self', href: `${url.pathname}${url.search}` }] });
+      }
+      if (method === 'GET' && url.pathname === '/v1/email/check-mailbox-eligibility') {
+        const found = standing(url.searchParams.get('email') ?? '');
+        if ('refused' in found) return found.refused;
+        return json({ isEligible: true, eligibleAccounts: [{ accountId: found.accountId, mailboxType: 'TITAN', accountName: 'Professional Email trial', default: true, requirements: [{ type: 'FREETRIAL_AUTORENEW' }] }] });
+      }
+      if (method === 'POST' && url.pathname === '/v1/email/mailboxes') {
+        const key = new Headers(init.headers).get('idempotency-key');
+        if (!key) return error(400, 'MISSING_HEADER', 'Idempotency-Key is required.');
+        const again = Object.values(mailboxes).find((row) => row.key === key);
+        if (again) return json(shown(again), 202);
+        const sent = readBody();
+        const address = String(sent.emailAddress ?? '').toLowerCase();
+        const found = standing(address);
+        if ('refused' in found) return found.refused;
+        if (sent.accountId !== found.accountId) return error(422, 'INVALID_ACCOUNT', 'The entitlement is not one this address can use.', [{ field: 'accountId', issue: 'INVALID_VALUE' }]);
+        const consents = Array.isArray(sent.consents) ? sent.consents.map((item) => (item as { type?: unknown } | null)?.type) : [];
+        if (!consents.includes('FREETRIAL_AUTORENEW')) return error(422, 'CONSENT_REQUIRED', 'The entitlement has requirements that were not consented to.', [{ field: 'consents', issue: 'FREETRIAL_AUTORENEW' }]);
+        state.nextId += 1;
+        const made: FakeMailbox = { mailboxId: `mbx_fake${String(state.nextId).padStart(6, '0')}`, emailAddress: address, firstName: String(sent.firstName ?? ''), lastName: String(sent.lastName ?? ''), status: 'EXECUTING', createdAt: new Date().toISOString(), key, polls: 0, ...(shopper ? { shopper } : {}) };
+        mailboxes[made.mailboxId] = made;
+        save(state);
+        return json(shown(made), 202);
+      }
+      return error(404, 'NOT_FOUND', 'The stand-in does not answer this call.');
     }
 
     if (!url.pathname.startsWith('/v3/domains/')) return error(404, 'NOT_FOUND', 'The requested resource was not found.');

@@ -12,6 +12,10 @@ import { stopFacts } from '@/lib/console/services/service-stop';
 import { storefrontUrl } from '@/lib/console/services/storefront';
 import { registrarView } from '@/lib/console/services/registrar';
 import { ordersAgreed } from '@/lib/console/services/domain-orders';
+import { mailboxList } from '@/lib/console/services/registrar-mailboxes';
+import { AddMailbox } from '@/components/services/AddMailbox';
+import { Mailboxes } from '@/components/services/Mailboxes';
+import { addMailboxAction } from '../domains/actions';
 import { ORDER_STATUS } from '@/lib/console/domain-order-rules';
 import { REGISTRAR_STATUS_LABEL } from '@/lib/console/integrations/godaddy';
 import { dnsFullName, formatTtl, type EditableDnsType } from '@/lib/console/dns-rules';
@@ -60,10 +64,11 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
   const owner = staff.role === 'owner';
   const isApp = row.kind === 'website' || row.kind === 'app';
   const inShop = isStorefront(row);
-  const [shop, registrar, purchases, activity, removal, suspension] = await Promise.all([
+  const [shop, registrar, purchases, mail, activity, removal, suspension] = await Promise.all([
     inShop ? storefrontUrl() : null,
     registrarView(staff, row),
     row.kind === 'domain' ? ordersAgreed(staff, { serviceId: row.id }, 5) : [],
+    row.kind === 'domain' && row.isActive ? mailboxList(staff, row.id) : null,
     activityFor(staff, [row.id], 60),
     owner && row.isActive ? removalFacts(staff, row.id) : null,
     isApp && row.isActive ? stopFacts(row.id, now) : null,
@@ -417,6 +422,12 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
                   </table>
                 </div>
               </div>
+            )}
+
+            {mail && (
+              <Mailboxes mailboxes={mail.mailboxes} problem={mail.problem}>
+                {owner && !mail.problem && <AddMailbox action={addMailboxAction} serviceId={row.id} domain={mail.domain} />}
+              </Mailboxes>
             )}
 
             <div className={table.frame}>

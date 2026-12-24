@@ -366,16 +366,18 @@ change a domain's DNS records without leaving the service's page.
   anything the registrar says back. It lists the account's domains, reads
   one, and lists, adds, replaces and removes DNS records. Every call
   answers with a result and never throws.
-- **What it never sends.** Nothing that spends money (a registration, a
-  renewal, a transfer) and nothing that moves a domain (name servers, the
-  transfer lock, contacts). The token needs only `domains.domain:read` and
-  `domains.dns:update`. `npm run check:registrar` fails if the file starts
-  to send any of them.
+- **What that file never sends.** Nothing that spends money (a
+  registration, a renewal, a transfer) and nothing that moves a domain
+  (name servers, the transfer lock, contacts). For reading and DNS the
+  token needs only `domains.domain:read` and `domains.dns:update`.
+  `npm run check:registrar` fails if the file starts to send any of them.
+  Buying is a separate file, below.
 - **The stand-in.** `GODADDY_ACCESS_TOKEN="fake"` uses
   `integrations/fake-godaddy.ts`, which stands in for `fetch` and answers
   in the shapes GoDaddy's contract gives. Three domains, kept in
   `.next/fake-godaddy.json`. `FAKE_GODADDY_FAULT` makes it fail
-  (`unreachable`, `refused`, `no_scope`, `busy`, `slow`). It is refused in
+  (`unreachable`, `refused`, `no_scope`, `busy`, `slow`, `no_card`,
+  `declined`, `pending`, `not_reseller`). It is refused in
   production, and a production build with it stops. `GODADDY_ENV="ote"`
   points a real token at GoDaddy's test environment.
 - **The rules** for a record need no registrar and are in
@@ -394,6 +396,117 @@ change a domain's DNS records without leaving the service's page.
   and neither assistant can reach it.
 - **Settings, Hosting** (owners) lists every domain in the account, with
   the service that records each.
+
+### Buying and renewing a domain
+
+The second part ([plan, section 13.1](docs/HOSTING_SERVICES_PLAN.md)). The
+registrar charges the card saved on the account a purchase is made in and
+a purchase cannot be undone, so the order of things is fixed and a check
+holds it there.
+
+- **The client's own account.** A new name is never bought in our account.
+  Each client has a customer account of their own at the registrar, as
+  they would had they bought in the storefront, and the purchase is made
+  inside it (`X-Shopper-Id`), so the domain is registered in the client's
+  name. An owner makes the account from Find a domain (first name, last
+  name, email) or ties the client to a customer number they already have.
+  The registrar wants a password when an account is made: one is made for
+  that call alone and kept nowhere, and the client sets their own from the
+  storefront's forgotten-password link. `services/registrar-accounts.ts`,
+  `integrations/godaddy-accounts.ts`.
+- **Not yet confirmed by GoDaddy**, so only ever run against the stand-in:
+  that our reseller plan may make customer accounts and act in them through
+  the API, that a personal access token is accepted for it, and whose
+  payment method is charged for a purchase made in a customer's account.
+  The stand-in's `not_reseller` fault answers as GoDaddy would if it may
+  not, and the console says so in plain words.
+- **A client buys for themselves, in the portal** (owner's decision, 23
+  December 2026). Services, Find a domain: the main contact sets up their
+  account in their own name, searches, asks a price, types the domain,
+  ticks the registrar's agreements and pays. The registrar charges the card
+  on the client's own account; we never see or hold a card, and what we
+  earn comes from the registrar afterwards. Our own products are still
+  invoiced by us. Renewing and auto-renew are on the domain's page in the
+  portal, for domains in the client's own account only.
+  `services/client-domain-orders.ts` is the portal's one way in: every
+  function takes the signed-in contact and holds it to their own client,
+  only the main contact may spend, and what a client is told never names
+  the registrar's company or our own account.
+- **The card cannot be entered here.** GoDaddy's API takes no card: a
+  payment method is added on the account's own pages, which for a
+  reseller's customers is the storefront ("the hosting shop"). With none,
+  the registrar refuses the price (`NO_PAYMENT_PROFILE`) and the portal
+  says "Add a card to your account first." with the link to the shop.
+- **An owner buying in the console** for a client with an account charges
+  that client's card, not ours. It stays an owner's action for clients who
+  ask us to do it for them.
+- **Mailboxes** (23 December 2026). A domain's page, in the console and
+  in the portal, lists its mailboxes as the registrar holds them and adds
+  one: the address, a first and last name. A mailbox uses a plan on the
+  domain or the trial that comes with it. A trial renews by itself and
+  charges the card on the account, so the first press comes back with
+  that in words and a box to tick, and nothing is made until it is ticked.
+  An owner adds in the console, the main contact in the portal. Nothing is
+  kept in our database; Activity keeps who added one and what they agreed
+  to. `integrations/godaddy-email.ts`, `services/registrar-mailboxes.ts`,
+  `mailbox-rules.ts`. GoDaddy's Email API cannot remove a mailbox, change
+  one or set its password, and its pages do not say it may act in a
+  customer's account (`X-Shopper-Id`): not confirmed, stand-in only. When
+  a domain has no plan with room the page says so and links to Email and
+  hosting.
+- **Email and hosting** (portal, Services; 24 December 2026). What the
+  registrar sells besides domains: email plans, hosting, certificates,
+  for one of the domains in the client's own account. "Choose" makes a
+  checkout at the registrar and keeps it as a `ShopOrder`, status `open`:
+  a price, nothing bought. On the order's page the main contact ticks the
+  registrar's agreements and presses the button that says the price; that
+  moment is written down (`submitted`) before the registrar is asked, and
+  each order has its own key, so completing twice charges once. The card
+  on the client's own account is charged, now and at each renewal. When
+  it is bought it appears under the client's services. The same US$300
+  ceiling and US dollars only. With no card on the account the page says
+  so and links to where one is added. An owner can do the same for a
+  client through `services/shop-orders.ts`; the console has no screen for
+  it yet. `integrations/godaddy-shopping.ts`, `shop-rules.ts`.
+  **GoDaddy says this API is not for reseller accounts**: the Shopping
+  API's changelog entry reads "Reseller (private label) accounts aren't
+  supported", and only the Domains API documents `X-Shopper-Id`. As
+  documented, then, these purchases cannot be made in a client's account
+  under a reseller plan, and the Email API says nothing either way. The
+  screens run against the stand-in only and wait on GoDaddy's answer. What a bought hosting plan is managed
+  with (its control panel) is at the registrar, not here.
+- **Find a domain** (Services, then a client) asks the registrar whether a
+  name is free and what a year costs. Looking keeps nothing.
+- **A price** is asked for by an owner and kept as a `DomainOrder`, status
+  `quoted`. The registrar holds it for a few minutes. Nothing is bought.
+- **The purchase** happens on the order's page only. An owner types the
+  domain and ticks the registrar's agreements; that moment is written down
+  (`submitted`, who, when) before the registrar is asked, and is what the
+  registrar is told. Each order has its own key, so sending it twice buys
+  once. A registration makes the domain's service when the registrar says
+  it is done; a renewal moves the service's date.
+- **What is refused.** Anyone but an owner; a price that ran out; a premium
+  name; a price not in US dollars or over US$300 (`ORDER_CEILING_MINOR`);
+  our own domains; a name already a service.
+- **When the registrar is slow or silent**, the order stays `submitted` and
+  its page offers "Check again". Only an owner's press sends the same
+  purchase again, and only while the price still stands. No schedule and
+  no retry starts or repeats a purchase.
+- **Whose name.** GoDaddy registers to the profile of the account the
+  purchase is made in, which is the client's; the console sends no
+  registrant. The order shows that name before the owner agrees. Domains
+  already in our own account stay there and are renewed there.
+- **Auto-renew** on a domain's page is an owner's switch in the console
+  and the main contact's in the portal, since on means the card on the
+  account is charged when the domain comes due.
+- **The token** needs `domains.domain:create` to register and
+  `domains.domain:update` to renew or change auto-renew, on top of the two
+  above. Without them the registrar refuses and the console says so.
+- **Where the code is.** `integrations/godaddy-purchases.ts` holds the
+  calls and is imported by `services/domain-orders.ts` alone;
+  `domain-order-rules.ts` holds the rules. `npm run check:domain-orders`
+  covers the rules, what is sent, whole purchases against the stand-in,
+  and that no schedule, client page or assistant reaches any of it.
 
 ### Available scripts
 

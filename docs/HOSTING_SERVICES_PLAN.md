@@ -1904,11 +1904,14 @@ earlier phases were:
 1. **Domains and DNS, reading and records.** Done: the account's domains,
    a domain's standing, and its DNS records added, changed and removed.
    Nothing that spends money.
-2. **Finding and buying a name.** Search, a quote, and a registration an
-   owner confirms with the price in front of them. GoDaddy charges the card
-   on our account and the purchase cannot be undone; it also wants the real
-   moment a person agreed to its terms, so the confirmation is a person's
-   click and never automatic. Renewals and auto-renew go with it.
+2. **Finding and buying a name.** Done (17 December 2026), against the
+   stand-in only: search, a held price, and a registration or renewal an
+   owner confirms on the order's page by typing the domain and ticking the
+   registrar's agreements. GoDaddy charges the card on our account and the
+   purchase cannot be undone; it also wants the real moment a person agreed,
+   so that moment is written down first and nothing automatic ever buys.
+   One purchase is capped at US$300 before tax, and premium names are left
+   to the registrar's own site. Auto-renew is an owner's switch.
 3. **Email.** Plans and mailboxes on domains the account holds.
 
 What the first real connection needs from the owner: a GoDaddy account for
@@ -1916,10 +1919,77 @@ client domains with a card and contact details on file, holding at least
 one domain (GoDaddy refuses management calls on an empty account), and a
 personal access token with `domains.domain:read` and `domains.dns:update`.
 
-Not yet known, to settle against the real API before step 2: whether a name
-can be registered in the client's own name. The guide says the registrant
-comes from the account's profile; the contract also takes a registrant in
-the quote. `GODADDY_ENV="ote"` is where to try it.
+Whose name a domain is in (17 and 18 December 2026). Version 3 takes no
+registrant and no payment method in the call: both come from the profile of
+the account the call acts in. The owner's rule is that the console must do
+what the reseller storefront does, where each client has an account of
+their own and never sees GoDaddy. So the console makes a customer account
+per client (Shoppers API, `POST /v1/shoppers/subaccount`) and buys inside
+it with `X-Shopper-Id`, which the version 3 contract describes as
+"Reseller on-behalf-of". Built against the stand-in on 18 December.
+
+Three things GoDaddy has to confirm before a real purchase, asked of the
+owner on 17 December:
+
+1. Whether the reseller plan (Basic or Pro) includes this API access.
+2. Whose payment method is charged for a purchase in a customer's account.
+3. Whether a personal access token is accepted, or only the older key.
+
+The answer to 2 decides how payment is shown and collected; the code that
+agrees and buys does not change. The token also needs
+`domains.domain:create` and `domains.domain:update`.
+
+The owner's answer to 2 (23 December 2026): the client enters their own
+card, GoDaddy charges it directly, the client controls their account, and
+commission reaches us later. Our own products stay invoiced by us. 1 and 3
+are still for GoDaddy to confirm; the owner will get new keys when ready.
+
+Built that day against the stand-in: the client's main contact finds a
+name, sets up their account, asks a price and buys in the portal, and
+renews or changes auto-renew on their own domains there
+(`services/client-domain-orders.ts`). `DomainOrder.placedBy` says whether
+staff or the client placed an order.
+
+The card itself cannot be taken in the portal. GoDaddy's payment-profile
+page says a payment method is set in the account's own pages, not through
+the API, and the Domains API accepts no card numbers; a call on an account
+with none fails with `NO_PAYMENT_PROFILE`. So the client adds a card once
+in the hosting shop, and the portal sends them there when the registrar
+says one is missing. Whether a reseller's customer may add it there, and
+whether a new customer account also needs an address and phone before its
+first purchase (`MISSING_CONTACT`), is for the first real try to show.
+
+Mailboxes (step 3, first half, built 23 December against the stand-in).
+The Email API (`/v1/email`) lists mailboxes, checks whether an address can
+have one and makes one, on domains "owned by the authenticated account".
+It has no call to remove a mailbox, change one or set a password, and says
+nothing of resellers acting in a customer's account; we send
+`X-Shopper-Id` as the Domains API describes, unconfirmed. A mailbox needs
+an entitlement: a plan, or a trial whose consent (`FREETRIAL_AUTORENEW`)
+the buyer has to give. The console and portal list mailboxes on a domain's
+page and add one after that consent is ticked.
+
+The shop (built 24 December against the stand-in). Everything else the
+registrar sells goes through its Shopping API: a catalog, a checkout
+session, and a completion that charges a saved payment instrument on the
+account, the same card rule as domains. Its catalog lists hosting as well
+as email, so a client can buy an email plan, hosting or a certificate for
+one of their domains in the portal (Services, Email and hosting).
+
+Read again on 24 December: the Shopping API's changelog entry says
+"Reseller (private label) accounts aren't supported", and `X-Shopper-Id`
+is documented for the Domains API alone (versions 1 and 3). So as
+documented, a reseller cannot buy email, hosting or certificates in a
+customer's account through the API, and may not be able to make mailboxes
+there either. The shop and mailbox screens are built against the stand-in
+and wait on GoDaddy's answer. The alternatives are the white-label
+storefront for those products, or buying them in an account of our own
+and invoicing the client ourselves.
+
+Not built: a console screen for an owner to buy in the shop for a client
+(the service allows it), upgrading or cancelling a plan, and anything that
+manages what a hosting plan runs. The Shopping API has upgrade and add-on
+calls; it has none for a hosting plan's control panel.
 
 ## 14. The hosting server's code removed (16 December 2026)
 

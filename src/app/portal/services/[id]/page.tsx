@@ -3,6 +3,12 @@ import { notFound } from 'next/navigation';
 import { requireClient } from '@/lib/console/auth';
 import { formatDate, formatShortDate } from '@/lib/console/money';
 import { clientServiceDetail } from '@/lib/console/services/client-services';
+import { clientDomainControls, clientMailboxes, clientShop } from '@/lib/console/services/client-domain-orders';
+import { AddMailbox } from '@/components/services/AddMailbox';
+import { Mailboxes } from '@/components/services/Mailboxes';
+import { SignInAgain } from '../../SignInAgain';
+import { addMailboxAction } from '../domains/actions';
+import { DomainControls } from '../domains/DomainForms';
 import { Callout } from '@/components/console/Callout';
 import { ServiceStatus } from '@/components/services/ServiceStatus';
 import styles from '../../Portal.module.css';
@@ -34,6 +40,7 @@ export default async function PortalService({ params }: { params: Promise<{ id: 
   if (!detail) notFound();
 
   const { row, state } = detail;
+  const [controls, account, mail] = detail.domain ? await Promise.all([clientDomainControls(contact, row.id), clientShop(contact), clientMailboxes(contact, row.id)]) : [null, null, null];
   const website = detail.website;
   const shop = detail.shop;
   const askHref = requestHref(row.id, row.kind === 'domain' ? 'domain' : website ? 'hosting' : 'email', `About ${row.name}`);
@@ -69,7 +76,7 @@ export default async function PortalService({ params }: { params: Promise<{ id: 
     facts.push(
       { label: 'Domain name', value: row.name },
       { label: 'Registered to', value: detail.domain.registrant ?? 'Not noted' },
-      { label: 'Registrar', value: detail.domain.registrar ?? 'Not noted' },
+      ...(detail.domain.registrar ? [{ label: 'Registrar', value: detail.domain.registrar }] : []),
       { label: 'Expires', value: detail.domain.expires ? formatDate(detail.domain.expires) : 'Not noted' },
       { label: 'Renews automatically', value: detail.domain.autoRenew ? 'Yes' : 'No' },
     );
@@ -147,7 +154,18 @@ export default async function PortalService({ params }: { params: Promise<{ id: 
               </div>
             ))}
           </dl>
+          {controls?.maySpend && (
+            <div className={styles.frameBody}>
+              <DomainControls serviceId={row.id} autoRenew={controls.autoRenew} shop={account?.shopUrl ?? null} />
+            </div>
+          )}
         </div>
+
+        {mail && (
+          <Mailboxes mailboxes={mail.mailboxes} problem={mail.problem}>
+            {mail.mayAdd && !mail.problem && <AddMailbox action={addMailboxAction} serviceId={row.id} domain={mail.domain} shop={`/services/shop?domain=${encodeURIComponent(mail.domain)}`} after={<SignInAgain />} />}
+          </Mailboxes>
+        )}
       </div>
     </main>
   );

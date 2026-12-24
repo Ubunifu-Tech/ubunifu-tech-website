@@ -1,0 +1,78 @@
+/* A name, how long for, and the button, on one line. Stacks on a phone. */
+.find {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr) 11rem auto;
+  align-items: end;
+}
+
+/* A domain's controls at the registrar: renew on the left, auto-renew on the right. */
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: flex-end;
+  justify-content: space-between;
+  padding-top: var(--space-5);
+}
+
+.renew {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: 11rem auto;
+  align-items: end;
+}
+
+.said {
+  grid-column: 1 / -1;
+}
+
+.existing {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: minmax(0, 16rem) auto;
+  align-items: end;
+  justify-content: start;
+  margin-top: var(--space-5);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 640px) {
+  .find,
+  .existing,
+  .renew {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
+/* Adding a mailbox: the address, whose it is, and the button, on one line. */
+.mailbox {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  padding: var(--space-5);
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 40rem) {
+  .mailbox {
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--space-4);
+  }
+
+  /* On a phone the box to tick comes before the button it allows. */
+  .mailbox > button {
+    order: 1;
+  }
+
+  .mailbox > p {
+    order: 2;
+  }
+}

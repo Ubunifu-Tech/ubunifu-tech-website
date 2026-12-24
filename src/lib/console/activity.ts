@@ -247,6 +247,19 @@ const ACTION_LABELS = {
   'service.dns_record_changed': 'DNS record changed',
   'service.dns_record_removed': 'DNS record removed',
   'service.registrar_facts_used': 'Domain updated from the registrar',
+  'service.domain_registered': 'Domain registered',
+  'service.domain_renewed': 'Domain renewed',
+  'service.auto_renew_changed': 'Domain auto-renew changed',
+  'service.mailbox_added': 'Mailbox added',
+  'client.registrar_account_opened': 'Registrar account made',
+  'client.registrar_account_linked': 'Registrar account tied',
+  'domain_order.registration_agreed': 'Domain purchase agreed',
+  'domain_order.renewal_agreed': 'Domain renewal agreed',
+  'domain_order.registration_failed': 'Domain purchase failed',
+  'domain_order.renewal_failed': 'Domain renewal failed',
+  'shop_order.agreed': 'Purchase agreed',
+  'shop_order.bought': 'Bought at the registrar',
+  'shop_order.failed': 'Purchase failed',
   'service.linked': 'Website linked',
   'service.unlinked': 'Website unlinked',
   'service.stopped': 'Service stopped',
@@ -302,6 +315,9 @@ function auditTone(action: string): ActivityTone {
   if (action === 'service.stopped') return 'bad';
   if (action === 'service.resumed') return 'good';
   if (action === 'service.removed') return 'bad';
+  if (action.startsWith('domain_order.') && action.endsWith('_failed')) return 'bad';
+  if (action === 'shop_order.failed') return 'bad';
+  if (action === 'service.domain_registered' || action === 'service.domain_renewed') return 'good';
   if (action.endsWith('.signed') || action.endsWith('.published') || action.endsWith('.uploaded')) {
     return 'good';
   }

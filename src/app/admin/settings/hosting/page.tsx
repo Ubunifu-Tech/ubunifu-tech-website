@@ -3,7 +3,9 @@ import { requireStaffRole } from '@/lib/console/auth';
 import { remindersOn, suspensionNotice } from '@/lib/console/services/hosting-server';
 import { SUSPEND_BOUNDS } from '@/lib/console/hosting-rules';
 import { ownVercelProjectId, vercelConnection } from '@/lib/console/integrations/vercel';
-import { godaddyConnection, REGISTRAR_STATUS_LABEL } from '@/lib/console/integrations/godaddy';
+import { godaddyConnection } from '@/lib/console/integrations/godaddy';
+import { resellercotzConnection } from '@/lib/console/integrations/resellercotz';
+import { registrarStatusLabel, type RegistrarId } from '@/lib/console/integrations/registrars';
 import { registrarAccount } from '@/lib/console/services/registrar';
 import { formatShortDate } from '@/lib/console/money';
 import Link from 'next/link';
@@ -21,9 +23,9 @@ export const metadata = { title: 'Hosting settings' };
  * Settings, Hosting: where clients' hosting and email come from, and what
  * the console is connected to. First the storefront they buy and manage
  * them in, by its address. Then the notice a client is given before a
- * website is stopped for an unpaid invoice, our account at the domain
- * registrar, and whether Vercel is connected, for the websites we run
- * there. There is no hosting server of our own. Owners only.
+ * website is stopped for an unpaid invoice, our accounts at the two domain
+ * registrars (GoDaddy, and the one for .tz names), and whether Vercel is
+ * connected, for the websites we run there. There is no hosting server of our own. Owners only.
  */
 export default async function HostingSettingsPage() {
   const staff = await requireStaffRole('owner');
@@ -68,8 +70,12 @@ export default async function HostingSettingsPage() {
           </div>
         </section>
 
-        <Suspense fallback={<RegistrarFrame message="Asking the registrar…" />}>
-          <Registrar />
+        <Suspense fallback={<RegistrarFrame title={REGISTRAR_TITLE.godaddy} message="Asking the registrar…" />}>
+          <Registrar which="godaddy" />
+        </Suspense>
+
+        <Suspense fallback={<RegistrarFrame title={REGISTRAR_TITLE.tz} message="Asking the registrar…" />}>
+          <Registrar which="tz" />
         </Suspense>
 
         <div className={table.frame}>
@@ -116,20 +122,35 @@ export default async function HostingSettingsPage() {
   );
 }
 
+const REGISTRAR_TITLE: Record<RegistrarId, string> = { godaddy: 'Domain registrar', tz: 'Domain registrar, .tz' };
+
 const REGISTRAR_FAULT_WORDS: Record<string, string> = {
   unreachable: 'not answering',
   refused: 'turning the token away',
   no_scope: 'refusing every change',
+  not_allowed: 'refusing this server’s address',
   busy: 'saying it is too busy',
   slow: 'answering slowly',
 };
 
-function RegistrarFrame({ state, count, message, children }: { state?: string; count?: string; message?: string; children?: React.ReactNode }) {
+function RegistrarFrame({
+  title,
+  state,
+  count,
+  message,
+  children,
+}: {
+  title: string;
+  state?: string;
+  count?: string;
+  message?: string;
+  children?: React.ReactNode;
+}) {
   return (
     <div className={table.frame}>
       <div className={table.toolbar}>
         <div className={table.toolbarText}>
-          <h2 className={table.title}>Domain registrar</h2>
+          <h2 className={table.title}>{title}</h2>
           {state && <span className={table.count}>{state}</span>}
           {count && <span className={table.count}>{count}</span>}
         </div>
@@ -145,38 +166,45 @@ function RegistrarFrame({ state, count, message, children }: { state?: string; c
 }
 
 /**
- * Our account at the registrar, read as the page loads: every domain in it,
+ * Our account at one registrar, read as the page loads: every domain in it,
  * and the service that records each. Nothing is changed by looking.
  */
-async function Registrar() {
+async function Registrar({ which }: { which: RegistrarId }) {
   const staff = await requireStaffRole('owner');
-  const connection = godaddyConnection();
+  const title = REGISTRAR_TITLE[which];
+  const connection = which === 'godaddy' ? godaddyConnection() : resellercotzConnection();
+  const setBy = which === 'godaddy' ? 'GODADDY_ACCESS_TOKEN' : 'RESELLERCOTZ_API_KEY';
   if (connection.kind === 'none') {
     return (
       <RegistrarFrame
+        title={title}
         state="Not connected"
-        message="Set GODADDY_ACCESS_TOKEN in Vercel, with the scopes domains.domain:read and domains.dns:update."
+        message={
+          which === 'godaddy'
+            ? 'Set GODADDY_ACCESS_TOKEN in Vercel, with the scopes domains.domain:read and domains.dns:update.'
+            : 'Set RESELLERCOTZ_API_KEY in Vercel.'
+        }
       />
     );
   }
   if (connection.kind === 'fake_refused') {
-    return <RegistrarFrame state="Not connected" message="GODADDY_ACCESS_TOKEN is set to the stand-in, which is never used in production." />;
+    return <RegistrarFrame title={title} state="Not connected" message={`${setBy} is set to the stand-in, which is never used in production.`} />;
   }
   const state =
     connection.kind === 'fake'
       ? `Stand-in${
           connection.faults.length > 0 ? `, which is ${connection.faults.map((fault) => REGISTRAR_FAULT_WORDS[fault]).join(' and ')}` : ''
         }`
-      : connection.test
+      : connection.kind === 'godaddy' && connection.test
         ? 'Test environment'
         : 'Connected';
-  const account = await registrarAccount(staff);
-  if (!account.ok) return <RegistrarFrame state={state} message={account.message} />;
+  const account = await registrarAccount(staff, which);
+  if (!account.ok) return <RegistrarFrame title={title} state={state} message={account.message} />;
   if (account.domains.length === 0) {
-    return <RegistrarFrame state={state} message="The account holds no domains yet." />;
+    return <RegistrarFrame title={title} state={state} message="The account holds no domains yet." />;
   }
   return (
-    <RegistrarFrame state={state} count={`${account.domains.length} ${account.domains.length === 1 ? 'domain' : 'domains'}`}>
+    <RegistrarFrame title={title} state={state} count={`${account.domains.length} ${account.domains.length === 1 ? 'domain' : 'domains'}`}>
       <div className={table.scroll}>
         <table className={`${table.table} ${table.compact} ${hosting.fits}`}>
           <thead>
@@ -194,11 +222,11 @@ async function Registrar() {
                 <td className={`${table.td} ${table.primary}`}>
                   {domain.domain}
                   <span className={`${table.sub} ${table.phoneOnly}`}>
-                    {REGISTRAR_STATUS_LABEL[domain.status] ?? domain.status}
+                    {registrarStatusLabel(domain.status)}
                     {domain.autoRenew ? ', renews by itself' : ''}
                   </span>
                 </td>
-                <td className={`${table.td} ${table.deskOnly}`}>{REGISTRAR_STATUS_LABEL[domain.status] ?? domain.status}</td>
+                <td className={`${table.td} ${table.deskOnly}`}>{registrarStatusLabel(domain.status)}</td>
                 <td className={`${table.td} ${table.nowrap}`}>{domain.expiresAt ? formatShortDate(domain.expiresAt) : 'Not given'}</td>
                 <td className={`${table.td} ${table.deskOnly}`}>{domain.autoRenew ? 'Yes' : 'No'}</td>
                 <td className={table.td}>

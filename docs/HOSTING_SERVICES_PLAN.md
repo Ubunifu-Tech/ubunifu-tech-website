@@ -1974,9 +1974,17 @@ registrar sells goes through its Shopping API: a catalog, a checkout
 session, and a completion that charges a saved payment instrument on the
 account, the same card rule as domains. Its catalog lists hosting as well
 as email, so a client can buy an email plan, hosting or a certificate for
-one of their domains in the portal (Services, Email and hosting). GoDaddy's
-Shopping pages do not mention reseller accounts; we send `X-Shopper-Id`,
-unconfirmed.
+one of their domains in the portal (Services, Email and hosting).
+
+Read again on 24 December: the Shopping API's changelog entry says
+"Reseller (private label) accounts aren't supported", and `X-Shopper-Id`
+is documented for the Domains API alone (versions 1 and 3). So as
+documented, a reseller cannot buy email, hosting or certificates in a
+customer's account through the API, and may not be able to make mailboxes
+there either. The shop and mailbox screens are built against the stand-in
+and wait on GoDaddy's answer. The alternatives are the white-label
+storefront for those products, or buying them in an account of our own
+and invoicing the client ourselves.
 
 Not built: a console screen for an owner to buy in the shop for a client
 (the service allows it), upgrading or cancelling a plan, and anything that

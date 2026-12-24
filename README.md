@@ -467,9 +467,13 @@ holds it there.
   ceiling and US dollars only. With no card on the account the page says
   so and links to where one is added. An owner can do the same for a
   client through `services/shop-orders.ts`; the console has no screen for
-  it yet. `integrations/godaddy-shopping.ts`, `shop-rules.ts`. GoDaddy's
-  Shopping pages do not say a reseller may buy in a customer's account:
-  not confirmed, stand-in only. What a bought hosting plan is managed
+  it yet. `integrations/godaddy-shopping.ts`, `shop-rules.ts`.
+  **GoDaddy says this API is not for reseller accounts**: the Shopping
+  API's changelog entry reads "Reseller (private label) accounts aren't
+  supported", and only the Domains API documents `X-Shopper-Id`. As
+  documented, then, these purchases cannot be made in a client's account
+  under a reseller plan, and the Email API says nothing either way. The
+  screens run against the stand-in only and wait on GoDaddy's answer. What a bought hosting plan is managed
   with (its control panel) is at the registrar, not here.
 - **Find a domain** (Services, then a client) asks the registrar whether a
   name is free and what a year costs. Looking keeps nothing.

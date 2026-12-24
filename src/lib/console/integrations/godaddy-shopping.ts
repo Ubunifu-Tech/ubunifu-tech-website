@@ -13,9 +13,10 @@ import type { ProviderResult } from './types';
  * completed. Completing charges that payment method and cannot be undone.
  * A payment method cannot be added through the API.
  *
- * Its pages do not say a reseller may act in a customer's account. We send
- * `X-Shopper-Id` as the Domains API describes. Not confirmed by GoDaddy,
- * and so only ever run against the stand-in.
+ * Its changelog entry says "Reseller (private label) accounts aren't
+ * supported". We send `X-Shopper-Id` as the Domains API describes, which
+ * GoDaddy has not said works here. Only ever run against the stand-in
+ * until it does.
  *
  * Only services/shop-orders.ts imports this file.
  */

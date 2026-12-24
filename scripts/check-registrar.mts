@@ -320,21 +320,27 @@ function walk(folder: string): string[] {
   expect("never sent: one DELETE, a DNS record by its id", [...code.matchAll(/call\('DELETE',\s*`([^`]+)`/g)].map((match) => match[1]), ['/zones/${encodeURIComponent(zone)}/dns-records/${encodeURIComponent(recordId)}']);
   expect('never logged: the client writes nothing to the console', /console\.(log|info|warn|error)/.test(code), false);
   expect(
-    'only the registrar service and the two pages that show it import the client',
+    'outside the integrations folder, only the registrar service and the settings page import the client',
     files.filter(({ text }) => /from ['"][^'"]*integrations\/godaddy['"]/.test(text)).map(({ file }) => file).sort(),
-    ['src/app/admin/services/[id]/page.tsx', 'src/app/admin/settings/hosting/page.tsx', 'src/lib/console/services/registrar.ts'],
+    ['src/app/admin/settings/hosting/page.tsx', 'src/lib/console/services/registrar.ts'],
   );
-  const pages = files.filter(({ file }) => /^src\/app\/admin\//.test(file) && /integrations\/godaddy/.test(readFileSync(file, 'utf8')));
+  const pages = files.filter(({ file }) => /^src\/app\/admin\//.test(file) && /integrations\/(godaddy|registrars|resellercotz)/.test(readFileSync(file, 'utf8')));
+  expect('the two pages that show a registrar were found', pages.map(({ file }) => file).sort(), ['src/app/admin/services/[id]/page.tsx', 'src/app/admin/settings/hosting/page.tsx']);
+  expect(
+    'the service takes only a type from it; every call goes through integrations/registrars.ts',
+    [...readFileSync('src/lib/console/services/registrar.ts', 'utf8').matchAll(/import ([^;]*?) from ['"][^'"]*integrations\/(godaddy|resellercotz)['"]/g)].map((match) => match[1]),
+    ['type { RegistrarDomain }'],
+  );
   expect(
     'the pages take words from it and never a call',
-    pages.filter(({ text }) => /\b(createDnsRecord|replaceDnsRecord|deleteDnsRecord|listDnsRecords|getRegistrarDomain|listRegistrarDomains)\b/.test(text)).map(({ file }) => file),
+    pages.filter(({ text }) => /\b(create\w*DnsRecord|replace\w*DnsRecord|delete\w*DnsRecord|list\w*DnsRecords|get\w+Domain|list\w+Domains|registrarFor|REGISTRARS)\b/.test(text)).map(({ file }) => file),
     [],
   );
   const service = readFileSync('src/lib/console/services/registrar.ts', 'utf8');
   expect('service: every change asks the permission and refuses our own domains first', (service.match(/await forChange\(input\.staff, input\.serviceId\)/g) ?? []).length, 4);
   expect('service: forChange checks permission, then the domain, then that it is not ours', /if \(!mayManage\(staff\)\)[\s\S]*?if \(!domain\)[\s\S]*?if \(guarded\(domain\)\)/.test(service), true);
   expect('service: each change to a record is written to Activity', ['service.dns_record_added', 'service.dns_record_changed', 'service.dns_record_removed', 'service.registrar_facts_used'].filter((action) => !service.includes(`action: '${action}'`)), []);
-  expect('portal: no page for clients reaches the registrar', files.filter(({ file, text }) => /^src\/app\/portal\//.test(file) && /services\/registrar|integrations\/godaddy|DnsRecords/.test(text)).map(({ file }) => file), []);
+  expect('portal: no page for clients reaches the registrar', files.filter(({ file, text }) => /^src\/app\/portal\//.test(file) && /services\/registrar|integrations\/(godaddy|registrars|resellercotz)|DnsRecords/.test(text)).map(({ file }) => file), []);
   const assistant = walk('src/lib/console/staff-agent').map((file) => ({ file, text: readFileSync(file, 'utf8') }));
   expect('assistant: its files were found', assistant.length >= 10, true);
   expect(

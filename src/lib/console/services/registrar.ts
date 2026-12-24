@@ -2,18 +2,8 @@ import 'server-only';
 import { db } from '@/lib/db';
 import { can, recordAudit, type StaffActor } from '@/lib/console/auth';
 import { protectedDomains } from '@/lib/console/integrations';
-import {
-  createDnsRecord,
-  deleteDnsRecord,
-  getRegistrarDomain,
-  listDnsRecords,
-  listRegistrarDomains,
-  registrarConfigured,
-  registrarProblemSentence,
-  replaceDnsRecord,
-  usesRegistrarDns,
-  type RegistrarDomain,
-} from '@/lib/console/integrations/godaddy';
+import type { RegistrarDomain } from '@/lib/console/integrations/godaddy';
+import { REGISTRARS, registrarFor, type Registrar, type RegistrarId } from '@/lib/console/integrations/registrars';
 import { NO_PERMISSION } from '@/lib/console/permissions';
 import { formatShortDate, toDateInputValue } from '@/lib/console/money';
 import {
@@ -32,8 +22,10 @@ import { forAction } from './managed-services';
  * records, read as the page opens and changed one record at a time. The
  * registrar is the truth; nothing about a record is stored here.
  *
- * Which domain a service means is its own `identifier`, and the registrar
- * answers only for domains in our one account, so a service for a name we do
+ * There are two registrars, and a name's ending says which is asked: the one
+ * for .tz names, GoDaddy for the rest (integrations/registrars.ts). Which
+ * domain a service means is its own `identifier`, and a registrar answers
+ * only for domains in our one account there, so a service for a name we do
  * not hold there shows nothing and can change nothing. Our own domains
  * (PROTECTED_DOMAINS, ours by default) are refused before the registrar
  * is asked: a slip there takes this console and our mail down.
@@ -42,9 +34,6 @@ import { forAction } from './managed-services';
  * line in Activity. Nothing here spends money or moves a domain. The console
  * assistant can reach none of it; a check fails if it tries.
  */
-
-/** The provider a domain service carries once the registrar has answered for it. */
-export const REGISTRAR = 'GoDaddy';
 
 /** Said when a change is asked for on one of our own domains. */
 export const OWN_DOMAIN = 'That domain is ours. Its records are changed at the registrar itself, never from here.';
@@ -63,6 +52,8 @@ export type RegistrarView =
   | { kind: 'problem'; domain: string; message: string }
   | {
       kind: 'held';
+      /** Which registrar answered, by the name a service carries for it. */
+      registrar: string;
       domain: RegistrarDomain;
       /** Whether its records here are the ones in use. */
       ownDns: boolean;
@@ -89,22 +80,25 @@ export async function registrarView(
   staff: StaffActor,
   row: Pick<Row, 'kind' | 'identifier' | 'renewsAt' | 'autoRenew' | 'isActive'>,
 ): Promise<RegistrarView> {
-  if (!mayManage(staff) || !row.isActive || !registrarConfigured()) return { kind: 'off' };
+  if (!mayManage(staff) || !row.isActive) return { kind: 'off' };
   const domain = domainOf(row);
   if (!domain) return { kind: 'off' };
+  const registrar = registrarFor(domain);
+  if (!registrar.configured()) return { kind: 'off' };
   if (guarded(domain)) return { kind: 'protected' };
 
-  const [held, read] = await Promise.all([getRegistrarDomain(domain), listDnsRecords(domain)]);
+  const [held, read] = await Promise.all([registrar.getDomain(domain), registrar.listDnsRecords(domain)]);
   if (!held.ok) {
     if (held.problem === 'not_found') return { kind: 'elsewhere', domain };
-    return { kind: 'problem', domain, message: registrarProblemSentence(held) };
+    return { kind: 'problem', domain, message: registrar.problemSentence(held) };
   }
   return {
     kind: 'held',
+    registrar: registrar.name,
     domain: held.value,
-    ownDns: usesRegistrarDns(held.value.nameServers),
+    ownDns: registrar.dnsInUse(held.value),
     records: read.ok ? sortDnsRecords(read.value).map((record) => ({ ...record, editable: dnsRecordEditable(record) })) : null,
-    recordsProblem: read.ok ? null : registrarProblemSentence(read),
+    recordsProblem: read.ok ? null : registrar.problemSentence(read),
     differs: {
       expires: !!held.value.expiresAt && !sameDay(row.renewsAt, held.value.expiresAt),
       autoRenew: row.autoRenew !== held.value.autoRenew,
@@ -115,14 +109,17 @@ export async function registrarView(
 export type RegistrarResult = { ok: true; message: string } | { ok: false; message: string; field?: DnsField };
 
 /** The service and its domain for a change, with every refusal that needs no registrar. */
-async function forChange(staff: StaffActor, serviceId: string): Promise<{ ok: true; row: Row; domain: string } | { ok: false; message: string }> {
+async function forChange(
+  staff: StaffActor,
+  serviceId: string,
+): Promise<{ ok: true; row: Row; domain: string; registrar: Registrar } | { ok: false; message: string }> {
   if (!mayManage(staff)) return { ok: false, message: NO_PERMISSION };
   const row = await forAction(serviceId);
   if (!row) return { ok: false, message: GONE };
   const domain = domainOf(row);
   if (!domain) return { ok: false, message: NOT_A_DOMAIN };
   if (guarded(domain)) return { ok: false, message: OWN_DOMAIN };
-  return { ok: true, row, domain };
+  return { ok: true, row, domain, registrar: registrarFor(domain) };
 }
 
 type Typed = { type: string; name: string; data: string; ttl: string; priority: string };
@@ -134,8 +131,8 @@ export async function addDnsRecord(input: { staff: StaffActor; serviceId: string
   const read = readDnsRecord(input, on.domain);
   if (!read.ok) return read;
 
-  const made = await createDnsRecord(on.domain, read.record);
-  if (!made.ok) return { ok: false, message: registrarProblemSentence(made) };
+  const made = await on.registrar.createDnsRecord(on.domain, read.record);
+  if (!made.ok) return { ok: false, message: on.registrar.problemSentence(made) };
   await recordAudit({
     actorType: 'staff',
     actorId: input.staff.id,
@@ -148,9 +145,13 @@ export async function addDnsRecord(input: { staff: StaffActor; serviceId: string
 }
 
 /** The record with this id as the registrar holds it now, when it is one the console may change. */
-async function current(domain: string, recordId: string): Promise<{ ok: true; record: DnsRecord } | { ok: false; message: string }> {
-  const listed = await listDnsRecords(domain);
-  if (!listed.ok) return { ok: false, message: registrarProblemSentence(listed) };
+async function current(
+  registrar: Registrar,
+  domain: string,
+  recordId: string,
+): Promise<{ ok: true; record: DnsRecord } | { ok: false; message: string }> {
+  const listed = await registrar.listDnsRecords(domain);
+  if (!listed.ok) return { ok: false, message: registrar.problemSentence(listed) };
   const record = listed.value.find((candidate) => candidate.id === recordId);
   if (!record) return { ok: false, message: 'That record is no longer there. Someone may have changed it at the registrar.' };
   if (!dnsRecordEditable(record)) return { ok: false, message: 'That record is changed at the registrar itself, not from here.' };
@@ -163,7 +164,7 @@ export async function changeDnsRecord(
 ): Promise<RegistrarResult> {
   const on = await forChange(input.staff, input.serviceId);
   if (!on.ok) return on;
-  const before = await current(on.domain, input.recordId);
+  const before = await current(on.registrar, on.domain, input.recordId);
   if (!before.ok) return before;
   const read = readDnsRecord({ ...input, type: before.record.type }, on.domain);
   if (!read.ok) return read;
@@ -177,8 +178,8 @@ export async function changeDnsRecord(
     return { ok: true, message: 'Nothing changed.' };
   }
 
-  const made = await replaceDnsRecord(on.domain, input.recordId, next);
-  if (!made.ok) return { ok: false, message: registrarProblemSentence(made) };
+  const made = await on.registrar.replaceDnsRecord(on.domain, input.recordId, next);
+  if (!made.ok) return { ok: false, message: on.registrar.problemSentence(made) };
   await recordAudit({
     actorType: 'staff',
     actorId: input.staff.id,
@@ -194,11 +195,11 @@ export async function changeDnsRecord(
 export async function removeDnsRecord(input: { staff: StaffActor; serviceId: string; recordId: string }): Promise<RegistrarResult> {
   const on = await forChange(input.staff, input.serviceId);
   if (!on.ok) return on;
-  const before = await current(on.domain, input.recordId);
+  const before = await current(on.registrar, on.domain, input.recordId);
   if (!before.ok) return before;
 
-  const removed = await deleteDnsRecord(on.domain, input.recordId);
-  if (!removed.ok) return { ok: false, message: registrarProblemSentence(removed) };
+  const removed = await on.registrar.deleteDnsRecord(on.domain, input.recordId);
+  if (!removed.ok) return { ok: false, message: on.registrar.problemSentence(removed) };
   await recordAudit({
     actorType: 'staff',
     actorId: input.staff.id,
@@ -218,14 +219,14 @@ export async function removeDnsRecord(input: { staff: StaffActor; serviceId: str
 export async function copyRegistrarFacts(input: { staff: StaffActor; serviceId: string }): Promise<RegistrarResult> {
   const on = await forChange(input.staff, input.serviceId);
   if (!on.ok) return on;
-  const held = await getRegistrarDomain(on.domain);
-  if (!held.ok) return { ok: false, message: registrarProblemSentence(held) };
+  const held = await on.registrar.getDomain(on.domain);
+  if (!held.ok) return { ok: false, message: on.registrar.problemSentence(held) };
   const { expiresAt, autoRenew } = held.value;
   if (!expiresAt) return { ok: false, message: 'The registrar gave no expiry date for it.' };
-  if (sameDay(on.row.renewsAt, expiresAt) && on.row.autoRenew === autoRenew && on.row.provider === REGISTRAR) {
+  if (sameDay(on.row.renewsAt, expiresAt) && on.row.autoRenew === autoRenew && on.row.provider === on.registrar.name) {
     return { ok: true, message: 'Nothing changed.' };
   }
-  await db.managedService.update({ where: { id: on.row.id }, data: { renewsAt: expiresAt, autoRenew, provider: REGISTRAR } });
+  await db.managedService.update({ where: { id: on.row.id }, data: { renewsAt: expiresAt, autoRenew, provider: on.registrar.name } });
   await recordAudit({
     actorType: 'staff',
     actorId: input.staff.id,
@@ -245,11 +246,12 @@ export type RegistrarAccount =
       domains: (RegistrarDomain & { serviceId: string | null; client: string | null })[];
     };
 
-/** Our account at the registrar, for Settings: owners only. One call, plus one read of our own services. */
-export async function registrarAccount(staff: StaffActor): Promise<RegistrarAccount> {
+/** Our account at one registrar, for Settings: owners only. One call, plus one read of our own services. */
+export async function registrarAccount(staff: StaffActor, which: RegistrarId = 'godaddy'): Promise<RegistrarAccount> {
   if (staff.role !== 'owner') return { ok: false, message: 'Only an owner can do this.' };
-  const listed = await listRegistrarDomains();
-  if (!listed.ok) return { ok: false, message: registrarProblemSentence(listed) };
+  const registrar = REGISTRARS[which];
+  const listed = await registrar.listDomains();
+  if (!listed.ok) return { ok: false, message: registrar.problemSentence(listed) };
   const names = listed.value.map((domain) => domain.domain);
   const services = names.length
     ? await db.managedService.findMany({

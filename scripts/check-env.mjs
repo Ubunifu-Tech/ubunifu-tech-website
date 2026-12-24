@@ -45,6 +45,13 @@ if ((process.env.GODADDY_ACCESS_TOKEN ?? '').trim() === 'fake') {
   );
   process.exit(1);
 }
+// And for the stand-in for the .tz registrar.
+if ((process.env.RESELLERCOTZ_API_KEY ?? '').trim() === 'fake') {
+  console.error(
+    '\n[env] RESELLERCOTZ_API_KEY is "fake", the stand-in for the .tz registrar, in the Production environment. Set a real key or leave it empty.\n',
+  );
+  process.exit(1);
+}
 const missing = REQUIRED.filter(isEmpty);
 if (missing.length) {
   console.error(

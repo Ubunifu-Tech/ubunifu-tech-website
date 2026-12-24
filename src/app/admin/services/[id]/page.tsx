@@ -11,7 +11,7 @@ import { removalFacts } from '@/lib/console/services/removal';
 import { stopFacts } from '@/lib/console/services/service-stop';
 import { storefrontUrl } from '@/lib/console/services/storefront';
 import { registrarView } from '@/lib/console/services/registrar';
-import { REGISTRAR_STATUS_LABEL } from '@/lib/console/integrations/godaddy';
+import { registrarStatusLabel } from '@/lib/console/integrations/registrars';
 import { dnsFullName, formatTtl, type EditableDnsType } from '@/lib/console/dns-rules';
 import { ResumeServiceButton } from '@/components/services/ResumeServiceButton';
 import { ActivityFeed } from '@/components/console/ActivityFeed';
@@ -332,12 +332,12 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
             <section className={forms.card}>
               <div className={forms.cardHeader}>
                 <h2 className={forms.cardTitle}>At the registrar</h2>
-                <span className={forms.cardMeta}>Read just now</span>
+                <span className={forms.cardMeta}>{registrar.registrar}, read just now</span>
               </div>
               <dl className={services.facts}>
                 <div className={services.fact}>
                   <dt>Status</dt>
-                  <dd>{REGISTRAR_STATUS_LABEL[registrar.domain.status] ?? registrar.domain.status}</dd>
+                  <dd>{registrarStatusLabel(registrar.domain.status)}</dd>
                 </div>
                 <div className={services.fact}>
                   <dt>Expires</dt>
@@ -346,6 +346,7 @@ export default async function ServicePage({ params }: { params: Promise<{ id: st
                 <div className={services.fact}>
                   <dt>Renews by itself</dt>
                   <dd>{registrar.domain.autoRenew ? 'Yes, charged to our card there' : 'No'}</dd>
+
                 </div>
                 <div className={services.fact}>
                   <dt>Owner’s details hidden</dt>

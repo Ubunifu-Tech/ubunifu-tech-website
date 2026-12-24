@@ -395,6 +395,42 @@ change a domain's DNS records without leaving the service's page.
 - **Settings, Hosting** (owners) lists every domain in the account, with
   the service that records each.
 
+### The registrar for .tz names
+
+GoDaddy sells no .tz name, so names ending .tz (.co.tz, .or.tz, .tz itself)
+are held in a second account, at reseller.co.tz (Webline Africa, Dar es
+Salaam), paid from a wallet there.
+
+- **The ending decides.** `integrations/registrars.ts` gives the registrar
+  for a name: reseller.co.tz for one ending .tz, GoDaddy for every other.
+  Both answer in the same shapes, so a .tz domain service shows the same
+  card and the same DNS records, and Settings, Hosting lists each account.
+- **One file holds the key.** `integrations/resellercotz.ts` reads
+  `RESELLERCOTZ_API_KEY` and sends it in one header. It lists the account's
+  domains, reads one and its name servers, and lists, adds, replaces and
+  removes DNS records. It never registers, renews, transfers, changes name
+  servers or switches DNS on for a domain; `npm run check:tz-registrar`
+  fails if it starts to.
+- **Not yet read first-hand.** The calls are the ones reseller.co.tz's
+  public Python client makes (github.com/pgiki/resellercotz-python), not
+  its own pages, which could not be reached when this was written. Read
+  reseller.co.tz/api-docs and try one read with a real key before relying
+  on it.
+- **Records are known by their line.** A record there has no id, only its
+  line in the zone, and lines move. The console holds the line with a print
+  of what the record said, reads the zone again before a change, and
+  refuses if that line no longer says the same.
+- **A key tied to addresses.** The portal can limit a key to server
+  addresses. Vercel functions have no fixed address unless Static IPs is on
+  for the project; a refusal for that reason is said as such.
+- **The stand-in.** `RESELLERCOTZ_API_KEY="fake"` uses
+  `integrations/fake-resellercotz.ts`: three domains, kept in
+  `.next/fake-resellercotz.json`, one of them with its DNS elsewhere.
+  `FAKE_RESELLERCOTZ_FAULT` makes it fail (`unreachable`, `refused`,
+  `not_allowed`, `busy`, `slow`). It is refused in production.
+- **Not built yet:** finding, registering and renewing a .tz name from the
+  console.
+
 ### Available scripts
 
 | Command | Purpose |
@@ -404,7 +440,7 @@ change a domain's DNS records without leaving the service's page.
 | `npm start` | Serve an existing production build. |
 | `npm run lint` | Run ESLint across the repository. |
 | `npm run typecheck` | Run TypeScript without emitting files. |
-| `npm run check` | Runs lint, typecheck, `check:typography`, `check:editor`, `check:diff`, `check:dates`, `check:css`, `check:hosting`, `check:apps` and `check:services`. Only `check:apps` and `check:services` use a database, and skip that part without one. |
+| `npm run check` | Runs lint, typecheck, `check:typography`, `check:editor`, `check:diff`, `check:dates`, `check:css`, `check:hosting`, `check:apps`, `check:services`, `check:registrar` and `check:tz-registrar`. Only `check:apps` and `check:services` use a database, and skip that part without one. |
 | `npm run check:apps` | Websites and apps: the data move, stopping and resuming on the Vercel stand-in, linking, and what the portal shows, on a scratch database it makes and drops. |
 | `npm run check:services` | The rules for the services we record, then the console's Services actions, the portal, the daily run and the reminders against the database; and that no hosting server is left in the code. |
 | `npm run check:signatures`, `check:renewals`, `check:blog-parity`, `check:links`, `check:assistant` | The checks that need the database in `.env`. `check:links` also needs the dev server on port 3001, and `check:assistant` needs `ANTHROPIC_API_KEY`. |

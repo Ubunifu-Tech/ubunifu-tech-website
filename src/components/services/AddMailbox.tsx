@@ -35,7 +35,7 @@ export function AddMailbox({
   action: (previous: MailboxState, formData: FormData) => Promise<MailboxState>;
   serviceId: string;
   domain: string;
-  /** Where a plan is bought, when the domain has none with room. */
+  /** Where a plan is bought, when the domain has none with room: a page of ours. */
   shop?: string | null;
   /** Shown after the message when they are signed out. */
   after?: React.ReactNode;
@@ -66,8 +66,8 @@ export function AddMailbox({
           {state.needsPlan && shop && (
             <>
               {' '}
-              <a href={shop} target="_blank" rel="noreferrer noopener" className={forms.link}>
-                Open the hosting shop
+              <a href={shop} className={forms.link}>
+                See email plans
               </a>
             </>
           )}

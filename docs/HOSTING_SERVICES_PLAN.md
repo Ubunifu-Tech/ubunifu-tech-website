@@ -1969,10 +1969,19 @@ an entitlement: a plan, or a trial whose consent (`FREETRIAL_AUTORENEW`)
 the buyer has to give. The console and portal list mailboxes on a domain's
 page and add one after that consent is ticked.
 
-Still to build: buying an email plan. It goes through the Shopping API
-(catalog, checkout session, complete), which charges a saved payment
-instrument on the account, the same card rule as domains. GoDaddy's
-Shopping pages do not mention reseller accounts either.
+The shop (built 24 December against the stand-in). Everything else the
+registrar sells goes through its Shopping API: a catalog, a checkout
+session, and a completion that charges a saved payment instrument on the
+account, the same card rule as domains. Its catalog lists hosting as well
+as email, so a client can buy an email plan, hosting or a certificate for
+one of their domains in the portal (Services, Email and hosting). GoDaddy's
+Shopping pages do not mention reseller accounts; we send `X-Shopper-Id`,
+unconfirmed.
+
+Not built: a console screen for an owner to buy in the shop for a client
+(the service allows it), upgrading or cancelling a plan, and anything that
+manages what a hosting plan runs. The Shopping API has upgrade and add-on
+calls; it has none for a hosting plan's control panel.
 
 ## 14. The hosting server's code removed (16 December 2026)
 

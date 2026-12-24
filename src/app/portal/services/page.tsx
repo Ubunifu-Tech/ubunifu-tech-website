@@ -32,6 +32,11 @@ export default async function PortalServices() {
                   Find a domain
                 </Link>
               )}
+              {domains.on && domains.hasAccount && (
+                <Link href="/services/shop" className={`${forms.button} ${forms.quiet}`}>
+                  Email and hosting
+                </Link>
+              )}
               {shop && (
                 <a href={shop} target="_blank" rel="noreferrer noopener" className={forms.button}>
                   Open the hosting shop

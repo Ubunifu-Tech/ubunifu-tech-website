@@ -101,6 +101,7 @@ model Client {
   tickets         Ticket[]
   managedServices ManagedService[]
   domainOrders    DomainOrder[]
+  shopOrders     ShopOrder[]
   enquiries       Enquiry[]
   conversations   Conversation[]
   costs           Cost[]
@@ -999,6 +1000,51 @@ model DomainOrder {
   @@index([clientId])
   @@index([status])
   @@index([domain])
+}
+
+/// Something bought at the registrar that is not a domain: an email plan,
+/// hosting, a certificate. Bought in the client's own customer account and
+/// paid with the card saved on it.
+model ShopOrder {
+  id             String    @id @default(cuid())
+  /// open (a checkout with a price), submitted (agreed and sent), completed, failed.
+  status         String    @default("open")
+  clientId       String
+  client         Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  /// The customer account at the registrar the purchase is made in.
+  shopperId      String
+  /// "staff" or "client" (their own contact, in the portal).
+  placedBy       String    @default("staff")
+  /// The registrar's id for what is bought, and its name as the buyer saw it.
+  variantId      String
+  title          String
+  /// hosting, email, ssl or other: the kind of service it becomes.
+  kind           String
+  /// The domain it is for, when it is for one.
+  domain         String?
+  totalMinor     Int
+  currency       String
+  /// What a later term costs, when the registrar said.
+  renewalMinor   Int?
+  /// The agreements the registrar wants accepted: [{ type, title, url }].
+  agreements     Json      @default("[]")
+  /// The registrar's checkout. Emptied once it is used or dead.
+  sessionId      String?
+  /// Sent with the completion, so sending it twice buys once.
+  idempotencyKey String    @unique
+  /// The registrar's order number, once it answered.
+  externalId     String?
+  /// The service the purchase made.
+  serviceId      String?
+  startedById    String
+  agreedAt       DateTime?
+  agreedById     String?
+  failure        String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([clientId])
+  @@index([status])
 }
 
 enum HostingAccountStatus {

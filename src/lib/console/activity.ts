@@ -257,6 +257,9 @@ const ACTION_LABELS = {
   'domain_order.renewal_agreed': 'Domain renewal agreed',
   'domain_order.registration_failed': 'Domain purchase failed',
   'domain_order.renewal_failed': 'Domain renewal failed',
+  'shop_order.agreed': 'Purchase agreed',
+  'shop_order.bought': 'Bought at the registrar',
+  'shop_order.failed': 'Purchase failed',
   'service.linked': 'Website linked',
   'service.unlinked': 'Website unlinked',
   'service.stopped': 'Service stopped',
@@ -313,6 +316,7 @@ function auditTone(action: string): ActivityTone {
   if (action === 'service.resumed') return 'good';
   if (action === 'service.removed') return 'bad';
   if (action.startsWith('domain_order.') && action.endsWith('_failed')) return 'bad';
+  if (action === 'shop_order.failed') return 'bad';
   if (action === 'service.domain_registered' || action === 'service.domain_renewed') return 'good';
   if (action.endsWith('.signed') || action.endsWith('.published') || action.endsWith('.uploaded')) {
     return 'good';

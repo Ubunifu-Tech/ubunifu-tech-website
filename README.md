@@ -452,8 +452,25 @@ holds it there.
   `mailbox-rules.ts`. GoDaddy's Email API cannot remove a mailbox, change
   one or set its password, and its pages do not say it may act in a
   customer's account (`X-Shopper-Id`): not confirmed, stand-in only. When
-  a domain has no plan with room the page says so and links to the shop;
-  buying a plan here is not built yet.
+  a domain has no plan with room the page says so and links to Email and
+  hosting.
+- **Email and hosting** (portal, Services; 24 December 2026). What the
+  registrar sells besides domains: email plans, hosting, certificates,
+  for one of the domains in the client's own account. "Choose" makes a
+  checkout at the registrar and keeps it as a `ShopOrder`, status `open`:
+  a price, nothing bought. On the order's page the main contact ticks the
+  registrar's agreements and presses the button that says the price; that
+  moment is written down (`submitted`) before the registrar is asked, and
+  each order has its own key, so completing twice charges once. The card
+  on the client's own account is charged, now and at each renewal. When
+  it is bought it appears under the client's services. The same US$300
+  ceiling and US dollars only. With no card on the account the page says
+  so and links to where one is added. An owner can do the same for a
+  client through `services/shop-orders.ts`; the console has no screen for
+  it yet. `integrations/godaddy-shopping.ts`, `shop-rules.ts`. GoDaddy's
+  Shopping pages do not say a reseller may buy in a customer's account:
+  not confirmed, stand-in only. What a bought hosting plan is managed
+  with (its control panel) is at the registrar, not here.
 - **Find a domain** (Services, then a client) asks the registrar whether a
   name is free and what a year costs. Looking keeps nothing.
 - **A price** is asked for by an owner and kept as a `DomainOrder`, status

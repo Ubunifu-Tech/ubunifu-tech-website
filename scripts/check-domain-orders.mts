@@ -476,10 +476,62 @@ await (async () => {
       const ours = await db.managedService.create({ data: { clientId: second.id, kind: 'domain', label: 'ours', identifier: 'ubunifutech.com', provider: 'GoDaddy' }, select: { id: true } });
       return [await mail.mailboxList(owner, ours.id), (await mail.addMailbox({ staff: owner, ...boxTyped, serviceId: ours.id, agreed: true })).ok];
     })(), [null, false]);
+
+    // The shop: an email plan, hosting, a certificate, in their own account.
+    const shop = await import('../src/lib/console/services/shop-orders');
+    const offers = await own.clientShopOffers(main);
+    const plan = offers?.offers.find((offer) => offer.variantId === 'email-essentials:12mo');
+    expect('shop: what is sold is listed with prices, for the domains in their own account', [plan?.price, plan?.kind, plan?.needsDomain, offers?.domains, offers?.offers.some((offer) => offer.variantId === 'hosting-ultimateapi:36mo')], ['US$23.88', 'email', true, [theirs], false]);
+    expect('shop: a client with no account is shown nothing', await own.clientShopOffers(contact('nobody', 'nobody')), null);
+    const choose = (who: typeof main, variantId = 'email-essentials:12mo', domain = theirs) => own.clientStartShopOrder({ contact: who, variantId, domain });
+    expect('shop: a colleague cannot choose', (await choose(colleague)).ok, false);
+    expect('shop: not for a domain that is not theirs, nor something not sold, nor over the ceiling', [(await choose(main, 'email-essentials:12mo', name)).ok, (await choose(main, 'email-nothing:12mo')).ok, (await choose(main, 'hosting-ultimateapi:36mo')).ok, await db.shopOrder.count({ where: { clientId: second.id } })], [false, false, false, 0]);
+    const chosen = await choose(main);
+    if (!chosen.ok) throw new Error(`no shop order: ${chosen.message}`);
+    const shopRow = (id: string) => db.shopOrder.findUniqueOrThrow({ where: { id } });
+    const held1 = await shopRow(chosen.orderId);
+    expect('shop: choosing holds a price in their own account and buys nothing', [held1.status, held1.shopperId, held1.placedBy, held1.totalMinor, held1.currency, held1.domain, held1.kind, held1.agreedAt, held1.externalId, Boolean(held1.sessionId)], ['open', theirAccount.registrarShopperId, 'client', 2388, 'USD', theirs, 'email', null, null, true]);
+    expect('shop: another client cannot see it, agree to it or check it', [await own.clientShopOrderView(stranger, chosen.orderId), (await own.clientAgreeShopOrder({ contact: stranger, orderId: chosen.orderId, agreed: true })).ok, (await own.clientCheckShopOrder({ contact: stranger, orderId: chosen.orderId })).ok], [null, false, false]);
+    expect('shop: a colleague can look but not buy', [(await own.clientShopOrderView(colleague, chosen.orderId))?.mayBuy, (await own.clientAgreeShopOrder({ contact: colleague, orderId: chosen.orderId, agreed: true })).ok], [false, false]);
+    expect('shop: not without the tick', [(await own.clientAgreeShopOrder({ contact: main, orderId: chosen.orderId, agreed: false })).ok, (await shopRow(chosen.orderId)).status], [false, 'open']);
+    fault('no_card');
+    const cardlessShop = await own.clientAgreeShopOrder({ contact: main, orderId: chosen.orderId, agreed: true });
+    expect('shop: with no card on their account they are sent to add one, and the order stays open', [cardlessShop.ok, !cardlessShop.ok && cardlessShop.needsCard, (await shopRow(chosen.orderId)).status], [false, true, 'open']);
+    fault('pending');
+    const hung = await own.clientAgreeShopOrder({ contact: main, orderId: chosen.orderId, agreed: true });
+    const shopWaiting = await shopRow(chosen.orderId);
+    expect('shop: agreeing is written down first, and no answer leaves it to be checked', [hung.ok, shopWaiting.status, shopWaiting.agreedById, Boolean(shopWaiting.agreedAt)], [false, 'submitted', main.id, true]);
+    expect('shop: it cannot be agreed to twice', (await own.clientAgreeShopOrder({ contact: main, orderId: chosen.orderId, agreed: true })).ok, false);
+    fault();
+    expect('shop: a colleague checking again sends nothing', [(await own.clientCheckShopOrder({ contact: colleague, orderId: chosen.orderId })).ok, (await shopRow(chosen.orderId)).status], [false, 'submitted']);
+    const finished = await own.clientCheckShopOrder({ contact: main, orderId: chosen.orderId });
+    const bought1 = await shopRow(chosen.orderId);
+    const planService = bought1.serviceId ? await db.managedService.findUnique({ where: { id: bought1.serviceId } }) : null;
+    expect('shop: the main contact checking again completes it, under the same key', [finished.ok, bought1.status, /^\d+$/.test(bought1.externalId ?? ''), bought1.sessionId], [true, 'completed', true, null]);
+    expect('shop: what was bought is one of their services', [planService?.kind, planService?.clientId, planService?.identifier, planService?.registrarShopperId, await db.managedService.count({ where: { clientId: second.id, kind: 'email' } })], ['email', second.id, theirs, theirAccount.registrarShopperId, 1]);
+    const shopAudit = await db.auditEvent.findMany({ where: { OR: [{ entityId: chosen.orderId }, { entityId: bought1.serviceId ?? '' }] }, select: { action: true, actorType: true, actorId: true }, orderBy: { createdAt: 'asc' } });
+    expect('shop: Activity says the client agreed and what was bought', shopAudit.map((row) => [row.action, row.actorType, row.actorId]), [['shop_order.agreed', 'client_contact', main.id], ['shop_order.bought', 'client_contact', main.id]]);
+    expect('shop: checking a finished order does nothing more', [(await own.clientCheckShopOrder({ contact: main, orderId: chosen.orderId })).ok, await db.managedService.count({ where: { clientId: second.id, kind: 'email' } })], [true, 1]);
+    expect('shop: the plan makes room for the mailbox that did not fit', [(await own.clientAddMailbox({ contact: main, ...boxTyped, local: 'accounts', agreed: false })).ok, (await boxes())?.length], [true, 3]);
+    const cert = await choose(main, 'ssl-standard:12mo');
+    fault('declined');
+    const turnedDown = cert.ok ? await own.clientAgreeShopOrder({ contact: main, orderId: cert.orderId, agreed: true }) : null;
+    fault();
+    expect('shop: a declined card buys nothing and says so', [turnedDown?.ok, turnedDown?.message, cert.ok && (await shopRow(cert.orderId)).status, await db.managedService.count({ where: { clientId: second.id, kind: 'ssl' } })], [false, 'The card on the account was declined. Nothing was bought.', 'failed', 0]);
+    expect('shop: in the console only an owner chooses or agrees', [(await shop.startShopOrder({ staff: admin, clientId: second.id, variantId: 'ssl-standard:12mo', domain: theirs })).ok, (await shop.startShopOrder({ staff: member, clientId: second.id, variantId: 'ssl-standard:12mo', domain: theirs })).ok, cert.ok && (await shop.agreeShopOrder({ staff: admin, orderId: cert.orderId, agreed: true })).ok], [false, false, false]);
+    const byOwner = await shop.startShopOrder({ staff: owner, clientId: second.id, variantId: 'hosting-economyapi:12mo', domain: theirs });
+    expect('shop: an owner buys for a client, in the client’s account', [byOwner.ok, byOwner.ok && (await shop.agreeShopOrder({ staff: owner, orderId: byOwner.orderId, agreed: true })).ok, byOwner.ok && (await shopRow(byOwner.orderId)).status, await db.managedService.count({ where: { clientId: second.id, kind: 'hosting', registrarShopperId: theirAccount.registrarShopperId } })], [true, true, 'completed', 1]);
+    env({ VERCEL_ENV: 'production' });
+    const prodShop = await db.shopOrder.create({ data: { clientId: second.id, shopperId: theirAccount.registrarShopperId!, variantId: 'ssl-standard:12mo', title: 'Standard SSL', kind: 'ssl', domain: theirs, totalMinor: 6999, currency: 'USD', sessionId: 'cs_x', idempotencyKey: `${tag}-shop-prod-key`, startedById: owner.id }, select: { id: true } });
+    expect('shop: in production, with the stand-in, nothing is bought', [(await shop.agreeShopOrder({ staff: owner, orderId: prodShop.id, agreed: true })).ok, (await shopRow(prodShop.id)).status], [false, 'open']);
+    env({ VERCEL_ENV: undefined });
   } finally {
     const serviceIds = (await db.managedService.findMany({ where: { clientId: { in: clientIds } }, select: { id: true } })).map((service) => service.id);
     const orderIds = (await db.domainOrder.findMany({ where: { clientId: { in: clientIds } }, select: { id: true } })).map((order) => order.id);
     await db.auditEvent.deleteMany({ where: { OR: [{ entityId: { in: [...serviceIds, ...orderIds, ...clientIds] } }, { actorId: { startsWith: 'check-orders-' }, createdAt: { gte: started } }] } });
+    const shopOrderIds = (await db.shopOrder.findMany({ where: { clientId: { in: clientIds } }, select: { id: true } })).map((order) => order.id);
+    await db.auditEvent.deleteMany({ where: { entityId: { in: shopOrderIds } } });
+    await db.shopOrder.deleteMany({ where: { clientId: { in: clientIds } } });
     await db.domainOrder.deleteMany({ where: { clientId: { in: clientIds } } });
     await db.managedService.deleteMany({ where: { clientId: { in: clientIds } } });
     await db.client.deleteMany({ where: { id: { in: clientIds } } });
@@ -529,6 +581,21 @@ function walk(folder: string): string[] {
     importing(/from ['"][^'"]*services\/registrar-mailboxes['"]/),
     ['src/app/admin/services/[id]/page.tsx', 'src/app/admin/services/domains/actions.ts', 'src/lib/console/services/client-domain-orders.ts'],
   );
+  expect('only the shop service imports the calls that buy in the shop', importing(/from ['"][^'"]*godaddy-shopping['"]/), ['src/lib/console/services/shop-orders.ts']);
+  expect('the shop service is reached only by the portal’s own service', importing(/from ['"][^'"]*services\/shop-orders['"]/), ['src/lib/console/services/client-domain-orders.ts']);
+  {
+    const shopService = strip(readFileSync('src/lib/console/services/shop-orders.ts', 'utf8'));
+    for (const name of ['startShopOrder', 'agreeShopOrder']) {
+      expect(`${name}: the owner is asked for first`, new RegExp(`export async function ${name}\\([^\\n]*\\n\\s*if \\(!isOwner\\(input\\.staff\\)\\)`).test(shopService), true);
+    }
+    expect('a checkout is completed in one place, send', [(shopService.match(/await completeCheckout\(/g) ?? []).length, /async function send\([\s\S]*?await completeCheckout\(/.test(shopService)], [1, true]);
+    expect('send is reached from an agreement, and from checking again', (shopService.match(/\bsend\(/g) ?? []).length, 3);
+    expect('agreeing in the shop is written down before anything is sent', /status: 'submitted', agreedAt: now, agreedById: by\.id[\s\S]*?recordAudit\([\s\S]*?return send\(/.test(shopService), true);
+    expect('only the shop service writes a shop order', files.filter(({ file, text }) => /shopOrder\.(create|update|updateMany|upsert|delete|deleteMany)\b/.test(text) && file !== 'src/lib/console/services/shop-orders.ts').map(({ file }) => file), []);
+    expect('what skips the owner check in the shop is imported only by the portal’s own service', files.filter(({ text }) => /\b(startShopFor|agreeShopFor|checkShopFor)\b/.test(strip(text))).map(({ file }) => file).sort(), ['src/lib/console/services/client-domain-orders.ts', 'src/lib/console/services/shop-orders.ts']);
+    const shopActions = strip(readFileSync('src/app/portal/services/shop/actions.ts', 'utf8'));
+    expect('portal: every shop action finds who is signed in itself', [(shopActions.match(/export async function \w+Action\(/g) ?? []).length, (shopActions.match(/const contact = await clientForAction\(\);\n\s*if \(!contact\) return signedOut;/g) ?? []).length], [3, 3]);
+  }
   {
     const mailService = strip(readFileSync('src/lib/console/services/registrar-mailboxes.ts', 'utf8'));
     expect('addMailbox: the owner is asked for first', /export async function addMailbox\([^\n]*\n\s*if \(!isOwner\(input\.staff\)\)/.test(mailService), true);
@@ -557,11 +624,11 @@ function walk(folder: string): string[] {
   expect('checking again sends only for an owner', /resend: isOwner\(input\.staff\)/.test(body('checkOrder')) && /settle\(order, undefined, input\.resend\)/.test(body('checkFor')), true);
   expect('a view of an order never sends', /settle\(order\);/.test(body('orderViewFor')), true);
 
-  const reach = /services\/(client-)?domain-orders|services\/registrar-accounts|services\/registrar-mailboxes|godaddy-purchases|godaddy-accounts|godaddy-email|domains\/DomainForms|domains\/actions|services\/AddMailbox/;
+  const reach = /services\/(client-)?domain-orders|services\/registrar-accounts|services\/registrar-mailboxes|services\/shop-orders|godaddy-purchases|godaddy-accounts|godaddy-email|godaddy-shopping|domains\/DomainForms|domains\/actions|shop\/ShopForms|shop\/actions|services\/AddMailbox/;
   expect('schedule: no cron route reaches a purchase', files.filter(({ file, text }) => /^src\/app\/api\//.test(file) && reach.test(text)).map(({ file }) => file), []);
   // A client buys for themselves, in their own account, through one service that takes only who is signed in.
   const portal = files.filter(({ file }) => /^src\/app\/portal\//.test(file));
-  expect('portal: nothing for clients reaches the staff service, the accounts service or the registrar', portal.filter(({ text }) => /services\/domain-orders|services\/registrar-accounts|services\/registrar-mailboxes|integrations\/|admin\/services/.test(text)).map(({ file }) => file), []);
+  expect('portal: nothing for clients reaches the staff service, the accounts service or the registrar', portal.filter(({ text }) => /services\/domain-orders|services\/registrar-accounts|services\/registrar-mailboxes|services\/shop-orders|integrations\/|admin\/services/.test(text)).map(({ file }) => file), []);
   expect(
     'portal: the client’s own service is reached from the domain screens only',
     importing(/from ['"][^'"]*services\/client-domain-orders['"]/),
@@ -571,12 +638,15 @@ function walk(folder: string): string[] {
       'src/app/portal/services/domains/orders/[id]/page.tsx',
       'src/app/portal/services/domains/page.tsx',
       'src/app/portal/services/page.tsx',
+      'src/app/portal/services/shop/actions.ts',
+      'src/app/portal/services/shop/orders/[id]/page.tsx',
+      'src/app/portal/services/shop/page.tsx',
     ],
   );
   const own = strip(readFileSync('src/lib/console/services/client-domain-orders.ts', 'utf8'));
   expect('portal: no function takes a client from the request', /clientId: (?!contact\.clientId|input\.contact\.clientId)/.test(own), false);
   const ownBody = (name: string) => own.slice(own.indexOf(`export async function ${name}(`)).split(/\nexport /)[0] ?? '';
-  for (const name of ['clientOpenAccount', 'clientQuoteNew', 'clientQuoteRenewal', 'clientAgree', 'clientSetAutoRenew', 'clientAddMailbox']) {
+  for (const name of ['clientOpenAccount', 'clientQuoteNew', 'clientQuoteRenewal', 'clientAgree', 'clientSetAutoRenew', 'clientAddMailbox', 'clientStartShopOrder', 'clientAgreeShopOrder']) {
     expect(`portal: ${name} asks for the main contact first`, /\{\n\s*if \(!maySpend\((input\.)?contact\)\) return/.test(ownBody(name)), true);
   }
   expect('portal: every action finds who is signed in itself', (() => {
@@ -601,5 +671,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  `Domain orders check passed: ${count} cases. A purchase at the registrar starts only from an owner, or from a client’s main contact for their own client, who typed the domain and ticked the box, on a price still held and under the ceiling; a new name is bought in the client’s own account at the registrar; that moment is written down first; one key makes a second sending buy nothing; a client reaches only their own account, orders and domains; a mailbox is made only by an owner or the client’s main contact, after the trial’s renewal is agreed to in words; no schedule or assistant reaches any of it.`,
+  `Domain orders check passed: ${count} cases. A purchase at the registrar starts only from an owner, or from a client’s main contact for their own client, who typed the domain and ticked the box, on a price still held and under the ceiling; a new name is bought in the client’s own account at the registrar; that moment is written down first; one key makes a second sending buy nothing; a client reaches only their own account, orders and domains; a mailbox is made only by an owner or the client’s main contact, after the trial’s renewal is agreed to in words; an email plan, hosting or a certificate is bought only in the client’s own account, after the box is ticked, with the same ceiling and one key; no schedule or assistant reaches any of it.`,
 );

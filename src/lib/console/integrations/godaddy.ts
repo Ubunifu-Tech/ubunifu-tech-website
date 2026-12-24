@@ -1,4 +1,5 @@
 import 'server-only';
+import { randomUUID } from 'node:crypto';
 import { DNS_TYPES, type DnsRecord, type DnsRecordInput, type DnsType } from '@/lib/console/dns-rules';
 import { redact } from '@/lib/console/service-rules';
 import { createFakeGodaddy, defaultGodaddyStateFile, readGodaddyFaults, type FakeGodaddyFault } from './fake-godaddy';
@@ -130,12 +131,13 @@ function transport(): { token: string; api: string; fetchImpl: FetchLike } | nul
 
 /** The registrar's own sentence from an error body, in either of the two shapes it documents, with the token taken out. */
 function saidBy(body: unknown, token: string): string | undefined {
-  const error = body as { message?: unknown; details?: unknown; fields?: unknown } | null;
+  const error = body as { message?: unknown; details?: unknown; fields?: unknown; messages?: unknown } | null;
   const parts: string[] = [];
   if (typeof error?.message === 'string') parts.push(error.message);
-  const rows = Array.isArray(error?.details) ? error.details : Array.isArray(error?.fields) ? error.fields : [];
-  for (const row of rows.slice(0, 3) as { description?: unknown; message?: unknown }[]) {
-    const text = typeof row?.description === 'string' ? row.description : typeof row?.message === 'string' ? row.message : null;
+  // The Shopping API's envelope keeps its sentences in messages[].content.
+  const rows = Array.isArray(error?.details) ? error.details : Array.isArray(error?.fields) ? error.fields : Array.isArray(error?.messages) ? error.messages : [];
+  for (const row of rows.slice(0, 3) as { description?: unknown; message?: unknown; content?: unknown }[]) {
+    const text = typeof row?.description === 'string' ? row.description : typeof row?.message === 'string' ? row.message : typeof row?.content === 'string' ? row.content : null;
     if (text && !parts.includes(text)) parts.push(text);
   }
   const said = redact(parts.join(' ').replace(/\s+/g, ' ').trim(), [token]).slice(0, 300);
@@ -146,7 +148,10 @@ type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
 /** The registrar's own name for an error (QUOTE_EXPIRED, DOMAIN_UNAVAILABLE), when it gave one. */
 function namedBy(body: unknown): string | undefined {
-  const name = (body as { name?: unknown } | null)?.name;
+  const named = body as { name?: unknown; messages?: unknown } | null;
+  // The Shopping API names its errors in messages[].code.
+  const first = Array.isArray(named?.messages) ? (named.messages as { type?: unknown; code?: unknown }[]).find((row) => row?.type === 'error') : undefined;
+  const name = named?.name ?? first?.code;
   return typeof name === 'string' && /^[A-Za-z_]{3,60}$/.test(name) ? name.toUpperCase() : undefined;
 }
 
@@ -160,7 +165,7 @@ export const SHOPPER_ID = /^\d{1,10}$/;
  * acts in our own account. `whole` means the path is given in full, for the
  * one API outside /v3/domains that godaddy-accounts.ts uses.
  */
-export type CallOptions = { once?: string; as?: string | null; whole?: boolean };
+export type CallOptions = { once?: string; as?: string | null; whole?: boolean; /** Sends an id of its own with the call, for the one API that wants every call traced. */ trace?: boolean };
 
 /** One call. `path` starts after /v3/domains, or is a whole path the registrar gave as a link to the next page. */
 async function call(method: Method, path: string, body?: unknown, options: CallOptions = {}): Promise<ProviderResult<unknown>> {
@@ -182,6 +187,7 @@ async function call(method: Method, path: string, body?: unknown, options: CallO
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
         ...(options.once ? { 'Idempotency-Key': options.once } : {}),
         ...(options.as ? { 'X-Shopper-Id': options.as } : {}),
+        ...(options.trace ? { 'Request-Id': randomUUID() } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       cache: 'no-store',
@@ -192,7 +198,10 @@ async function call(method: Method, path: string, body?: unknown, options: CallO
   }
   if (response.status === 204) return { ok: true, value: null };
   const read = await response.json().catch(() => null);
-  if (response.ok) return { ok: true, value: read };
+  // The Shopping API can answer 200 with an error inside.
+  const inside = (read as { ucp?: { status?: unknown } } | null)?.ucp?.status === 'error';
+  if (response.ok && !inside) return { ok: true, value: read };
+  if (response.ok) return { ok: false, problem: 'invalid', detail: saidBy(read, using.token), code: namedBy(read) };
   const detail = saidBy(read, using.token);
   const code = namedBy(read);
   switch (response.status) {

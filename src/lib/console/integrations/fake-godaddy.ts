@@ -75,7 +75,21 @@ type FakeState = {
   purchases?: Record<string, FakePurchase>;
   shoppers?: Record<string, FakeShopper>;
   mailboxes?: Record<string, FakeMailbox>;
+  checkouts?: Record<string, FakeCheckout>;
+  /** Mailboxes a bought email plan allows on a domain, on top of the trial. */
+  seats?: Record<string, number>;
 };
+type FakeCheckout = { id: string; key: string; variantId: string; input?: Record<string, unknown>; status: string; orderId?: string; completeKey?: string; shopper?: string };
+/** What the shop sells besides domains: [product id, product, variant id, variant, price, renewal, needs a domain, mailboxes it allows]. */
+const SHOP: [string, string, string, string, number, number, boolean, number][] = [
+  ['email-essentials', 'Professional Email', 'email-essentials:12mo', '5 mailboxes, 1 year', 2388, 4788, true, 5],
+  ['email-essentials', 'Professional Email', 'email-essentials:36mo', '5 mailboxes, 3 years', 6444, 4788, true, 5],
+  ['email-plus', 'Professional Email Plus', 'email-plus:12mo', '25 mailboxes, 1 year', 4788, 8388, true, 25],
+  ['hosting-economyapi', 'Economy Hosting', 'hosting-economyapi:12mo', '1 website, 1 year', 7188, 11988, true, 0],
+  ['hosting-deluxeapi', 'Deluxe Hosting', 'hosting-deluxeapi:12mo', '10 websites, 1 year', 11988, 17988, true, 0],
+  ['ssl-standard', 'Standard SSL', 'ssl-standard:12mo', '1 website, 1 year', 6999, 9999, true, 0],
+  ['hosting-ultimateapi', 'Ultimate Hosting', 'hosting-ultimateapi:36mo', 'Unlimited websites, 3 years', 46764, 62964, true, 0],
+];
 type FakeMailbox = { mailboxId: string; emailAddress: string; firstName: string; lastName: string; status: string; createdAt: string; key: string; shopper?: string; polls: number };
 /** How many mailboxes the trial that comes with a domain allows. */
 const TRIAL_MAILBOXES = 2;
@@ -358,8 +372,9 @@ export function createFakeGodaddy(options: { stateFile?: string; faults?: FakeGo
         if (!heldBy(host)) return { refused: error(422, 'DOMAIN_NOT_OWNED', 'The domain is not owned by the authenticated account.', [{ field: 'email', issue: 'DOMAIN_NOT_OWNED' }]) };
         const taken = mine().filter((row) => row.emailAddress.endsWith(`@${host}`) && row.status !== 'DELETED');
         if (taken.some((row) => row.emailAddress === address.toLowerCase())) return { refused: error(422, 'MAILBOX_ALREADY_EXISTS', 'A mailbox with that address already exists.', [{ field: 'email', issue: 'MAILBOX_ALREADY_EXISTS' }]) };
-        if (faults.has('no_plan') || taken.length >= TRIAL_MAILBOXES) return { refused: error(422, 'NOT_ELIGIBLE', 'The address is not eligible for provisioning.', [{ field: 'email', issue: 'EMAIL_PLAN_NOT_AVAILABLE' }]) };
-        return { accountId: `trial-${host}` };
+        const seats = faults.has('no_plan') ? 0 : TRIAL_MAILBOXES + (state.seats?.[`${shopper ?? ''}/${host}`] ?? 0);
+        if (taken.length >= seats) return { refused: error(422, 'NOT_ELIGIBLE', 'The address is not eligible for provisioning.', [{ field: 'email', issue: 'EMAIL_PLAN_NOT_AVAILABLE' }]) };
+        return { accountId: taken.length < TRIAL_MAILBOXES ? `trial-${host}` : `plan-${host}` };
       };
       if (method === 'GET' && url.pathname === '/v1/email/mailboxes') {
         const page = Math.max(1, Number(url.searchParams.get('page') ?? 1) || 1);
@@ -375,7 +390,8 @@ export function createFakeGodaddy(options: { stateFile?: string; faults?: FakeGo
       if (method === 'GET' && url.pathname === '/v1/email/check-mailbox-eligibility') {
         const found = standing(url.searchParams.get('email') ?? '');
         if ('refused' in found) return found.refused;
-        return json({ isEligible: true, eligibleAccounts: [{ accountId: found.accountId, mailboxType: 'TITAN', accountName: 'Professional Email trial', default: true, requirements: [{ type: 'FREETRIAL_AUTORENEW' }] }] });
+        const trial = found.accountId.startsWith('trial-');
+        return json({ isEligible: true, eligibleAccounts: [{ accountId: found.accountId, mailboxType: 'TITAN', accountName: trial ? 'Professional Email trial' : 'Professional Email', default: true, requirements: trial ? [{ type: 'FREETRIAL_AUTORENEW' }] : [] }] });
       }
       if (method === 'POST' && url.pathname === '/v1/email/mailboxes') {
         const key = new Headers(init.headers).get('idempotency-key');
@@ -388,7 +404,7 @@ export function createFakeGodaddy(options: { stateFile?: string; faults?: FakeGo
         if ('refused' in found) return found.refused;
         if (sent.accountId !== found.accountId) return error(422, 'INVALID_ACCOUNT', 'The entitlement is not one this address can use.', [{ field: 'accountId', issue: 'INVALID_VALUE' }]);
         const consents = Array.isArray(sent.consents) ? sent.consents.map((item) => (item as { type?: unknown } | null)?.type) : [];
-        if (!consents.includes('FREETRIAL_AUTORENEW')) return error(422, 'CONSENT_REQUIRED', 'The entitlement has requirements that were not consented to.', [{ field: 'consents', issue: 'FREETRIAL_AUTORENEW' }]);
+        if (found.accountId.startsWith('trial-') && !consents.includes('FREETRIAL_AUTORENEW')) return error(422, 'CONSENT_REQUIRED', 'The entitlement has requirements that were not consented to.', [{ field: 'consents', issue: 'FREETRIAL_AUTORENEW' }]);
         state.nextId += 1;
         const made: FakeMailbox = { mailboxId: `mbx_fake${String(state.nextId).padStart(6, '0')}`, emailAddress: address, firstName: String(sent.firstName ?? ''), lastName: String(sent.lastName ?? ''), status: 'EXECUTING', createdAt: new Date().toISOString(), key, polls: 0, ...(shopper ? { shopper } : {}) };
         mailboxes[made.mailboxId] = made;
@@ -396,6 +412,98 @@ export function createFakeGodaddy(options: { stateFile?: string; faults?: FakeGo
         return json(shown(made), 202);
       }
       return error(404, 'NOT_FOUND', 'The stand-in does not answer this call.');
+    }
+
+    // ── The shop (the Shopping API, version 1) ──────────────────────────────
+    if (url.pathname.startsWith('/v1/shopping/')) {
+      const ucp = { version: '2026-04-08' };
+      const wrong = (status: number, code: string, content: string) => json({ ucp: { ...ucp, status: 'error' }, messages: [{ type: 'error', code, content_type: 'plain', content }] }, status);
+      if (!new Headers(init.headers).get('request-id')) return wrong(400, 'invalid_request', 'Request-Id is required.');
+      const products = () => {
+        const byProduct = new Map<string, { id: string; title: string; variants: unknown[] }>();
+        for (const [productId, product, id, title, price, renewal, needsDomain] of SHOP) {
+          const row = byProduct.get(productId) ?? { id: productId, title: product, variants: [] };
+          row.variants.push({
+            id,
+            title,
+            price: { amount: price, currency: 'USD' },
+            renewal_price: { amount: renewal, currency: 'USD' },
+            availability: { available: true },
+            ...(needsDomain ? { input_schema: { type: 'object', required: ['domain'], properties: { domain: { type: 'string' } } } } : {}),
+          });
+          byProduct.set(productId, row);
+        }
+        return [...byProduct.values()];
+      };
+      if (method === 'POST' && url.pathname === '/v1/shopping/catalog/search') return json({ products: products(), pagination: { has_next_page: false }, ucp });
+      if (method === 'POST' && url.pathname === '/v1/shopping/catalog/lookup') {
+        const ids = Array.isArray(readBody().ids) ? (readBody().ids as unknown[]) : [];
+        const found = products()
+          .map((product) => ({ ...product, variants: (product.variants as { id: string }[]).filter((variant) => ids.includes(variant.id)) }))
+          .filter((product) => product.variants.length > 0);
+        return found.length ? json({ products: found, ucp }) : wrong(404, 'product_not_found', 'No product has that id.');
+      }
+      const checkouts = (state.checkouts ??= {});
+      const key = new Headers(init.headers).get('idempotency-key');
+      const shown = (checkout: FakeCheckout) => {
+        const item = SHOP.find((row) => row[2] === checkout.variantId)!;
+        const totals = [{ type: 'subtotal', amount: item[4] }, { type: 'total', amount: item[4] }];
+        const card = !faults.has('no_card');
+        return {
+          id: checkout.id,
+          status: checkout.status === 'completed' ? 'completed' : card ? 'ready_for_complete' : 'incomplete',
+          currency: 'USD',
+          line_items: [{ id: '1', item: { id: checkout.variantId }, quantity: 1, ...(checkout.input ? { input: checkout.input } : {}), totals }],
+          totals,
+          payment: { instruments: card ? [{ id: 'pi_fake_card', handler_id: 'com.godaddy.payments', type: 'card', selected: true }] : [] },
+          required_agreements: [{ key: 'universal_terms_and_conditions', title: 'Universal Terms of Service Agreement', required: true, url: 'https://www.godaddy.com/legal/agreements/universal-terms-of-service-agreement' }],
+          ...(checkout.orderId ? { order: { id: checkout.orderId, permalink_url: `https://account.godaddy.com/receipts/view/${checkout.orderId}` } } : {}),
+          ...(card ? {} : { messages: [{ type: 'error', code: 'payment_instrument_required', content_type: 'plain', content: 'Select an eligible saved payment instrument.' }] }),
+          ucp,
+        };
+      };
+      if (method === 'POST' && url.pathname === '/v1/shopping/checkout-sessions') {
+        if (!key) return wrong(400, 'invalid_request', 'Idempotency-Key is required.');
+        const again = Object.values(checkouts).find((row) => row.key === key);
+        if (again) return json(shown(again), 201);
+        const line = (Array.isArray(readBody().line_items) ? (readBody().line_items as Record<string, unknown>[])[0] : undefined) ?? {};
+        const variantId = String((line.item as { id?: unknown } | undefined)?.id ?? '');
+        const item = SHOP.find((row) => row[2] === variantId);
+        if (!item) return wrong(422, 'item_not_found', 'No item has that id.');
+        const input = line.input && typeof line.input === 'object' ? (line.input as Record<string, unknown>) : undefined;
+        if (item[6] && !heldBy(String(input?.domain ?? '').toLowerCase())) return wrong(422, 'invalid_domain', 'The domain is not one this account holds.');
+        state.nextId += 1;
+        const made: FakeCheckout = { id: `cs_fake${String(state.nextId).padStart(6, '0')}`, key, variantId, status: 'open', ...(input ? { input } : {}), ...(shopper ? { shopper } : {}) };
+        checkouts[made.id] = made;
+        save(state);
+        return json(shown(made), 201);
+      }
+      const session = /^\/v1\/shopping\/checkout-sessions\/([^/]+)(\/complete)?$/.exec(url.pathname);
+      const checkout = session ? checkouts[decodeURIComponent(session[1]!)] : undefined;
+      if (session && (!checkout || checkout.shopper !== shopper)) return wrong(404, 'checkout_not_found', 'No checkout has that id.');
+      if (checkout && method === 'GET' && !session![2]) return json(shown(checkout));
+      if (checkout && method === 'POST' && session![2]) {
+        if (!key) return wrong(400, 'invalid_request', 'Idempotency-Key is required.');
+        if (checkout.status === 'completed') return checkout.completeKey === key ? json(shown(checkout)) : wrong(409, 'checkout_completed', 'The checkout was already completed.');
+        const sent = readBody();
+        const consent = sent.consent as { agreement_types?: unknown; agreed_at?: unknown } | undefined;
+        if (!Array.isArray(consent?.agreement_types) || !consent.agreement_types.includes('universal_terms_and_conditions') || typeof consent.agreed_at !== 'string' || Number.isNaN(Date.parse(consent.agreed_at))) {
+          return wrong(400, 'validation_error', 'consent.agreement_types is missing a required agreement.');
+        }
+        const instrument = ((sent.payment as { instruments?: unknown } | undefined)?.instruments as { id?: unknown }[] | undefined)?.[0];
+        if (faults.has('no_card') || faults.has('declined') || instrument?.id !== 'pi_fake_card') return wrong(400, 'payment_instrument_invalid', 'The selected payment profile is unavailable or ineligible.');
+        if (faults.has('pending')) return new Response(null, { status: 504 });
+        state.nextId += 1;
+        checkout.status = 'completed';
+        checkout.completeKey = key;
+        checkout.orderId = String(2_211_000_000 + state.nextId);
+        const item = SHOP.find((row) => row[2] === checkout.variantId)!;
+        const domain = String(checkout.input?.domain ?? '').toLowerCase();
+        if (item[7] > 0 && domain) (state.seats ??= {})[`${shopper ?? ''}/${domain}`] = (state.seats[`${shopper ?? ''}/${domain}`] ?? 0) + item[7];
+        save(state);
+        return json(shown(checkout));
+      }
+      return wrong(404, 'not_found', 'The stand-in does not answer this call.');
     }
 
     if (!url.pathname.startsWith('/v3/domains/')) return error(404, 'NOT_FOUND', 'The requested resource was not found.');

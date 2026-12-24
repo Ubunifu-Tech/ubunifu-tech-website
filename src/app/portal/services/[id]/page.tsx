@@ -163,7 +163,7 @@ export default async function PortalService({ params }: { params: Promise<{ id: 
 
         {mail && (
           <Mailboxes mailboxes={mail.mailboxes} problem={mail.problem}>
-            {mail.mayAdd && !mail.problem && <AddMailbox action={addMailboxAction} serviceId={row.id} domain={mail.domain} shop={account?.shopUrl ?? null} after={<SignInAgain />} />}
+            {mail.mayAdd && !mail.problem && <AddMailbox action={addMailboxAction} serviceId={row.id} domain={mail.domain} shop={`/services/shop?domain=${encodeURIComponent(mail.domain)}`} after={<SignInAgain />} />}
           </Mailboxes>
         )}
       </div>

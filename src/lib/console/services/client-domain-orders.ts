@@ -21,6 +21,7 @@ import {
 import { openAccountFor } from '@/lib/console/services/registrar-accounts';
 import { addMailboxFor, mailboxesFor, type MailboxList } from '@/lib/console/services/registrar-mailboxes';
 import type { MailboxField } from '@/lib/console/mailbox-rules';
+import { agreeShopFor, checkShopFor, shopFor, shopOrderViewFor, shopOrdersFor, startShopFor, type ShopOffer, type ShopOrderLine, type ShopOrderView, type ShopResult } from '@/lib/console/services/shop-orders';
 import { storefrontUrl } from '@/lib/console/services/storefront';
 
 /**
@@ -74,6 +75,16 @@ const SAFE = [
   /^Use letters, numbers, dots and hyphens only\.$/,
   /^Added\. It can take a few minutes to be ready\.$/,
   /^This domain has no email plan with room for another mailbox\.$/,
+  /^That is no longer sold\.$/,
+  /^That cannot be bought for this domain\.$/,
+  /^That term is not offered\.$/,
+  /^That was already bought\.$/,
+  /^The price ran out before it was sent\. Start again\.$/,
+  /^The price changed\. Start again to see the new one\.$/,
+  /^The terms changed\. Read them and agree again\.$/,
+  /^Choose one of the domains in the account\.$/,
+  /^That costs more than can be spent here in one purchase\.$/,
+  /^The card on the account was declined\. Nothing was bought\.$/,
 ];
 const forClient = (message: string) => (SAFE.some((safe) => safe.test(message)) ? message : LATER);
 
@@ -208,4 +219,48 @@ export async function clientAddMailbox(input: { contact: ClientActor; serviceId:
   if (result.ok) return { ok: true, message: forClient(result.message) };
   if (result.consent) return { ok: false, message: result.message, field: result.field, consent: result.consent };
   return { ok: false, message: forClient(result.message), field: result.field, needsPlan: result.code === 'NO_PLAN' };
+}
+
+// ── The shop: email plans, hosting, certificates ─────────────────────────────
+
+function saidShop<Extra extends object>(result: ShopResult<Extra>): ClientResult<Extra> {
+  if (result.ok) return { ...result, message: forClient(result.message) };
+  if (result.code === 'NO_CARD' || result.code === 'PAYMENT_INSTRUMENT_REQUIRED') return { ok: false, message: 'Add a card to your account first.', needsCard: true };
+  return { ok: false, message: forClient(result.message), field: result.field };
+}
+
+/** What they can buy, with prices, and the domains of theirs it can be for. Null when there is nothing to show yet. */
+export async function clientShopOffers(contact: ClientActor): Promise<{ offers: ShopOffer[]; domains: string[] } | null> {
+  if (!registrarOn()) return null;
+  const found = await shopFor(contact.clientId);
+  return found.ok ? { offers: found.offers, domains: found.domains } : null;
+}
+
+/** The main contact chooses something: its price is held. Buys nothing. */
+export async function clientStartShopOrder(input: { contact: ClientActor; variantId: string; domain: string }): Promise<ClientResult<{ orderId: string }>> {
+  if (!maySpend(input.contact)) return { ok: false, message: MAIN_ONLY };
+  if (!(await allow('shop-start', input.contact.clientId, { limit: 30, windowMinutes: 60 }))) return { ok: false, message: TOO_MANY };
+  return saidShop(await startShopFor(placer(input.contact), { clientId: input.contact.clientId, variantId: input.variantId, domain: input.domain }));
+}
+
+/** The main contact agrees, and the card on their account is charged. */
+export async function clientAgreeShopOrder(input: { contact: ClientActor; orderId: string; agreed: boolean; now?: Date }): Promise<ClientResult> {
+  if (!maySpend(input.contact)) return { ok: false, message: MAIN_ONLY };
+  return saidShop(await agreeShopFor(placer(input.contact), { orderId: input.orderId, agreed: input.agreed, now: input.now, clientId: input.contact.clientId }));
+}
+
+/** Looks again at a purchase that has not finished. */
+export async function clientCheckShopOrder(input: { contact: ClientActor; orderId: string }): Promise<ClientResult> {
+  return saidShop(await checkShopFor({ orderId: input.orderId, resend: maySpend(input.contact), clientId: input.contact.clientId }));
+}
+
+/** One of this client's shop orders. Null when it is not theirs. */
+export async function clientShopOrderView(contact: ClientActor, id: string): Promise<ShopOrderView | null> {
+  const view = await shopOrderViewFor(id, { mayBuy: maySpend(contact), clientId: contact.clientId });
+  return view && { ...view, failure: view.failure ? forClient(view.failure) : null };
+}
+
+/** This client's shop purchases, newest first. */
+export async function clientShopOrders(contact: ClientActor, take = 10): Promise<ShopOrderLine[]> {
+  return shopOrdersFor(contact.clientId, take);
 }
